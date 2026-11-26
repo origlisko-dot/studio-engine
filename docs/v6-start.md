@@ -1,0 +1,9 @@
+# V6 local production lab
+Use branch dev/v6-advanced-production, Node 22+ and Python 3. In repo root:
+npm install --ignore-scripts --no-audit --no-fund
+npm run serve
+Open http://127.0.0.1:8000/v6/index.html (append ?fallback for SVG mode).
+Search brief; sources and recommended composition appear; apply explicitly. Choose scene, material, shape, edit timeline via scrubber and keyframes, set duration/easing, export/import JSON. Reduced motion disables playback; offscreen playback stops.
+GLB local preview: restricted uncompressed static triangles, ≤5 MiB, ≤100k triangles per scene including instances, ≤128 nodes, no images/textures, animations, skins, cameras, sparse accessors or unsupported extensions. External resources and data URIs blocked. Only select known material extensions. A preflight acceptance is not a full Khronos validation, security guarantee or asset rights check; run node v4/asset-check.mjs asset.glb separately. Use approved assets only. No uploads to external server; no persistence of imported bytes. Exported scene JSON excludes model bytes and identity, reload matching model before importing its settings. Material override replaces all mesh materials; Original restores them. The SVG fallback is generic, not a render of the loaded model.
+Five physical material presets including a liquid-like optical material, three lighting/floor presets, three composition presets, reuse existing procedural geometry. No fluid simulation, photo-realism claim, authored animation import, texture support, production GLB optimization or full compositing. Design Brain uses 60 curated records and deterministic recommendations; no live AI model.
+Test: npm test; python tests/v6_browser.py (requires Playwright). CI includes V1–V5.1 regression and screenshot capture. Real GPU, device performance and aesthetic review still required. CI uses account quota.

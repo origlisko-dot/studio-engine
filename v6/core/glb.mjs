@@ -1,0 +1,24 @@
+// Deliberately restricted static GLB intake, not a general-purpose security validator.
+export const budgets=Object.freeze({bytes:5*1024*1024,triangles:100000,nodes:128,accessors:256});
+const fail=m=>{throw Error(m)},int=(n,min=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
+export function inspectGLB(buffer){
+ if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<20||buffer.byteLength>budgets.bytes)fail('GLB size must be 20 bytes–5 MiB');
+ const v=new DataView(buffer);if(v.getUint32(0,true)!==0x46546c67||v.getUint32(4,true)!==2||v.getUint32(8,true)!==buffer.byteLength)fail('Invalid GLB 2 header');
+ let at=12,json,bin=0;while(at<buffer.byteLength){if(at+8>buffer.byteLength)fail('Truncated chunk');const n=v.getUint32(at,true),type=v.getUint32(at+4,true);at+=8;if(n%4||at+n>buffer.byteLength)fail('Invalid chunk length');if(type===0x4e4f534a&&!json&&at===20){json=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array(buffer,at,n)))}else if(type===0x004e4942&&json&&!bin)bin=n;else fail('Unsupported chunk');at+=n}
+ if(!json||json.asset?.version!=='2.0'||!bin)fail('Missing asset data');
+ const allowed=new Set(['KHR_materials_clearcoat','KHR_materials_transmission','KHR_materials_ior','KHR_materials_volume','KHR_materials_specular','KHR_materials_iridescence','KHR_materials_sheen','KHR_materials_emissive_strength','KHR_materials_unlit']);
+ for(const e of [...(json.extensionsUsed??[]),...(json.extensionsRequired??[])])if(!allowed.has(e))fail('Unsupported extension: '+e);
+ // No external/data URI or embedded image decoding in this first restricted importer.
+ const stack=[json];while(stack.length){const x=stack.pop();if(!x||typeof x!=='object')continue;for(const [k,y] of Object.entries(x)){if(k==='uri')fail('External or data URI prohibited');if(k==='extensions'&&y&&Object.keys(y).some(e=>!allowed.has(e)))fail('Unknown extension');if(y&&typeof y==='object')stack.push(y)}}
+ for(const k of ['images','textures','skins','animations','cameras'])if(json[k]?.length)fail('Unsupported static asset feature: '+k);
+ const buffers=json.buffers??[],views=json.bufferViews??[],acc=json.accessors??[],nodes=json.nodes??[],meshes=json.meshes??[],scenes=json.scenes??[];
+ if(buffers.length!==1||!int(buffers[0].byteLength,1,bin)||bin-buffers[0].byteLength>3||!int(nodes.length,1,budgets.nodes)||!int(acc.length,1,budgets.accessors)||!int(views.length,1,256)||!int(meshes.length,1,128)||!int(scenes.length,1,16))fail('Asset structure or budget exceeded');
+ for(const b of views){const start=b.byteOffset??0;if(b.buffer!==0||!int(start)||!int(b.byteLength,1)||start+b.byteLength>buffers[0].byteLength||b.byteStride!==undefined&&!int(b.byteStride,4,252))fail('Invalid buffer view')}
+ const sizes={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},components={SCALAR:1,VEC2:2,VEC3:3,VEC4:4};let elements=0;
+ for(const a of acc){const b=views[a.bufferView],unit=sizes[a.componentType]*components[a.type],off=a.byteOffset??0,stride=b?.byteStride??unit;if(!b||a.sparse||!unit||!int(a.count,1,300000)||!int(off)||stride<unit||off+(a.count-1)*stride+unit>b.byteLength)fail('Invalid accessor');elements+=a.count*components[a.type];if(elements>2000000)fail('Accessor budget exceeded')}
+ const counts=meshes.map(m=>{let triangles=0;if(!Array.isArray(m.primitives)||!int(m.primitives.length,1,32))fail('Invalid primitives');for(const p of m.primitives){const a=acc[p.attributes?.POSITION];if((p.mode??4)!==4||!a||a.type!=='VEC3'||a.componentType!==5126||p.targets?.length)fail('Only static triangle meshes supported');for(const n of Object.values(p.attributes))if(!int(n,0,acc.length-1))fail('Invalid attribute');const index=p.indices===undefined?null:acc[p.indices];if(p.indices!==undefined&&(!index||index.type!=='SCALAR'||![5121,5123,5125].includes(index.componentType)))fail('Invalid indices');const n=index?.count??a.count;if(n%3)fail('Incomplete triangles');triangles+=n/3}return triangles});
+ const seen=new Set(),visiting=new Set();let triangles=0;function visit(i){if(!int(i,0,nodes.length-1)||visiting.has(i)||seen.has(i))fail('Invalid or repeated scene node');visiting.add(i);seen.add(i);const n=nodes[i];if(n.skin!==undefined||n.camera!==undefined)fail('Unsupported node');if(n.mesh!==undefined){if(!int(n.mesh,0,meshes.length-1))fail('Invalid mesh');triangles+=counts[n.mesh];if(triangles>budgets.triangles)fail('Triangle budget exceeded')}for(const c of n.children??[])visit(c);visiting.delete(i)}
+ // Validate each scene independently, accounting for repeated mesh instances.
+ for(const s of scenes){seen.clear();visiting.clear();triangles=0;for(const i of s.nodes??[])visit(i)}
+ const chosen=scenes[json.scene??0];if(!chosen)fail('Invalid default scene');seen.clear();visiting.clear();triangles=0;for(const i of chosen.nodes??[])visit(i);if(!triangles)fail('Empty scene');return {bytes:buffer.byteLength,triangles,nodes:seen.size};
+}

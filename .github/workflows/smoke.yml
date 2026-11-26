@@ -30,6 +30,7 @@ jobs:
       - run: python tests/v4_browser.py
       - run: python tests/v5_browser.py
       - run: python tests/v5_creative_browser.py
+      - run: python tests/v6_browser.py
       - uses: actions/upload-artifact@v4
         with:
           name: v5-previews
@@ -40,4 +41,5 @@ jobs:
             direction-cinema.png
             direction-editorial.png
             direction-lab.png
+            v6-preview.png
           retention-days: 1
