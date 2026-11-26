@@ -24,6 +24,9 @@ try:
    page.locator('#approve').check()
    with page.expect_download() as d: page.locator('#export').click()
    html=d.value.path().read_text();assert 'Updated concept' in html and 'CONCEPT / DRAFT' in html and '<script' not in html
+   page.locator('#import-spec').set_input_files({'name':'spec.json','mimeType':'application/json','buffer':json.dumps({'version':1,'brand':'Imported draft','lang':'en','theme':'kinetic','sections':[{'type':'hero','title':'Imported draft','body':'A concept'},{'type':'contact','title':'Next','body':'Review required'}]}).encode()})
+   page.wait_for_function("document.querySelector('#frame').srcdoc.includes('Imported draft')")
+   assert page.locator('#export').is_disabled()
    page.locator('#mobile').click();assert page.locator('#preview').evaluate("e=>e.classList.contains('mobile')")
    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
    page.add_script_tag(path=str(root/'node_modules/axe-core/axe.min.js'))
