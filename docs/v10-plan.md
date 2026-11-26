@@ -1,0 +1,17 @@
+# V10 Unified Studio OS — implementation plan
+## Scope and gates
+Baseline V9 commit 01c5310; unit and build checks passed, browser run 45802879713 still pending at implementation start. Do not accept or merge V10 until V9 and V10 CI are successful. Branch dev/v10-unified-studio-os only. No purchases, model downloads, client release, billing changes or new dependencies. CI uses existing quota.
+1. Inspect existing interfaces and retain V1–V9; link legacy labs rather than duplicate. Share a project schema: V8 pages, V7 scene, V9 component, local assets, decisions and checkpoint.
+2. Validate each asset with V7 restricted GLB/PNG preflight and SHA-256. Three assets max per project, 5 MiB per asset. Select or deselect model, preserve original material; prevent removing selected asset. Import exact V6 timeline and V8 Current slot. No JPEG/compressed models or cross-project asset sharing.
+3. Persist projects in IndexedDB with atomic optimistic revision comparison. Save/load multiple named projects; stale writers are rejected. No automatic cloud backup, auth, revision history, or synchronization. Confirm replacing unsaved edits. Local storage is subject to browser clearing.
+4. Integrate real V9 component in V8 home via scoped markup/CSS and vetted shader runtime; single H1, independent IDs, same export ZIP. No arbitrary script, unrestricted shader authoring, or multiple scenes. Home and other pages editable; component generated or imported and editable. Preview refresh explicit.
+5. Control center: run existing Design Brain retrieval, structural audit and deterministic contrast repair workflow one step at a time or bounded loop. Store checkpoint and decisions per project. V9 optional local agent CLI is separate; import validated proposal manually. No live model inference, autonomous client actions or remote agents.
+6. Release gate: explicit local export approval after preview, reset after changes. Structural/contrast checks are informational, not comprehensive compliance or aesthetic judgment. Browser tests: actual WebGL + shader in same home, asset intake, project save/load, checkpoint restore, conflict, offline ZIP navigation, mobile/axe. Retain prior regression suites. Human review and physical devices required.
+## Research
+- https://github.com/jakearchibald/idb and README: transactions and commit completion; use native IndexedDB instead of new wrapper.
+- https://github.com/GrapesJS/grapesjs/blob/dev/docs/modules/Components.md and getting-started: serializable component model separate from canvas rendering; keep restricted schema.
+- https://github.com/langchain-ai/langgraph/blob/main/libs/checkpoint/README.md and https://github.com/langchain-ai/langgraphjs/blob/main/docs/docs/concepts/persistence.md : persistence and review boundaries; reuse bounded local rule engine, not a new graph runtime.
+- https://github.com/microsoft/playwright/blob/main/docs/src/accessibility-testing-js.md : integrate accessibility checks in browser verification. Existing axe-core and Playwright retained.
+Research is targeted architecture evaluation, not a comparative performance benchmark.
+## Remaining
+Real model connection, multi-scene compositing, persistent revision history, asset backup/migration, independent design validation, production security, dependency lock and supply-chain audit. Legacy labs are linked, not fully migrated. V10 is a local development workspace, not an operating system or SaaS.
