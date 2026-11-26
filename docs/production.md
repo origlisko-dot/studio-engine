@@ -1,0 +1,23 @@
+# Production roadmap
+
+## Gate 1: studio lab (v0.1)
+- Seven working demonstrations, local preview, fallback, basic browser tests, and role contracts.
+- Keep cost at zero for local development; commercial hosting and client assets are separately approved.
+
+## Gate 2: first flagship — DABACH GAS (proposed)
+- Obtain client permission and actual brand guidelines, approved photos, dimensions, verified service routes and existing ordering flow. Do not invent a logo, emergency availability, prices, or claims.
+- Build three distinct directions: industrial product cinema, architectural editorial, kinetic commerce. Match the user's four video references with motion storyboards rather than reproducing protected designs.
+- Select one art direction; create a high-quality 3D product asset (GLB) with geometry and textures optimized for web.
+- Build hero with draggable product, scroll-led product story, accessible normal CTA, service coverage and link to existing ordering flow. Hebrew RTL, mobile-first, reduced motion fallback. No real transactions until backend and integration checks pass.
+- Validate core flows (orders, contact, emergencies), factual content, contrast, keyboard and touch, screen sizes, load under constrained network and device capability. Production performance goals: LCP ≤2.5s, INP ≤200ms, CLS ≤0.1 at 75th percentile where real-user data is available. Treat synthetic scores as proxies, not field data.
+
+## Gate 3: portfolio
+- Add Napolitanit and ARDO as approved concepts, label speculative work, write case studies with actual measured outcomes only.
+- Create studio website and service packages; prospect outreach only with approval.
+
+## Gate 4: orchestration
+- Persist project/task state, formalize JSON handoff schema, connect models with least privilege, track cost and agent outputs, enforce human approvals, add regression suite.
+- Start with one model and manual handoffs. Build independent quality reviewer before automating releases. Do not execute purchases, emails, or client deployments autonomously.
+
+## Business release checklist
+Client approval, contract and scope, asset rights, domain access, commercial hosting license, privacy/data handling, accessibility, security, error handling, rollback, support plan. Review business registration and tax obligations with qualified Israeli advice before invoicing.
