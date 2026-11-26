@@ -8,7 +8,7 @@ concurrency:
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,9 +19,16 @@ jobs:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm test
+      - run: python -m unittest discover -s tests -p test_local_critic.py
       - run: pip install playwright
       - run: playwright install --with-deps chromium
       - run: python tests/smoke.py
       - run: python tests/v2_browser.py
         env:
           REQUIRE_WEBGL: '1'
+      - run: python tests/v3_browser.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v3-preview
+          path: v3-preview.png
+          retention-days: 1
