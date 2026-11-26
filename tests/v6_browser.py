@@ -42,14 +42,16 @@ try:
   assert '1 triangles' in page.locator('#asset-info').inner_text()
   assert page.locator('#material').input_value()=='original'
   with page.expect_download() as d:page.locator('#export').click()
-  assert json.loads(d.value.path().read_text())['shape']=='imported'
+  project=json.loads(d.value.path().read_text());assert project['shape']=='imported' and len(project['assetHash'])==64
+  wrong={**project,'assetHash':'0'*64};page.locator('#project-file').set_input_files({'name':'wrong.json','mimeType':'application/json','buffer':json.dumps(wrong).encode()});page.wait_for_function("document.querySelector('#status').textContent.includes('SHA-256 mismatch')")
+  page.locator('#project-file').set_input_files({'name':'correct.json','mimeType':'application/json','buffer':json.dumps(project).encode()});page.wait_for_function("document.querySelector('#status').textContent.includes('התאמת נכס נבדקה')")
   page.locator('#shape').select_option('ring')
   for material in ['glass','liquid','brushed','iridescent','ceramic']:page.locator('#material').select_option(material);page.wait_for_timeout(100)
   for env in ['gallery','laboratory','night']:page.locator('#environment').select_option(env);page.wait_for_timeout(100)
   assert page.locator('#stage canvas').count()==1
   page.screenshot(path=str(root/'v6-preview.png'),full_page=True)
   assert not errors,errors
-  print('PASS V6 real WebGL, binary GLB import, material/environment switching and export')
+  print('PASS V6 real WebGL, binary GLB import, matching/mismatching asset fingerprint, material/environment switching and export')
   browser.close()
 finally:
  server.shutdown();server.server_close()
