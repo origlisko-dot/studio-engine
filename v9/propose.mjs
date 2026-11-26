@@ -1,0 +1,1 @@
+import {parseArgs} from 'node:util';import {propose} from './core/agent.mjs';try{const {values}=parseArgs({options:{brief:{type:'string'},model:{type:'string'},lang:{type:'string',default:'he'}},strict:true});console.log(JSON.stringify(await propose(values),null,2))}catch(e){console.error(e.message);process.exitCode=1}

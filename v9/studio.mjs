@@ -16,3 +16,5 @@ $('resume').onclick=()=>{try{const raw=localStorage.getItem(checkpoint);if(!raw)
 $('approve').onchange=()=>{$('export').disabled=dirty||!$('approve').checked};$('export').onclick=()=>{try{if(dirty||!$('approve').checked)throw Error('Review first');const b=new Blob([renderComponent(d,Number($('phase').value),runtime)],{type:'text/html'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='form-component.html';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}catch(e){say(e.message)}};
 for(const k of ['desktop','mobile'])$(k).onclick=()=>{$('preview').classList.toggle('mobile',k==='mobile')};
 try{const r=await fetch('./generated/runtime.js');if(!r.ok)throw Error('Run npm run build:v9');runtime=await r.text();generate()}catch(e){say(e.message)}
+
+$('proposal').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;if(f.size>100000)throw Error('Proposal too large');const p=JSON.parse(await f.text());d=validate(p.design??p);sync();mark();render();$('sources').textContent='מפרט מיובא — המקורות והאישור אינם מאומתים';say('מפרט נטען; נדרש אימות ואישור מחדש')}catch(err){say(err.message)}finally{e.target.value=''}};
