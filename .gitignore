@@ -5,3 +5,6 @@ __pycache__/
 .env.*
 
 v7/generated/
+
+v9/generated/
+v9-preview.png
