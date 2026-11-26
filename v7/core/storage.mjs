@@ -1,0 +1,6 @@
+import {verifyAsset} from './project.mjs';
+const DB='form-v7-local',STORE='projects';
+function openDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB,1);req.onupgradeneeded=()=>{req.result.createObjectStore(STORE,{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Database blocked'))})}
+async function tx(mode,run){const db=await openDB();try{return await new Promise((resolve,reject)=>{const t=db.transaction(STORE,mode);let value;const req=run(t.objectStore(STORE));req.onsuccess=()=>{value=req.result};req.onerror=()=>reject(req.error);t.oncomplete=()=>resolve(value);t.onabort=()=>reject(t.error??Error('Transaction aborted'));t.onerror=()=>reject(t.error)})}finally{db.close()}}
+export async function saveProject(id,site,bytes){if(!['current','backup'].includes(id))throw Error('Unknown slot');const validated=await verifyAsset(site,bytes);await tx('readwrite',s=>s.put({id,site:validated,bytes:bytes??null,savedAt:new Date().toISOString()}));return validated}
+export async function loadProject(id){if(!['current','backup'].includes(id))throw Error('Unknown slot');const result=await tx('readonly',s=>s.get(id));if(!result)throw Error('No project in slot');return {...result,site:await verifyAsset(result.site,result.bytes)}}

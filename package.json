@@ -1,15 +1,16 @@
 {
   "name": "studio-engine",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test tests/v2.test.mjs tests/v3.test.mjs tests/v4.test.mjs tests/v5_creative.test.mjs tests/v6.test.mjs",
+    "test": "node --test tests/v2.test.mjs tests/v3.test.mjs tests/v4.test.mjs tests/v5_creative.test.mjs tests/v6.test.mjs tests/v7.test.mjs",
     "serve": "python -m http.server 8000 --bind 127.0.0.1",
-    "eval:design": "node v5/brain/eval.mjs"
+    "eval:design": "node v5/brain/eval.mjs",
+    "build:v7": "node v7/build.mjs"
   },
   "dependencies": {
     "three": "0.180.0"
@@ -18,6 +19,7 @@
     "axe-core": "4.10.3",
     "pixelmatch": "7.1.0",
     "pngjs": "7.0.0",
-    "gltf-validator": "2.0.0-dev.3.10"
+    "gltf-validator": "2.0.0-dev.3.10",
+    "esbuild": "0.25.12"
   }
 }

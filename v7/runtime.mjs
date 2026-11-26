@@ -1,0 +1,14 @@
+import {validateSite,decode64} from './core/project.mjs';import {createRenderer,loadStaticGLB} from './core/renderer.mjs';import {sample} from '../v3/core/timeline.mjs';
+async function init(){
+ const $=id=>document.getElementById(id),host=$('stage'),data=JSON.parse($('site-data').textContent),site=validateSite(data.site),s=site.scene,media=matchMedia('(prefers-reduced-motion: reduce)');let reduced=media.matches,p=0,scene=null,raf=0,manual=false,disposed=false;
+ function render(v){p=Math.max(0,Math.min(1,v));$('time').value=p;$('time-label').textContent=Math.round(p*100)+'%';scene?.setPose(sample(s.frames,p,s.easing))}
+ function scroll(){raf=0;if(reduced||manual)return;const section=$('experience');render(-section.getBoundingClientRect().top/Math.max(1,section.offsetHeight-innerHeight))}
+ function queue(){manual=false;if(!raf)raf=requestAnimationFrame(scroll)}
+ function setReduced(v){reduced=v;document.body.classList.toggle('reduced',v);$('reduce').checked=v;if(v)render(0);else queue()}
+ $('reduce').onchange=()=>setReduced($('reduce').checked);const onMedia=e=>setReduced(e.matches);media.addEventListener('change',onMedia);$('time').oninput=e=>{manual=true;render(Number(e.target.value))};$('prev').onclick=()=>{manual=true;render(p-.25)};$('next').onclick=()=>{manual=true;render(p+.25)};
+ addEventListener('scroll',queue,{passive:true});addEventListener('resize',queue);setReduced(reduced);render(0);
+ const label=()=>{$('renderer').textContent=host.dataset.renderer==='webgl'?'WEBGL / PBR':'STATIC FALLBACK'};const observer=new MutationObserver(label);observer.observe(host,{attributes:true,attributeFilter:['data-renderer']});
+ addEventListener('pagehide',()=>{disposed=true;cancelAnimationFrame(raf);removeEventListener('scroll',queue);removeEventListener('resize',queue);media.removeEventListener('change',onMedia);observer.disconnect();scene?.dispose()},{once:true});
+ try{scene=createRenderer(host,{fallback:location.hash==='#fallback'});if(!scene)throw Error('WebGL unavailable');scene.setEnvironment(s.environment);if(s.shape==='imported'){const result=await loadStaticGLB(decode64(data.asset));if(disposed){scene.importModel(result.root);return}scene.importModel(result.root);$('asset-state').textContent=(site.lang==='he'?'מודל מקומי נטען: ':'Local model loaded: ')+result.info.images+' PNG';host.dataset.images=String(result.info.images)}else scene.setShape(s.shape);scene.setMaterial(s.material);render(p);label();host.dataset.ready='true';if(s.shape!=='imported')$('asset-state').textContent=site.lang==='he'?'מודל הדגמה גנרי':'Generic concept model'}catch(e){scene?.dispose();scene=null;host.dataset.ready='fallback';$('asset-state').textContent=site.lang==='he'?'תצוגה חלופית גנרית — המודל לא נטען':'Generic fallback — model unavailable';label()}
+}
+init().catch(()=>{document.getElementById('stage').dataset.ready='fallback'});
