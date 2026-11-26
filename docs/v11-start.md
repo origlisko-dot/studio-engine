@@ -1,0 +1,8 @@
+# V11 — setup
+1. Download branch dev/v11-autonomous-ai-studio and install Node 22+. Run npm install --ignore-scripts --no-audit --no-fund; npm run build:studio.
+2. Install free Ollama from https://ollama.com/download yourself. Disable cloud features according to current Ollama docs, bind to loopback, and use offline mode/network controls before sending sensitive data.
+3. Optional model downloads (free model weights; network/disk required, no purchase): ollama pull qwen3-vl:2b-instruct ; ollama pull qwen3-embedding:0.6b . Check available RAM/disk first. The vision model can also serve as text model if declared capabilities include completion. Do not use cloud tags. Ollama must be running.
+4. Stop the older Python server if using port 8000. Run npm run serve:ai. Open http://127.0.0.1:8000/v11/index.html (use exact address, not localhost; same origin as V10).
+5. Connect, select model(s), enter brief or load saved V10 project, optionally select PNG, consent, run, compare, review sources and approve. Apply saves to project only if same revision, or download proposal JSON for V10. Reload V10 after applying. Do not assume visual observations or product claims are correct.
+6. Live test: npm run test:ai-live -- --model qwen3-vl:2b-instruct --embed qwen3-embedding:0.6b . Add --vision qwen3-vl:2b-instruct --reference path/to/reference.png to test image. Run only after installation. No model downloads in CI. No automated live quality benchmark yet.
+7. npm test and python tests/v11_browser.py use explicitly labeled mock responses, not AI inference. Browser preview artifacts from CI are test fixtures.
