@@ -1,0 +1,16 @@
+{
+  "name": "studio-engine",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/v2.test.mjs",
+    "serve": "python -m http.server 8000 --bind 127.0.0.1"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  }
+}

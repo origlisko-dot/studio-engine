@@ -2,14 +2,26 @@ name: Studio smoke tests
 on: [push, pull_request]
 permissions:
   contents: read
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   browser:
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm test
       - run: pip install playwright
       - run: playwright install --with-deps chromium
       - run: python tests/smoke.py
+      - run: python tests/v2_browser.py
+        env:
+          REQUIRE_WEBGL: '1'
