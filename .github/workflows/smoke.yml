@@ -27,8 +27,11 @@ jobs:
         env:
           REQUIRE_WEBGL: '1'
       - run: python tests/v3_browser.py
+      - run: python tests/v4_browser.py
       - uses: actions/upload-artifact@v4
         with:
-          name: v3-preview
-          path: v3-preview.png
+          name: v4-previews
+          path: |
+            v3-preview.png
+            v4-preview.png
           retention-days: 1
