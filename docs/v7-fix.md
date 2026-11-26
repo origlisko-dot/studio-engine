@@ -1,0 +1,2 @@
+# V7.1 regression repair
+Run 45801476704 failed restoring the edited title. Root cause found in code: refresh assigned a validated clone to site, while existing section input listeners closed over the old section objects. Edits went to detached objects. Resolve section by current index at input time; editor is rebuilt on reorder/add/remove. Added checks immediately after adding a section and in preview before saving, retaining original reload assertion and offline export checks. No test disabled.

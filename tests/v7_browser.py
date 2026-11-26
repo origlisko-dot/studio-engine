@@ -25,9 +25,11 @@ try:
   frame=page.frame_locator('#frame');frame.locator('#stage[data-ready="true"]').wait_for(timeout=45000)
   page.locator('#brief').fill('fashion shop retail');page.locator('#brief-form button').click();page.wait_for_function("!document.querySelector('#editor').disabled");assert page.locator('#theme').input_value()=='editorial'
   page.locator('#sections input').first.fill('FORM / Textile concept');page.locator('#add').click();assert page.locator('#export').is_disabled()
+  assert page.locator('#sections input').first.input_value()=='FORM / Textile concept', 'Edit lost on adding section'
   page.locator('#glb').set_input_files({'name':'textured.glb','mimeType':'model/gltf-binary','buffer':fixture()});page.wait_for_function("document.querySelector('#shape').value==='imported'")
   page.locator('#refresh').click();page.wait_for_function("!document.querySelector('#editor').disabled")
   frame.locator('#stage[data-ready="true"][data-images="1"]').wait_for(timeout=45000)
+  assert frame.locator('h1').inner_text()=='FORM / Textile concept', 'Preview lost title before save'
   page.locator('#save').click();page.wait_for_function("document.querySelector('#status').textContent.includes('נשמרו')")
   page.reload();page.wait_for_function("!document.querySelector('#editor').disabled");page.locator('#load').click();page.wait_for_function("document.querySelector('#status').textContent.includes('שוחזרו')")
   frame.locator('#stage[data-ready="true"][data-images="1"]').wait_for(timeout=45000)
