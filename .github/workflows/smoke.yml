@@ -28,10 +28,12 @@ jobs:
           REQUIRE_WEBGL: '1'
       - run: python tests/v3_browser.py
       - run: python tests/v4_browser.py
+      - run: python tests/v5_browser.py
       - uses: actions/upload-artifact@v4
         with:
-          name: v4-previews
+          name: v5-previews
           path: |
             v3-preview.png
             v4-preview.png
+            v5-preview.png
           retention-days: 1
