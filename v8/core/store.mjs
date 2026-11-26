@@ -1,0 +1,6 @@
+import {validateMulti} from './site.mjs';import {validateMemory} from './memory.mjs';import {verifyAsset} from '../../v7/core/project.mjs';
+async function db(){return new Promise((res,rej)=>{const r=indexedDB.open('form-v8',1);r.onupgradeneeded=()=>r.result.createObjectStore('projects',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);r.onblocked=()=>rej(Error('Database blocked'))})}
+async function run(mode,fn){const d=await db();try{return await new Promise((res,rej)=>{const t=d.transaction('projects',mode),r=fn(t.objectStore('projects'));t.oncomplete=()=>res(r.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error??Error('Aborted'))})}finally{d.close()}}
+const key=id=>{if(!['current','backup'].includes(id))throw Error('Unknown slot');return id};
+export async function save(id,p,bytes,memory){p=validateMulti(p);await verifyAsset(p.home,bytes);await run('readwrite',s=>s.put({id:key(id),p,bytes:bytes??null,memory:validateMemory(memory)}))}
+export async function load(id){const r=await run('readonly',s=>s.get(key(id)));if(!r)throw Error('No saved project');r.p=validateMulti(r.p);await verifyAsset(r.p.home,r.bytes);r.memory=validateMemory(r.memory);return r}

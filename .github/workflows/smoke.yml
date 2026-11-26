@@ -8,7 +8,7 @@ concurrency:
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,9 +33,10 @@ jobs:
       - run: python tests/v5_creative_browser.py
       - run: python tests/v6_browser.py
       - run: python tests/v7_browser.py
+      - run: python tests/v8_browser.py
       - uses: actions/upload-artifact@v4
         with:
-          name: v7-previews
+          name: v8-previews
           path: |
             v3-preview.png
             v4-preview.png
@@ -46,4 +47,6 @@ jobs:
             v6-preview.png
             v7-preview.png
             v7-export.html
+            v8-preview.png
+            v8-export.zip
           retention-days: 1
