@@ -1,0 +1,6 @@
+import {readFileSync} from 'node:fs';import assert from 'node:assert/strict';import {test} from 'node:test';
+const source=readFileSync(new URL('../v12/factory.html',import.meta.url),'utf8');const code=source.split('/* CORE START */')[1]?.split('/* CORE END */')[0];assert(code,'missing core');const {validate,render,move}=new Function(code+';return {validate,render,move}')();
+const b=(id,title='Title')=>({id,type:'hero',title,body:'Body',label:'Read',url:'#a'});const s={name:'Demo',lang:'en',bg:'#ffffff',fg:'#111111',accent:'#116655',blocks:[b('a'),b('b')]};
+test('reorders without losing blocks',()=>{assert.deepEqual(move(s.blocks,'b','a').map(x=>x.id),['b','a']);assert.deepEqual(move(s.blocks,'a',null).map(x=>x.id),['b','a'])});
+test('rejects invalid schema and unsafe links',()=>{assert.throws(()=>validate({...s,blocks:[b('a'),b('a')]}));assert.throws(()=>validate({...s,blocks:[{...b('a'),url:'javascript:alert(1)'}]}));assert.throws(()=>validate({...s,bg:'red;}' }));});
+test('exports escaped, responsive static HTML',()=>{const html=render({...s,blocks:[b('a','<script>alert(1)</script>')]});assert(html.includes('&lt;script&gt;'));assert(!html.includes('<script>'));assert(html.includes('name="viewport"'));assert(html.includes('href="#a"'));assert(html.includes('dir="ltr"'));assert(render({...s,lang:'he'}).includes('dir="rtl"'))});
