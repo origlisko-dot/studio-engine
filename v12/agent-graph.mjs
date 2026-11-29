@@ -6,7 +6,7 @@ export function createGraph(host,select,isPaused){
  const grid=new T.GridHelper(20,20,0x345b65,0x213e4d);grid.position.y=-2;scene.add(grid);
  const ray=new T.Raycaster(),pointer=new T.Vector2();let meshes=[],angle=0,frame=0,hidden=false,dead=false,radius=13;
  const palette={draft:0x8ab7ff,pending:0x8d9aa8,running:0xf6d36a,completed:0x83e6d1,failed:0xff8086,skipped:0x5e7285};
- function resize(){const w=host.clientWidth,h=host.clientHeight;if(w&&h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}}const observer=new ResizeObserver(resize);observer.observe(host);resize();
+ function resize(){const w=host.clientWidth,h=host.clientHeight;if(w&&h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(!dead&&!hidden)draw()}}const observer=new ResizeObserver(resize);observer.observe(host);resize();
  function clear(){for(const obj of [...group.children]){group.remove(obj);obj.traverse(x=>{x.geometry?.dispose();if(Array.isArray(x.material))x.material.forEach(m=>m.dispose());else x.material?.dispose()})}meshes=[]}
  function setNodes(nodes,mode,selected){clear();const pos=new Map();const depth=new Map();const find=(id,trail=new Set())=>{if(depth.has(id))return depth.get(id);if(trail.has(id))return 0;const n=nodes.find(x=>x.id===id);if(!n)return 0;const seen=new Set(trail);seen.add(id);const d=n.deps.length?1+Math.max(...n.deps.map(k=>find(k,seen))):0;depth.set(id,d);return d};for(const n of nodes)find(n.id);const max=Math.max(0,...depth.values());const columns=new Map();for(const n of nodes){const d=depth.get(n.id);if(!columns.has(d))columns.set(d,[]);columns.get(d).push(n)}
  for(const [d,ns] of columns)ns.forEach((n,i)=>pos.set(n.id,new T.Vector3((d-max/2)*2.7,(i-(ns.length-1)/2)*1.8,(d%2?-.65:.65))));
@@ -15,7 +15,7 @@ export function createGraph(host,select,isPaused){
  radius=Math.max(8,Math.max(max*2.7,Math.max(...[...columns.values()].map(x=>x.length*1.8),1))*1.2+5);resize();draw();
  }
  function draw(){camera.position.set(Math.sin(angle)*radius,3.8,Math.cos(angle)*radius);camera.lookAt(0,0,0);renderer.render(scene,camera)}
- let last=performance.now();function tick(now){if(dead)return;const dt=Math.min(.05,(now-last)/1000);last=now;if(!hidden&&!document.hidden){if(!isPaused())angle+=dt*.12;draw()}frame=requestAnimationFrame(tick)}frame=requestAnimationFrame(tick);
+ let last=performance.now();function tick(now){if(dead)return;const dt=Math.min(.05,(now-last)/1000);last=now;if(!hidden&&!document.hidden&&!isPaused()){angle+=dt*.12;draw()}frame=requestAnimationFrame(tick)}frame=requestAnimationFrame(tick);
  function pick(e){const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-((e.clientY-rect.top)/rect.height)*2+1);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects(meshes,false)[0];if(hit)select(hit.object.userData.id)}renderer.domElement.addEventListener('click',pick);
  return {setNodes,hide(v){hidden=v;host.hidden=v;host.style.display=v?'none':'grid';if(!v){resize();draw()}},turn(){angle+=Math.PI/6;if(!hidden)draw()},dispose(){dead=true;cancelAnimationFrame(frame);observer.disconnect();renderer.domElement.removeEventListener('click',pick);clear();grid.geometry.dispose();grid.material.dispose();renderer.dispose();renderer.domElement.remove()}};
 }
