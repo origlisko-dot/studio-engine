@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test tests/v2.test.mjs tests/v3.test.mjs tests/v4.test.mjs tests/v5_creative.test.mjs tests/v6.test.mjs tests/v7.test.mjs tests/v8.test.mjs tests/v9.test.mjs tests/v10.test.mjs tests/v11.test.mjs tests/v12.2.test.mjs tests/v12.2-http.test.mjs tests/v12.2-service.test.mjs tests/factory-check.mjs tests/asset-core.test.mjs",
+    "test": "node --test tests/v2.test.mjs tests/v3.test.mjs tests/v4.test.mjs tests/v5_creative.test.mjs tests/v6.test.mjs tests/v7.test.mjs tests/v8.test.mjs tests/v9.test.mjs tests/v10.test.mjs tests/v11.test.mjs tests/v12.2.test.mjs tests/v12.2-http.test.mjs tests/v12.2-service.test.mjs tests/factory-check.mjs tests/asset-core.test.mjs tests/asset-factory.test.mjs",
     "serve": "python -m http.server 8000 --bind 127.0.0.1",
     "eval:design": "node v5/brain/eval.mjs",
     "build:v7": "node v7/build.mjs",
@@ -17,7 +17,7 @@
     "test:ai-live": "node v11/live-smoke.mjs",
     "test:agents": "node --test tests/v12.2.test.mjs tests/v12.2-http.test.mjs tests/v12.2-service.test.mjs",
     "test:factory": "node --test tests/factory-check.mjs",
-    "test:assets": "node --test tests/asset-core.test.mjs"
+    "test:assets": "node --test tests/asset-core.test.mjs tests/asset-factory.test.mjs"
   },
   "dependencies": {
     "three": "0.180.0"
