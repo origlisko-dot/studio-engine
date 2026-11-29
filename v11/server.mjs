@@ -14,7 +14,7 @@ export function makeServer({port=8000,request=ollama}={}){let busy=false;const o
  busy=true;try{return reply(res,200,await execute(await body(req),request))}catch(e){return reply(res,422,{error:e.message})}finally{busy=false}}
  if(req.method!=='GET'&&req.method!=='HEAD')return reply(res,405,{error:'Method prohibited'});
  let p=decodeURIComponent(u.pathname);if(p==='/')p='/v11/index.html';if(p.endsWith('/'))p+='index.html';
- if(!/^\/(?:index\.html|v(?:[1-9]|10|11)\/[a-zA-Z0-9_./-]+|node_modules\/three\/[a-zA-Z0-9_./-]+)$/.test(p)||p.split('/').some(x=>x==='..'||x.startsWith('.'))||!Object.hasOwn(mime,extname(p)))return reply(res,404,{error:'Not found'});
+ if(!/^\/(?:index\.html|v(?:[1-9]|10|11|12)\/[a-zA-Z0-9_./-]+|node_modules\/three\/[a-zA-Z0-9_./-]+)$/.test(p)||p.split('/').some(x=>x==='..'||x.startsWith('.'))||!Object.hasOwn(mime,extname(p)))return reply(res,404,{error:'Not found'});
  const f=await realpath(resolve(root,'.'+p));if(!f.startsWith(root+sep)||(await stat(f)).size>20_000_000)return reply(res,404,{error:'Not found'});
  res.writeHead(200,{'content-type':mime[extname(p)],'cache-control':'no-store','x-content-type-options':'nosniff'});res.end(req.method==='HEAD'?undefined:await readFile(f));
  }catch(e){if(!res.headersSent)reply(res,e.code==='ENOENT'?404:400,{error:e.code==='ENOENT'?'Not found':'Request failed'});else res.end()}})
