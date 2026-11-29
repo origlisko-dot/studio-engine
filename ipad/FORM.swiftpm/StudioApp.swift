@@ -114,7 +114,7 @@ struct StudioView: View {
                             manual = false; pasted = ""
                         }.disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || pasted.count > 20_000)
                     }
-                }.navigationTitle("Manual handoff").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { manual = false } } }
+                }.navigationTitle("Manual handoff").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { manual = false } } } }
             }
     }
 }
