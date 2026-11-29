@@ -1,13 +1,14 @@
 import {createServer} from 'node:http';import {readFile,stat,realpath} from 'node:fs/promises';import {resolve,extname,sep} from 'node:path';import {fileURLToPath} from 'node:url';import {inventory,ollama,requireModel} from './core/gateway.mjs';import {execute} from './core/pipeline.mjs';
 import {homedir} from 'node:os';
 import {createMemory} from '../v12/autonomous-memory.mjs';
+import {engineTools} from '../v12/autonomous-tools.mjs';
 import {createAutonomous} from '../v12/autonomous-service.mjs';
 import {createAgentService} from '../v12/agent-core.mjs';
 const root=resolve(fileURLToPath(new URL('..',import.meta.url))),host='127.0.0.1';
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.txt':'text/plain; charset=utf-8','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.glb':'model/gltf-binary','.woff2':'font/woff2'};
 function reply(res,code,data){res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data))}
 async function body(req){let n=0,parts=[];for await(const c of req){n+=c.length;if(n>12_000_000)throw Error('Request too large');parts.push(c)}return JSON.parse(Buffer.concat(parts).toString('utf8'))}
-export function makeServer({port=8000,request=ollama,memoryDir=resolve(homedir(),'.form-studio','v12.5')}={}){let busy=false;const agents=createAgentService({request,verifyModel:tag=>requireModel(tag,'completion',request)});const autonomous=createAutonomous({request,verifyModel:tag=>requireModel(tag,'completion',request),memory:createMemory(memoryDir)});const active=()=>busy||agents.status()?.status==='running'||autonomous.status()?.status==='running';const origin='http://'+host+':'+port;
+export function makeServer({port=8000,request=ollama,memoryDir=resolve(homedir(),'.form-studio','v12.5')}={}){let busy=false;const agents=createAgentService({request,verifyModel:tag=>requireModel(tag,'completion',request)});const autonomous=createAutonomous({request,verifyModel:tag=>requireModel(tag,'completion',request),memory:createMemory(memoryDir),engineTools});const active=()=>busy||agents.status()?.status==='running'||autonomous.status()?.status==='running';const origin='http://'+host+':'+port;
  return createServer(async(req,res)=>{try{
  if(req.headers.host!==host+':'+port)return reply(res,403,{error:'Invalid host'});
  const u=new URL(req.url,origin);if(u.origin!==origin)return reply(res,403,{error:'Invalid URL'});
