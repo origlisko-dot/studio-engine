@@ -27,7 +27,7 @@ struct AppleLocalModel: StudioModel {
         if #available(iOS 26.0, *) {
             guard SystemLanguageModel.default.isAvailable else { throw StudioError.unavailable }
             let session = LanguageModelSession(model: .default, instructions: instructions)
-            let response = try await session.respond(to: prompt, options: GenerationOptions(maximumResponseTokens: 450))
+            let response = try await session.respond(to: prompt, options: GenerationOptions(maximumResponseTokens: 750))
             return response.content
         }
         #endif
