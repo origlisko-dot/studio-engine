@@ -6,6 +6,7 @@ struct StudioRecord: Codable, Equatable, Identifiable, Sendable {
     let brief: String
     let result: String
     let source: String
+    var runtime: RuntimeResult? = nil
 }
 
 enum StudioError: Error, LocalizedError {
