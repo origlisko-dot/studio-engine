@@ -1,4 +1,4 @@
-"""Studio Engine v0.2 browser tests.
+"""Studio Engine v0.4 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -21,7 +21,9 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENT_KEYS = ['webgl', 'magnet', 'morph', 'material', 'type', 'scroll', 'field', 'spotlight', 'compare', 'marquee', 'counter']
+# Registry order (catalog). The lab shows studio3d as its hero and leaves the lightweight webgl to the catalog.
+COMPONENT_KEYS = ['studio3d', 'webgl', 'magnet', 'morph', 'material', 'type', 'scroll', 'field', 'spotlight', 'compare', 'marquee', 'counter']
+LAB_KEYS = [k for k in COMPONENT_KEYS if k != 'webgl']
 VIEWPORTS = [(1440, 1000), (390, 844)]
 results = []  # (name, passed, detail)
 
@@ -62,7 +64,12 @@ def static_checks():
         for spec in re.findall(r"""(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]""", f.read_text()):
             if not spec.startswith('.'):
                 bad.append(f'{f.name}:{spec}')
-    check('no dependencies: every import is relative', not bad, ', '.join(bad))
+    check('no package imports: every import in src/ is relative', not bad, ', '.join(bad))
+    vend = sorted((ROOT / 'vendor/three').rglob('*.js'))
+    vbad = [f.name + ':' + spec for f in vend for spec in re.findall(r"""(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]""", f.read_text()) if not spec.startswith('.')]
+    check('vendored Three.js: present with LICENSE, all imports relative (no CDN, no bare "three")', vend and (ROOT / 'vendor/three/LICENSE').exists() and not vbad, ', '.join(vbad[:5]))
+    ext = [f.name for f in srcs + vend if re.search(r"""(?:import\(|from\s*)['"]https?://""", f.read_text())]
+    check('no network imports anywhere (src/ or vendor/)', not ext, ', '.join(ext))
     leaked = [f.name for f in list(ROOT.rglob('*')) if f.is_file() and '.git' not in f.parts and f.suffix in ('.js', '.html', '.css', '.md', '.py', '.yml')
               and re.search(r'(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})', f.read_text(errors='ignore'))]
     check('no obvious secrets in tracked file types', not leaked, ', '.join(leaked))
@@ -171,15 +178,16 @@ def test_lab(browser, w, h, shots):
     except Exception:
         pass
     open_page(page, 'index.html')
-    check(f'[{tag}] lab: {len(COMPONENT_KEYS)} components mounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].map(e=>e.dataset.fe)") == COMPONENT_KEYS)
+    check(f'[{tag}] lab: {len(LAB_KEYS)} components mounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].map(e=>e.dataset.fe)") == LAB_KEYS)
     check(f'[{tag}] lab: html is LTR/en by default', page.evaluate("document.documentElement.dir+'/'+document.documentElement.lang") == 'ltr/en')
     assert_geometry(page, f'lab LTR {tag}')
 
-    renderer = page.locator('[data-fe=webgl]').get_attribute('data-renderer')
-    print(f'INFO [{tag}] 3D renderer in use: {renderer}')
+    wait_engine(page, '[data-fe=studio3d]')
+    renderer = page.locator('[data-fe=studio3d]').get_attribute('data-renderer')
+    print(f'INFO [{tag}] studio renderer in use: {renderer} (engine {page.locator("[data-fe=studio3d]").get_attribute("data-engine")}, tier {page.locator("[data-fe=studio3d]").get_attribute("data-tier")})')
     if os.environ.get('REQUIRE_WEBGL') == '1':
-        check(f'[{tag}] WebGL context created (REQUIRE_WEBGL=1)', renderer == 'webgl', renderer)
-    check(f'[{tag}] 3D renderer initialised', renderer in ('webgl', 'software'), renderer)
+        check(f'[{tag}] Three.js WebGL 2 studio renderer running (REQUIRE_WEBGL=1)', renderer == 'three', renderer)
+    check(f'[{tag}] 3D renderer initialised', renderer in ('three', 'webgl', 'software'), renderer)
 
     # global controls
     page.locator('#palette').select_option('#a5c4ff')
@@ -190,21 +198,21 @@ def test_lab(browser, w, h, shots):
     page.locator('#reduce').click()
     check(f'[{tag}] reduce motion on', page.evaluate("document.documentElement.classList.contains('reduced')") and page.locator('#reduce').get_attribute('aria-pressed') == 'true')
     check(f'[{tag}] reduced: component transitions disabled', page.evaluate("getComputedStyle(document.querySelector('.fe-morph__btn')).transitionDuration") == '0s')
-    for k in ('field', 'webgl'):
+    for k in ('field', 'studio3d'):
         wait_state(page, f'[data-fe={k}]', ['static', 'paused-offscreen'])
-    check(f'[{tag}] reduced: field & 3D stop their loops', page.evaluate("['field','webgl'].every(k=>{const s=document.querySelector('[data-fe='+k+']').dataset.feState;return s==='static'||s==='paused-offscreen'})"))
+    check(f'[{tag}] reduced: field & 3D stop their loops', page.evaluate("['field','studio3d'].every(k=>{const s=document.querySelector('[data-fe='+k+']').dataset.feState;return s==='static'||s==='paused-offscreen'})"))
     # D-007: "Resume rotation" under reduced motion rotates this one component and leaves the global setting alone
-    orbit = page.locator('.fe-webgl__orbit')
+    orbit = page.locator('.fe-studio3d__orbit')
     check(f'[{tag}] reduced: orbit offers resume', orbit.get_attribute('aria-pressed') == 'false')
     orbit.click()
-    wait_state(page, '[data-fe=webgl]', ['running'])
+    wait_state(page, '[data-fe=studio3d]', ['running'])
     check(f'[{tag}] D-007: resume under reduced motion keeps html.reduced and the toolbar state',
           page.evaluate("document.documentElement.classList.contains('reduced')") and page.locator('#reduce').get_attribute('aria-pressed') == 'true'
           and page.evaluate("import('/src/core.js').then(m=>m.motion.reduced)"))
     check(f'[{tag}] D-007: ...and rotates only the 3D view (local override)',
-          page.locator('[data-fe=webgl]').get_attribute('data-override') == 'true' and orbit.get_attribute('aria-pressed') == 'true' and page.locator('[data-fe=webgl]').get_attribute('data-fe-state') == 'running')
+          page.locator('[data-fe=studio3d]').get_attribute('data-override') == 'true' and orbit.get_attribute('aria-pressed') == 'true' and page.locator('[data-fe=studio3d]').get_attribute('data-fe-state') == 'running')
     orbit.click()
-    check(f'[{tag}] D-007: pausing again clears the override', page.locator('[data-fe=webgl]').get_attribute('data-override') == 'false')
+    check(f'[{tag}] D-007: pausing again clears the override', page.locator('[data-fe=studio3d]').get_attribute('data-override') == 'false')
     page.locator('#reduce').click()
     check(f'[{tag}] reduce motion off', not page.evaluate("document.documentElement.classList.contains('reduced')"))
     orbit.click()  # back to rotating for the checks below
@@ -216,7 +224,7 @@ def test_lab(browser, w, h, shots):
           and page.evaluate("getComputedStyle(document.body).backgroundColor") == 'rgb(244, 243, 238)'
           and page.evaluate("getComputedStyle(document.querySelector('[data-fe=field]')).getPropertyValue('--fe-field-bg').trim()") == '#ecebe4'
           and page.locator('#theme').get_attribute('aria-pressed') == 'true')
-    check(f'[{tag}] theme: components remounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].length") == len(COMPONENT_KEYS))
+    check(f'[{tag}] theme: components remounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].length") == len(LAB_KEYS))
     assert_geometry(page, f'lab light theme {tag}')
     page.locator('#theme').click()
     page.wait_for_timeout(300)
@@ -226,9 +234,9 @@ def test_lab(browser, w, h, shots):
     page.locator('.fe-morph__btn').click()
     check(f'[{tag}] morph toggles aria-pressed + reports', page.locator('.fe-morph__btn').get_attribute('aria-pressed') == 'true' and 'expanded' in page.locator('#status').inner_text())
     if renderer:
-        orbit = page.locator('.fe-webgl__orbit')
+        orbit = page.locator('.fe-studio3d__orbit')
         orbit.click()
-        check(f'[{tag}] orbit pause', orbit.get_attribute('aria-pressed') == 'false' and orbit.inner_text() == 'Resume rotation')
+        check(f'[{tag}] orbit pause', orbit.get_attribute('aria-pressed') == 'false' and orbit.inner_text() == 'Turntable')
         orbit.click()
         check(f'[{tag}] orbit resume', orbit.get_attribute('aria-pressed') == 'true')
     page.locator('.fe-magnet__btn').click()
@@ -256,17 +264,19 @@ def test_lab(browser, w, h, shots):
 
     # keyboard
     if renderer:
-        page.locator('.fe-webgl__orbit').click()  # pause so frames only advance on input
-        page.locator('.fe-webgl__orbit').click()
-        page.locator('.fe-webgl__orbit').click()
-        view = page.locator('.fe-webgl__view'); view.focus()
-        f0 = int(page.locator('[data-fe=webgl]').get_attribute('data-fe-frames') or 0)
-        page.keyboard.press('ArrowRight'); page.keyboard.press('ArrowRight'); page.wait_for_timeout(250)
-        f1 = int(page.locator('[data-fe=webgl]').get_attribute('data-fe-frames') or 0)
-        check(f'[{tag}] 3D orbits by keyboard (paused: frames only advance on input)', f1 > f0 and page.locator('[data-fe=webgl]').get_attribute('data-fe-state') == 'static', f'{f0}->{f1}')
+        page.locator('.fe-studio3d__orbit').click()  # pause so frames only advance on input
+        page.locator('.fe-studio3d__orbit').click()
+        page.locator('.fe-studio3d__orbit').click()
+        wait_state(page, '[data-fe=studio3d]', ['static'], 8000)
+        view = page.locator('.fe-studio3d__stage canvas'); view.focus()
+        f0 = int(page.locator('[data-fe=studio3d]').get_attribute('data-fe-frames') or 0)
+        page.keyboard.press('ArrowRight'); page.keyboard.press('ArrowRight')
+        f1 = frames_after(page, '[data-fe=studio3d]', f0)
+        wait_state(page, '[data-fe=studio3d]', ['static'], 8000)
+        check(f'[{tag}] 3D orbits by keyboard (paused: frames advance on input, then the damped orbit settles)', f1 > f0 and page.locator('[data-fe=studio3d]').get_attribute('data-fe-state') == 'static', f'{f0}->{f1}')
 
     # copy ID
-    page.locator('[data-copy-id="form/webgl"]').click()
+    page.locator('[data-copy-id="form/studio3d"]').click()
     page.wait_for_timeout(150)
     status = page.locator('#status').inner_text()
     clip = None
@@ -274,9 +284,9 @@ def test_lab(browser, w, h, shots):
         clip = page.evaluate('navigator.clipboard.readText()')
     except Exception:
         pass
-    check(f'[{tag}] copy ID reports form/webgl', 'form/webgl' in status, status)
+    check(f'[{tag}] copy ID reports form/studio3d', 'form/studio3d' in status, status)
     if clip is not None:
-        check(f'[{tag}] copy ID wrote the clipboard', clip == 'form/webgl', clip)
+        check(f'[{tag}] copy ID wrote the clipboard', clip == 'form/studio3d', clip)
 
     # RTL toggle
     page.locator('#dir').click()
@@ -284,7 +294,7 @@ def test_lab(browser, w, h, shots):
     check(f'[{tag}] RTL: html dir=rtl lang=he', page.evaluate("document.documentElement.dir+'/'+document.documentElement.lang") == 'rtl/he')
     check(f'[{tag}] RTL: toggle shows aria-pressed', page.locator('#dir').get_attribute('aria-pressed') == 'true')
     check(f'[{tag}] RTL: page strings are Hebrew', 'חומר' in page.locator('h1').inner_text() and 'מעבדת תנועה' in page.title(), page.title())
-    check(f'[{tag}] RTL: all {len(COMPONENT_KEYS)} components remounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].map(e=>e.dataset.fe)") == COMPONENT_KEYS)
+    check(f'[{tag}] RTL: all {len(LAB_KEYS)} components remounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].map(e=>e.dataset.fe)") == LAB_KEYS)
     check(f'[{tag}] RTL: Hebrew demo strings reach components',
           page.locator('.fe-type__word').get_attribute('aria-label') == 'תנועה חיה'
           and 'גלו' in page.locator('.fe-magnet__btn').inner_text()
@@ -294,11 +304,11 @@ def test_lab(browser, w, h, shots):
     # mirrored layout
     geo = page.evaluate("""() => {
       const c = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right, r.left + r.width / 2]; };
-      const stage = c('[data-fe=webgl]');
-      const orbit = c('.fe-webgl__orbit'), hud = c('.fe-webgl__hud');
+      const stage = c('[data-fe=studio3d]');
+      const orbit = c('.fe-studio3d__orbit'), hud = c('.fe-studio3d__hud');
       const magnet = c('.fe-magnet__btn'), arrow = c('.fe-magnet__arrow');
       const small = c('.fe-scroll__chapter small'), chap = c('.fe-scroll__chapter');
-      return { orbitLeft: orbit[2] < stage[2], hudRight: hud[2] > stage[2], arrowLeft: arrow[2] < magnet[2], captionRight: small[2] > chap[2] };
+      return { orbitLeft: innerWidth <= 760 ? getComputedStyle(document.querySelector('.fe-studio3d__tools')).direction === 'rtl' : orbit[2] < stage[2], hudRight: hud[2] > stage[2], arrowLeft: arrow[2] < magnet[2], captionRight: small[2] > chap[2] };
     }""")
     check(f'[{tag}] RTL: orbit button left, HUD right, arrow left, caption right', all(geo.values()), str(geo))
     check(f'[{tag}] RTL: arrow glyph mirrored', page.evaluate("getComputedStyle(document.querySelector('.fe-magnet__arrow')).transform") in ('matrix(-1, 0, 0, 1, 0, 0)',), page.evaluate("getComputedStyle(document.querySelector('.fe-magnet__arrow')).transform"))
@@ -366,7 +376,10 @@ async ([key, params, opts]) => {
   host.style.cssText = 'width:' + ((opts && opts.width) || 480) + 'px;margin:0 auto';
   if (opts && opts.dir) host.dir = opts.dir;
   document.body.append(host);
-  window.__host = host; window.__handle = c.mount(host, params || {});
+  // the v0.3 webgl checks target its own lightweight engine; engine:'auto' (studio3d inside) is tested separately
+  const p = { ...(params || {}) };
+  if (key === 'webgl' && !('engine' in p)) p.engine = 'basic';
+  window.__host = host; window.__handle = c.mount(host, p);
   return true;
 }
 """
@@ -390,6 +403,15 @@ def wait_state(page, sel, states, timeout=5000):
         pass
 
 
+def wait_engine(page, sel, timeout=20000):
+    """studio3d loads Three.js lazily; wait until it settled on an engine (three / basic / error)."""
+    try:
+        page.wait_for_function("(s)=>{const e=document.querySelector(s);return e&&['three','basic','error'].includes(e.dataset.engine)}", arg=sel, timeout=timeout)
+    except Exception:
+        pass
+    return page.locator(sel).get_attribute('data-engine')
+
+
 def test_lifecycle(browser):
     errors = []
     ctx, page = new_page(browser, 1440, 1000, errors)
@@ -398,7 +420,7 @@ def test_lifecycle(browser):
     page.evaluate("window.studioLab.handles.forEach(h => h.destroy())")
     page.wait_for_timeout(100)
     clean = page.evaluate('__fe.snap()')
-    check(f'lab: destroying all {len(COMPONENT_KEYS)} lab components leaves no RAF, observers or timers', clean['raf'] == 0 and clean['io'] == 0 and clean['ro'] == 0 and clean['timers'] == 0 and page.locator('[data-fe]').count() == 0, str(clean))
+    check(f'lab: destroying all {len(LAB_KEYS)} lab components leaves no RAF, observers or timers', clean['raf'] == 0 and clean['io'] == 0 and clean['ro'] == 0 and clean['timers'] == 0 and page.locator('[data-fe]').count() == 0, str(clean))
 
     # registry contract: JSDoc typedef <-> meta.params, defaults, mount/destroy shape
     jsdoc_ok, detail = True, []

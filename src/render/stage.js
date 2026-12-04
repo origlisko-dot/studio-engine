@@ -500,9 +500,12 @@ export function createStage(container, opts) {
     pmrem.dispose();
     if (key.shadow.map) key.shadow.map.dispose();
     renderer.renderLists.dispose();
+    // What the GPU still holds after our own disposal (tests assert 0 / 0).
+    const leftover = { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures };
     renderer.dispose();
     renderer.forceContextLoss();
     canvas.remove();
+    return leftover;
   }
   return {
     canvas, renderer, scene, camera, controls,

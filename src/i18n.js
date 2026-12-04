@@ -123,10 +123,12 @@ export function demoParams(key, lang, report) {
         },
       } : {};
     case 'webgl':
+      // The catalog demos the lightweight engine on its own; form/studio3d has its own card.
       return he ? {
+        engine: 'basic',
         label: 'בקבוק תלת-ממדי מסתובב', hudText: 'גררו או השתמשו בחצים כדי לסובב / אובייקט הדגמה', hudTextSoftware: 'גררו או השתמשו בחצים כדי לסובב / תלת-ממד תוכנתי',
         pauseLabel: 'עצירת סיבוב', resumeLabel: 'המשך סיבוב', fallbackText: 'תצוגת תלת-ממד אינה זמינה בדפדפן הזה.',
-      } : {};
+      } : { engine: 'basic' };
     case 'magnet':
       return { ...(he ? { label: 'גלו את האובייקט' } : {}), onActivate: () => report(t(lang, 'status.magnet')) };
     case 'morph':
