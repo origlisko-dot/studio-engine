@@ -101,3 +101,4 @@ h1 em{font-weight:400;font-style:normal;color:var(--accent)}
 .more summary{cursor:pointer;font:11px monospace;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
 .more[open] summary{margin-bottom:12px}
 @media(max-width:900px){.card .split{grid-template-columns:1fr}.card .split .demo{border-inline-end:0;border-bottom:1px solid var(--line)}.card .side{max-height:none}}
+.tile--short .slot>.fe{min-height:240px}

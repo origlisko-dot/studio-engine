@@ -1,0 +1,545 @@
+// Three.js studio stage for form/studio3d. Loaded lazily (dynamic import) so the
+// component can fall back to the dependency-free renderer when this module, the
+// vendored Three.js build or WebGL 2 is unavailable. See docs/decisions.md D-018.
+import * as THREE from '../../vendor/three/three.module.js';
+import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from '../../vendor/three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from '../../vendor/three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from '../../vendor/three/addons/postprocessing/EffectComposer.js';
+import { Pass, FullScreenQuad } from '../../vendor/three/addons/postprocessing/Pass.js';
+import { OutputPass } from '../../vendor/three/addons/postprocessing/OutputPass.js';
+import { UnrealBloomPass } from '../../vendor/three/addons/postprocessing/UnrealBloomPass.js';
+import { GTAOPass } from '../../vendor/three/addons/postprocessing/GTAOPass.js';
+import { BokehPass } from '../../vendor/three/addons/postprocessing/BokehPass.js';
+import { SMAAPass } from '../../vendor/three/addons/postprocessing/SMAAPass.js';
+import { FXAAPass } from '../../vendor/three/addons/postprocessing/FXAAPass.js';
+import { ShaderPass } from '../../vendor/three/addons/postprocessing/ShaderPass.js';
+import { CopyShader } from '../../vendor/three/addons/shaders/CopyShader.js';
+import { HorizontalBlurShader } from '../../vendor/three/addons/shaders/HorizontalBlurShader.js';
+import { VerticalBlurShader } from '../../vendor/three/addons/shaders/VerticalBlurShader.js';
+
+export const REVISION = THREE.REVISION;
+
+// ---------------------------------------------------------------- quality tiers
+export const TIERS = {
+  low: { dpr: 1, seg: 96, shadow: 0, ao: false, bloom: false, dof: false, aa: 'none', msaa: 0, transmission: 0.5 },
+  medium: { dpr: 1.5, seg: 160, shadow: 1024, ao: false, bloom: true, dof: false, aa: 'fxaa', msaa: 0, transmission: 0.75 },
+  high: { dpr: 2, seg: 256, shadow: 2048, ao: true, bloom: true, dof: true, aa: 'smaa', msaa: 4, transmission: 1 },
+  ultra: { dpr: 2.5, seg: 384, shadow: 4096, ao: true, bloom: true, dof: true, aa: 'smaa', msaa: 4, transmission: 1 },
+};
+export const TIER_ORDER = ['low', 'medium', 'high', 'ultra'];
+
+// ---------------------------------------------------------------- procedural textures
+function canvasTex(w, h, paint, repeat) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); paint(g, w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (repeat) t.repeat.set(repeat[0], repeat[1]);
+  t.anisotropy = 4;
+  return t;
+}
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+const texFactory = {
+  flakes: () => canvasTex(256, 256, (g, w, h) => {
+    const r = rng(7), img = g.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { const a = r() * Math.PI * 2, m = r() * 0.55; img.data[i * 4] = 128 + Math.cos(a) * m * 127; img.data[i * 4 + 1] = 128 + Math.sin(a) * m * 127; img.data[i * 4 + 2] = 255; img.data[i * 4 + 3] = 255; }
+    g.putImageData(img, 0, 0);
+  }, [10, 10]),
+  brushed: () => canvasTex(8, 1024, (g, w, h) => {
+    const r = rng(3);
+    for (let y = 0; y < h; y++) { const v = 105 + (r() - 0.5) * 50; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(0, y, w, 1); }
+  }, [1, 3]),
+  weave: () => canvasTex(64, 64, (g, w, h) => {
+    const img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = Math.sin((x / w) * Math.PI * 8), v = Math.sin((y / h) * Math.PI * 8);
+      const over = ((Math.floor(x / 8) + Math.floor(y / 8)) & 1) ? u : v;
+      const i = (y * w + x) * 4; img.data[i] = 128 + over * 40; img.data[i + 1] = 128 + (((Math.floor(x / 8) + Math.floor(y / 8)) & 1) ? v : u) * 40; img.data[i + 2] = 255; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  }, [24, 24]),
+};
+
+// ---------------------------------------------------------------- materials
+export const MATERIALS = ['glass', 'metal', 'brushed', 'gold', 'carpaint', 'ceramic', 'rubber', 'fabric', 'iridescent', 'satin', 'clay'];
+function makeMaterial(name, color, tex) {
+  const c = (hex, def) => new THREE.Color(hex || def);
+  switch (name) {
+    case 'glass': return new THREE.MeshPhysicalMaterial({ color: c(color, '#ffffff'), metalness: 0, roughness: 0.03, transmission: 1, ior: 1.5, thickness: 0.35, attenuationColor: c(color, '#d9f2ee'), attenuationDistance: 1.6, specularIntensity: 1, clearcoat: 0.4, envMapIntensity: 1.25 });
+    case 'metal': return new THREE.MeshPhysicalMaterial({ color: c(color, '#e3e5e8'), metalness: 1, roughness: 0.07, envMapIntensity: 1.1 });
+    case 'brushed': return new THREE.MeshPhysicalMaterial({ color: c(color, '#c9ccd0'), metalness: 1, roughness: 1, roughnessMap: tex('brushed'), anisotropy: 0.85, bumpMap: tex('brushed'), bumpScale: 0.04 });
+    case 'gold': return new THREE.MeshPhysicalMaterial({ color: c(color, '#f2c27a'), metalness: 1, roughness: 0.16, clearcoat: 0.25, clearcoatRoughness: 0.1 });
+    case 'carpaint': return new THREE.MeshPhysicalMaterial({ color: c(color, '#a3141c'), metalness: 0.55, roughness: 0.42, normalMap: tex('flakes'), normalScale: new THREE.Vector2(0.18, 0.18), clearcoat: 1, clearcoatRoughness: 0.025 });
+    case 'ceramic': return new THREE.MeshPhysicalMaterial({ color: c(color, '#f1eee7'), metalness: 0, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.06, specularIntensity: 0.6 });
+    case 'rubber': return new THREE.MeshPhysicalMaterial({ color: c(color, '#1d1e20'), metalness: 0, roughness: 0.78, sheen: 0.25, sheenRoughness: 0.9, sheenColor: new THREE.Color('#555a60') });
+    case 'fabric': return new THREE.MeshPhysicalMaterial({ color: c(color, '#3d4a63'), metalness: 0, roughness: 0.95, sheen: 1, sheenRoughness: 0.55, sheenColor: new THREE.Color('#b9c6e6'), normalMap: tex('weave'), normalScale: new THREE.Vector2(0.45, 0.45) });
+    case 'iridescent': return new THREE.MeshPhysicalMaterial({ color: c(color, '#9aa1a8'), metalness: 1, roughness: 0.14, iridescence: 1, iridescenceIOR: 1.7, iridescenceThicknessMinimum: 220, iridescenceThicknessMaximum: 620 });
+    case 'steel': return new THREE.MeshPhysicalMaterial({ color: c(color, '#8f9398'), metalness: 1, roughness: 0.32, anisotropy: 0.4 });
+    case 'clay': return new THREE.MeshPhysicalMaterial({ color: c(color, '#c47a5a'), metalness: 0, roughness: 0.92 });
+    case 'satin':
+    default: return new THREE.MeshPhysicalMaterial({ color: c(color, '#3d5a4c'), metalness: 0.15, roughness: 0.48, sheen: 0.4, sheenRoughness: 0.4, sheenColor: new THREE.Color('#9fc4b0'), clearcoat: 0.3, clearcoatRoughness: 0.3 });
+  }
+}
+
+// ---------------------------------------------------------------- geometry
+function smoothProfile(ctrl, n) {
+  const curve = new THREE.CatmullRomCurve3(ctrl.map(([r, y]) => new THREE.Vector3(r, y, 0)), false, 'centripetal');
+  return curve.getSpacedPoints(n).map((v) => new THREE.Vector2(Math.max(0, v.x), v.y));
+}
+function arc(cx, cy, rx, ry, a0, a1, n) { const o = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * (i / n); o.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]); } return o; }
+function roundedRing(r0, r1, y0, y1, f) {
+  // closed rounded-rectangle profile (a tube with soft edges), counter-clockwise
+  return [...arc(r1 - f, y0 + f, f, f, -Math.PI / 2, 0, 6), ...arc(r1 - f, y1 - f, f, f, 0, Math.PI / 2, 6), ...arc(r0 + f, y1 - f, f, f, Math.PI / 2, Math.PI, 6), ...arc(r0 + f, y0 + f, f, f, Math.PI, Math.PI * 1.5, 6), [r1 - f, y0]];
+}
+function lathe(points, seg) { const g = new THREE.LatheGeometry(points.map((p) => (p.isVector2 ? p : new THREE.Vector2(p[0], p[1]))), seg); return g; }
+
+export const SHAPES = ['cylinder', 'bottle', 'vase', 'capsule', 'torus', 'knot', 'sphere'];
+/** Returns { group, parts: [{mesh, role:'body'|'trim'|'liquid'}] } with the base at y = 0. */
+function buildProduct(shape, seg) {
+  const n = Math.max(64, Math.round(seg * 0.6));
+  const parts = [];
+  const add = (geo, role) => { const m = new THREE.Mesh(geo, null); m.castShadow = true; m.receiveShadow = true; parts.push({ mesh: m, role }); return m; };
+  if (shape === 'cylinder') {
+    const body = [...arc(0, 0.34, 0.5, 0.22, -Math.PI / 2, 0, 20), [0.5, 0.55], [0.5, 1.75], ...arc(0, 1.95, 0.5, 0.36, 0, Math.PI * 0.4, 24), [0.155, 2.38], [0.155, 2.44], [0.11, 2.46], [0, 2.46]];
+    add(lathe(smoothProfile(body, n * 2), seg), 'body');
+    add(lathe(roundedRing(0.4, 0.47, 0, 0.17, 0.022), seg), 'trim');
+    add(lathe(roundedRing(0.27, 0.3, 2.3, 2.72, 0.014), seg), 'trim');
+    add(lathe(roundedRing(0.25, 0.31, 2.66, 2.74, 0.02), seg), 'trim');
+    const valve = add(new THREE.CylinderGeometry(0.07, 0.085, 0.26, 64, 1), 'brass'); valve.position.y = 2.57;
+    const nut = add(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 6, 1), 'brass'); nut.position.y = 2.47;
+    const spout = add(new THREE.CylinderGeometry(0.032, 0.032, 0.15, 48, 1), 'brass'); spout.rotation.z = Math.PI / 2; spout.position.set(0.1, 2.6, 0);
+    const wheel = add(new THREE.TorusGeometry(0.095, 0.018, 32, 96), 'rubber'); wheel.rotation.x = Math.PI / 2; wheel.position.y = 2.73;
+    const stem = add(new THREE.CylinderGeometry(0.02, 0.02, 0.06, 32, 1), 'brass'); stem.position.y = 2.71;
+  } else if (shape === 'bottle') {
+    const outer = [[0, 0], [0.4, 0], ...arc(0.4, 0.06, 0.06, 0.06, -Math.PI / 2, 0, 6), [0.46, 0.3], [0.46, 1.12], ...arc(0.15, 1.12, 0.31, 0.5, 0, Math.PI / 2, 20).slice(1), [0.15, 1.9], [0.17, 1.93], [0.17, 2.0]];
+    const inner = [[0.13, 2.0], [0.13, 1.62], ...arc(0.13, 1.12, 0.29, 0.48, Math.PI / 2, 0, 20).slice(1), [0.42, 0.3], [0.42, 0.12], [0, 0.1]];
+    add(lathe(smoothProfile([...outer, ...inner], n * 2), seg), 'glass');
+    add(lathe(smoothProfile([[0, 0.11], [0.412, 0.11], [0.412, 1.08], [0.0, 1.08]], n), seg), 'liquid');
+    add(lathe(smoothProfile([[0, 2.16], [0.17, 2.16], [0.195, 2.13], [0.195, 1.9], [0.165, 1.88]], n), seg), 'trim');
+  } else if (shape === 'vase') {
+    add(lathe(smoothProfile([[0, 0.02], [0.3, 0.0], [0.42, 0.18], [0.56, 0.62], [0.6, 0.95], [0.5, 1.35], [0.3, 1.7], [0.24, 1.95], [0.3, 2.15], [0.34, 2.22], [0.3, 2.24], [0.24, 2.05], [0.2, 1.9], [0.0, 1.88]], n * 2), seg), 'body');
+  } else if (shape === 'capsule') {
+    const m = add(new THREE.CapsuleGeometry(0.52, 1.0, Math.round(seg / 6), seg, 1), 'body'); m.position.y = 1.02;
+  } else if (shape === 'torus') {
+    const m = add(new THREE.TorusGeometry(0.66, 0.3, Math.round(seg / 2), seg), 'body'); m.position.y = 0.96;
+  } else if (shape === 'knot') {
+    const m = add(new THREE.TorusKnotGeometry(0.55, 0.19, seg * 2, Math.round(seg / 4)), 'body'); m.position.y = 1.0;
+  } else {
+    const m = add(new THREE.SphereGeometry(0.9, seg, Math.round(seg / 2)), 'body'); m.position.y = 0.9;
+  }
+  const group = new THREE.Group();
+  parts.forEach((p) => group.add(p.mesh));
+  return { group, parts };
+}
+
+// infinity cove: a floor that curves up into a back wall
+// Bloom blurs every pixel into its neighbours, so one NaN/Inf texel (e.g. a half-float overflow on an
+// imported GLB's specular highlight) blacks out the whole frame. Clamp before bloom.
+const SANITIZE = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = clamp(c, 0.0, 16.0); }',
+};
+
+// Multiplicative vignette: never goes below (1 - strength), unlike three's VignetteShader whose
+// mix() towards (1 - darkness) turns negative at wide-aspect corners and clips to a hard black disc.
+const SOFT_VIGNETTE = {
+  uniforms: { tDiffuse: { value: null }, strength: { value: 0.3 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; uniform float strength; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); vec2 d = vUv - 0.5; float v = smoothstep(0.25, 0.75, length(d) * 1.1); gl_FragColor = vec4(c.rgb * (1.0 - strength * v), c.a); }',
+};
+
+function makeCove(color) {
+  const W = 160, R = 3.5, floorFront = 40, wall = 50, segU = 1, segV = 120;
+  const len = floorFront + (Math.PI / 2) * R + wall;
+  const g = new THREE.PlaneGeometry(W, len, segU, segV);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const s = (pos.getY(i) + len / 2); // 0..len from front edge to top
+    let y, z;
+    if (s < floorFront) { y = 0; z = floorFront - s - 4; }
+    else if (s < floorFront + (Math.PI / 2) * R) { const a = (s - floorFront) / R; y = R - R * Math.cos(a); z = -4 - R * Math.sin(a); }
+    else { y = R + (s - floorFront - (Math.PI / 2) * R); z = -4 - R; }
+    pos.setXYZ(i, pos.getX(i), y, z);
+  }
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.96, metalness: 0 }));
+  m.receiveShadow = true;
+  return m;
+}
+
+// ---------------------------------------------------------------- lighting presets (procedural environments)
+export const LIGHTINGS = ['softbox', 'threepoint', 'rim', 'sunset', 'room'];
+const LIGHT = {
+  softbox: { shell: ['#2c2d2f', '#060607'], env: 1.1, key: { pos: [-2.2, 8, 2.6], i: 3.2, color: '#ffffff' }, panels: [
+    { p: [0, 7.5, 0.5], s: [5, 5], i: 3 }, { p: [-3.4, 1.4, 4.4], s: [2.2, 8], i: 5.5 }, { p: [-1.0, 1, 5.9], s: [0.3, 9], i: 22 }, { p: [4.6, 1.4, 1], s: [0.7, 8], i: 9 }, { p: [3.2, 2.8, -4.2], s: [0.8, 5.5], i: 9 }, { p: [0, 0.9, 7], s: [8, 1.2], i: 0.7 }] },
+  threepoint: { shell: ['#2a2a2b', '#060607'], env: 1, key: { pos: [-3.5, 4, 3.5], i: 2.6, color: '#fff3e6' }, panels: [
+    { p: [-4, 3, 4], s: [2.6, 4], i: 8, c: '#fff1e2' }, { p: [4.5, 1.5, 3.5], s: [3, 5], i: 1.4, c: '#dfe9ff' }, { p: [0.8, 1.5, -5.5], s: [0.8, 8], i: 12 }] },
+  rim: { shell: ['#1c1d1f', '#030304'], env: 1, key: { pos: [0, 5, -4], i: 1.4, color: '#ffffff' }, panels: [
+    { p: [-4.2, 1, -3.2], s: [0.5, 9], i: 18 }, { p: [4.2, 1, -3.2], s: [0.5, 9], i: 18 }, { p: [0, 7.5, 0], s: [3, 3], i: 0.8 }, { p: [0, 1.4, 6.5], s: [4, 1], i: 0.35 }] },
+  sunset: { shell: ['#3a2418', '#26375e'], env: 1, key: { pos: [-6, 1.8, 2.2], i: 3.2, color: '#ffa25c' }, panels: [
+    { p: [-7, 1.4, 2.4], s: [1.6, 1.6], i: 38, c: '#ff9a4a', round: true }, { p: [0, 0.7, -9], s: [22, 1.6], i: 1.6, c: '#ff7a3c' }, { p: [0, 9, 0], s: [9, 9], i: 0.9, c: '#7da2ff' }] },
+  room: { room: true, env: 0.9, key: { pos: [2.5, 5, 3], i: 1.4, color: '#ffffff' } },
+};
+function envScene(def) {
+  const s = new THREE.Scene();
+  const shellGeo = new THREE.SphereGeometry(20, 64, 32);
+  const lo = new THREE.Color(def.shell[0]), hi = new THREE.Color(def.shell[1]), pos = shellGeo.attributes.position, col = [];
+  for (let i = 0; i < pos.count; i++) { const t = THREE.MathUtils.smoothstep(pos.getY(i) / 20, -0.15, 0.6); const c = lo.clone().lerp(hi, t); col.push(c.r, c.g, c.b); }
+  shellGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  s.add(new THREE.Mesh(shellGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+  for (const p of def.panels) {
+    const geo = p.round ? new THREE.CircleGeometry(p.s[0] / 2, 48) : new THREE.PlaneGeometry(p.s[0], p.s[1]);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(p.c || '#ffffff').multiplyScalar(p.i), side: THREE.DoubleSide }));
+    m.position.set(...p.p); m.lookAt(0, 1, 0); s.add(m);
+  }
+  return s;
+}
+function disposeTree(root) {
+  root.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of mats) { for (const k of Object.keys(m)) { const v = m[k]; if (v && v.isTexture) v.dispose(); } m.dispose(); }
+  });
+}
+
+// ---------------------------------------------------------------- progressive accumulation pass
+// Averages N renders while the view is still. Each sample jitters the camera by a
+// sub-pixel offset (anti-aliasing) and moves the key light across a small disc
+// (soft, area-light-like shadows). This is supersampling, not path tracing.
+class AccumulatePass extends Pass {
+  constructor(scene, camera) {
+    super();
+    this.scene = scene; this.camera = camera; this.needsSwap = false;
+    this.active = false; this.count = 0; this.rt = null; this.onSample = null; this.afterSample = null;
+    this.blend = new THREE.ShaderMaterial({
+      uniforms: { tPrev: { value: null }, tNew: { value: null }, w: { value: 1 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      // first sample must not read tPrev (0 * NaN of a stale target is NaN); non-finite samples are dropped
+      fragmentShader: 'uniform sampler2D tPrev; uniform sampler2D tNew; uniform float w; varying vec2 vUv; void main(){ vec4 n = texture2D(tNew, vUv); bool bad = any(isnan(n)) || any(isinf(n)); n = clamp(n, 0.0, 16.0); if (w >= 0.999) { gl_FragColor = bad ? vec4(0.0, 0.0, 0.0, 1.0) : n; return; } vec4 p = texture2D(tPrev, vUv); gl_FragColor = bad ? p : mix(p, n, w); }',
+      depthTest: false, depthWrite: false,
+    });
+    this.copy = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms), vertexShader: CopyShader.vertexShader, fragmentShader: CopyShader.fragmentShader, depthTest: false, depthWrite: false });
+    this.quad = new FullScreenQuad(null);
+  }
+  reset() { this.count = 0; }
+  ensure(w, h, samples) {
+    if (this.rt && this.rt.sample.width === w && this.rt.sample.height === h) return;
+    this.freeTargets();
+    const o = { type: THREE.HalfFloatType, depthBuffer: false };
+    this.rt = { sample: new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples }), a: new THREE.WebGLRenderTarget(w, h, o), b: new THREE.WebGLRenderTarget(w, h, o) };
+    this.count = 0;
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    if (!this.active) { renderer.setRenderTarget(readBuffer); renderer.clear(); renderer.render(this.scene, this.camera); return; }
+    this.ensure(readBuffer.width, readBuffer.height, readBuffer.samples);
+    if (this.onSample) this.onSample(this.count, readBuffer.width, readBuffer.height);
+    renderer.setRenderTarget(this.rt.sample); renderer.clear(); renderer.render(this.scene, this.camera);
+    if (this.afterSample) this.afterSample();
+    this.blend.uniforms.tPrev.value = this.rt.a.texture; this.blend.uniforms.tNew.value = this.rt.sample.texture; this.blend.uniforms.w.value = 1 / (this.count + 1);
+    this.quad.material = this.blend; renderer.setRenderTarget(this.rt.b); this.quad.render(renderer);
+    [this.rt.a, this.rt.b] = [this.rt.b, this.rt.a];
+    this.count++;
+    this.copy.uniforms.tDiffuse.value = this.rt.a.texture; this.quad.material = this.copy;
+    renderer.setRenderTarget(readBuffer); this.quad.render(renderer);
+  }
+  freeTargets() { if (this.rt) { this.rt.sample.dispose(); this.rt.a.dispose(); this.rt.b.dispose(); this.rt = null; } }
+  dispose() { this.freeTargets(); this.blend.dispose(); this.copy.dispose(); this.quad.dispose(); }
+}
+
+// ---------------------------------------------------------------- contact shadow (depth-from-below, blurred)
+function createContactShadow(renderer, size = 4.2, res = 512, height = 1.1) {
+  const rt = new THREE.WebGLRenderTarget(res, res), rtBlur = new THREE.WebGLRenderTarget(res, res);
+  rt.texture.generateMipmaps = false; rtBlur.texture.generateMipmaps = false;
+  const planeGeo = new THREE.PlaneGeometry(size, size).rotateX(Math.PI / 2);
+  const plane = new THREE.Mesh(planeGeo, new THREE.MeshBasicMaterial({ map: rt.texture, transparent: true, depthWrite: false, opacity: 0.9 }));
+  plane.renderOrder = 1; plane.scale.y = -1; plane.position.y = 0.002;
+  const blurPlane = new THREE.Mesh(planeGeo); blurPlane.visible = false;
+  const cam = new THREE.OrthographicCamera(-size / 2, size / 2, size / 2, -size / 2, 0, height); cam.rotation.x = Math.PI / 2;
+  const depth = new THREE.ShaderMaterial({
+    uniforms: { uHeight: { value: height }, darkness: { value: 1.4 } },
+    vertexShader: 'varying float vD; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform float uHeight; uniform float darkness; varying float vD; void main(){ float a = clamp(1.0 - vD / uHeight, 0.0, 1.0); gl_FragColor = vec4(0.0, 0.0, 0.0, a * a * darkness); }',
+    transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const hBlur = new THREE.ShaderMaterial(HorizontalBlurShader); hBlur.depthTest = false;
+  const vBlur = new THREE.ShaderMaterial(VerticalBlurShader); vBlur.depthTest = false;
+  const group = new THREE.Group(); group.add(plane, blurPlane, cam);
+  function blur(amount) {
+    blurPlane.visible = true;
+    blurPlane.material = hBlur; hBlur.uniforms.tDiffuse.value = rt.texture; hBlur.uniforms.h.value = amount / 256;
+    renderer.setRenderTarget(rtBlur); renderer.render(blurPlane, cam);
+    blurPlane.material = vBlur; vBlur.uniforms.tDiffuse.value = rtBlur.texture; vBlur.uniforms.v.value = amount / 256;
+    renderer.setRenderTarget(rt); renderer.render(blurPlane, cam);
+    blurPlane.visible = false;
+  }
+  return {
+    group,
+    render(scene, hide) {
+      const bg = scene.background, env = scene.environment; scene.background = null;
+      hide.forEach((o) => { o.userData._v = o.visible; o.visible = false; }); plane.visible = false;
+      scene.overrideMaterial = depth;
+      const cc = renderer.getClearAlpha(); renderer.setClearAlpha(0);
+      renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam);
+      scene.overrideMaterial = null; renderer.setClearAlpha(cc);
+      blur(2.2); blur(0.9);
+      renderer.setRenderTarget(null);
+      hide.forEach((o) => { o.visible = o.userData._v; }); plane.visible = true; scene.background = bg; scene.environment = env;
+    },
+    dispose() { rt.dispose(); rtBlur.dispose(); planeGeo.dispose(); plane.material.dispose(); depth.dispose(); hBlur.dispose(); vBlur.dispose(); },
+  };
+}
+
+// ---------------------------------------------------------------- the stage
+export const CAMERAS = ['threequarter', 'front', 'hero', 'high', 'close'];
+const CAM = {
+  threequarter: { dir: [0.58, 0.3, 0.76], scale: 1, ty: 0 },
+  front: { dir: [0, 0.12, 1], scale: 1, ty: 0 },
+  hero: { dir: [0.55, 0.04, 0.83], scale: 0.95, ty: 0.05 },
+  high: { dir: [0.45, 0.72, 0.53], scale: 1.05, ty: -0.1 },
+  close: { dir: [0.5, 0.25, 0.83], scale: 0.62, ty: 0.25 },
+};
+
+/**
+ * Create a studio stage inside `container`.
+ * @returns stage API (see bottom of function). Throws if WebGL 2 is unavailable.
+ */
+export function createStage(container, opts) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'fe-studio3d__view';
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+  container.append(canvas);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.VSMShadowMap;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 120);
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true; controls.dampingFactor = 0.075; controls.enablePan = false; controls.maxPolarAngle = Math.PI * 0.495; controls.rotateSpeed = 0.7; controls.zoomSpeed = 0.8;
+  const key = new THREE.DirectionalLight('#ffffff', 2); key.castShadow = true;
+  Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3.4, bottom: -2.2, near: 0.5, far: 60 });
+  key.shadow.bias = -0.0002; key.shadow.normalBias = 0.02; key.shadow.radius = 14; key.shadow.blurSamples = 20; if ('intensity' in key.shadow) key.shadow.intensity = 0.72;
+  scene.add(key, key.target); key.target.position.set(0, 0.9, 0);
+  const keyBase = new THREE.Vector3();
+  const product = new THREE.Group(); scene.add(product);
+  const contact = createContactShadow(renderer); scene.add(contact.group);
+  let cove = null, envTex = null, parts = [], model = null, tier = 'high', composer = null, accum = null, passes = {}, bokeh = null, gtao = null;
+  const texCache = new Map();
+  const tex = (k) => { if (!texCache.has(k)) texCache.set(k, texFactory[k]()); return texCache.get(k); };
+  const state = { shape: null, material: null, color: '', lighting: null, cameraName: 'threequarter', turntable: 0, contactDirty: true, finalOn: false, samples: 64, dofOn: false, aoOn: true, bloomOn: true, vignetteOn: true, contactOn: true, exposure: 1, tone: 'agx', w: 1, h: 1, dpr: 1, maxDpr: 2, tween: null, fit: 2.6, rot: 0 };
+  const owned = new Set(); // materials created here (disposed on change)
+
+  function setBackground(hex) {
+    const c = new THREE.Color(hex);
+    scene.background = c;
+    if (cove) { cove.material.color.copy(c); } else { cove = makeCove(c); scene.add(cove); }
+  }
+  function applyMaterials() {
+    owned.forEach((m) => m.dispose()); owned.clear();
+    const body = makeMaterial(state.material, state.color, tex); owned.add(body);
+    const trimName = 'steel';
+    let trim = null, brass = null, liquid = null, rubber = null;
+    for (const p of parts) {
+      if (p.role === 'body') p.mesh.material = body;
+      else if (p.role === 'glass') p.mesh.material = body;
+      else if (p.role === 'liquid') {
+        if (!liquid) { liquid = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, roughness: 0.05, ior: 1.34, thickness: 0.8, attenuationColor: new THREE.Color('#f2a43a'), attenuationDistance: 2.4 }); owned.add(liquid); }
+        p.mesh.material = liquid; p.mesh.visible = state.material === 'glass';
+      } else if (p.role === 'rubber') { if (!rubber) { rubber = makeMaterial('rubber', '', tex); owned.add(rubber); } p.mesh.material = rubber; }
+      else if (p.role === 'brass') { if (!brass) { brass = makeMaterial('gold', '#d6a85a', tex); brass.roughness = 0.24; owned.add(brass); } p.mesh.material = brass; }
+      else { if (!trim) { trim = makeMaterial(trimName, '', tex); owned.add(trim); } p.mesh.material = trim; }
+    }
+    if (model && opts.applyMaterialToModel) model.traverse((o) => { if (o.isMesh) o.material = body; });
+    state.contactDirty = true;
+  }
+  function frameObject() {
+    const box = new THREE.Box3().setFromObject(product);
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const vfov = THREE.MathUtils.degToRad(camera.fov), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+    state.fit = (sphere.radius / Math.sin(Math.min(vfov, hfov) / 2)) * 1.16;
+    state.center = sphere.center.clone();
+    controls.minDistance = state.fit * 0.35; controls.maxDistance = state.fit * 2.6;
+  }
+  function cameraTarget(name) {
+    const c = CAM[name] || CAM.threequarter;
+    const target = state.center.clone(); target.y += c.ty * (state.fit / 2.6);
+    const dir = new THREE.Vector3(...c.dir).normalize();
+    return { pos: target.clone().add(dir.multiplyScalar(state.fit * c.scale)), target };
+  }
+  function setCamera(name, animate) {
+    state.cameraName = name;
+    const to = cameraTarget(name);
+    if (!animate) { camera.position.copy(to.pos); controls.target.copy(to.target); controls.update(); state.tween = null; return; }
+    state.tween = { t0: performance.now(), dur: 900, fromP: camera.position.clone(), fromT: controls.target.clone(), to };
+  }
+  function setShape(shape) {
+    state.shape = shape;
+    parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); });
+    if (model) { disposeTree(model); product.remove(model); model = null; }
+    const built = buildProduct(shape, TIERS[tier].seg);
+    parts = built.parts; parts.forEach((p) => product.add(p.mesh));
+    applyMaterials(); frameObject(); state.contactDirty = true;
+  }
+  function setModel(gltfScene, name) {
+    parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); }); parts = [];
+    if (model) { disposeTree(model); product.remove(model); }
+    model = gltfScene; state.shape = 'model'; state.modelName = name;
+    const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3());
+    const s = 2.1 / Math.max(size.y, size.x * 0.9, size.z * 0.9, 1e-6);
+    model.scale.setScalar(s);
+    const b2 = new THREE.Box3().setFromObject(model), c = b2.getCenter(new THREE.Vector3());
+    model.position.x -= c.x; model.position.z -= c.z; model.position.y -= b2.min.y;
+    let tris = 0;
+    model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material && o.material.anisotropy > 0 && !o.geometry.attributes.uv && !o.geometry.attributes.tangent) o.material.anisotropy = 0; /* anisotropy without UVs/tangents has no valid tangent frame: NaN highlights */ tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } });
+    product.add(model);
+    if (opts.applyMaterialToModel) applyMaterials();
+    frameObject(); state.contactDirty = true; state.dirty = true; if (accum) accum.reset();
+    return { triangles: Math.round(tris) };
+  }
+  async function loadModel(buffer, name) {
+    const gltf = await new GLTFLoader().parseAsync(buffer, '');
+    return setModel(gltf.scene, name);
+  }
+  function setLighting(name) {
+    state.lighting = name;
+    const def = LIGHT[name] || LIGHT.softbox;
+    if (envTex) envTex.dispose();
+    if (def.room) { const r = new RoomEnvironment(); envTex = pmrem.fromScene(r, 0.03).texture; disposeTree(r); }
+    else { const s = envScene(def); envTex = pmrem.fromScene(s, 0.025).texture; disposeTree(s); }
+    scene.environment = envTex; scene.environmentIntensity = def.env;
+    keyBase.set(...def.key.pos); key.position.copy(keyBase); key.intensity = def.key.i; key.color.set(def.key.color);
+    state.contactDirty = true;
+  }
+  function buildComposer() {
+    if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
+    const T = TIERS[tier];
+    const rt = new THREE.WebGLRenderTarget(Math.max(1, state.w * state.dpr), Math.max(1, state.h * state.dpr), { type: THREE.HalfFloatType, samples: T.msaa });
+    composer = new EffectComposer(renderer, rt);
+    composer.setPixelRatio(state.dpr); composer.setSize(state.w, state.h);
+    accum = new AccumulatePass(scene, camera); accum.active = state.finalOn;
+    accum.onSample = jitterSample; accum.afterSample = unjitter;
+    composer.addPass(accum);
+    passes = { accum };
+    gtao = null; bokeh = null;
+    if (T.ao && state.aoOn) { gtao = new GTAOPass(scene, camera, state.w, state.h); gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.6, thickness: 1.2, scale: 1, samples: 16 }); gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 }); gtao.blendIntensity = 0.8; composer.addPass(gtao); passes.ao = gtao; }
+    if (T.dof && state.dofOn) { bokeh = new BokehPass(scene, camera, { focus: state.fit, aperture: 0.0018, maxblur: 0.006 }); composer.addPass(bokeh); passes.dof = bokeh; }
+    if (T.bloom && state.bloomOn) { composer.addPass(passes.sanitize = new ShaderPass(SANITIZE)); const b = new UnrealBloomPass(new THREE.Vector2(state.w, state.h), 0.07, 0.25, 1.2); composer.addPass(b); passes.bloom = b; }
+    composer.addPass(passes.output = new OutputPass());
+    if (state.vignetteOn) { const v = new ShaderPass(SOFT_VIGNETTE); v.uniforms.strength.value = 0.32; composer.addPass(v); passes.vignette = v; }
+    if (T.aa === 'smaa') composer.addPass(passes.aa = new SMAAPass());
+    else if (T.aa === 'fxaa') composer.addPass(passes.aa = new FXAAPass());
+    renderer.transmissionResolutionScale = T.transmission;
+  }
+  const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+  function jitterSample(n, w, h) {
+    if (n === 0) return;
+    camera.setViewOffset(w, h, halton(n, 2) - 0.5, halton(n, 3) - 0.5, w, h);
+    const a = halton(n, 5) * Math.PI * 2, r = Math.sqrt(halton(n, 7)) * 0.9;
+    const side = new THREE.Vector3(-keyBase.z, 0, keyBase.x).normalize(), up = new THREE.Vector3(0, 1, 0);
+    key.position.copy(keyBase).addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r);
+  }
+  function unjitter() { camera.clearViewOffset(); key.position.copy(keyBase); }
+  function setTier(name) {
+    tier = name;
+    const T = TIERS[tier];
+    renderer.shadowMap.enabled = T.shadow > 0;
+    key.castShadow = T.shadow > 0;
+    if (T.shadow) { key.shadow.mapSize.set(T.shadow, T.shadow); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; } }
+    resize(state.w, state.h, true);
+    if (state.shape && state.shape !== 'model') setShape(state.shape);
+  }
+  function resize(w, h, force) {
+    const dpr = Math.min(window.devicePixelRatio || 1, state.maxDpr, TIERS[tier].dpr);
+    if (!force && w === state.w && h === state.h && dpr === state.dpr) return false;
+    state.w = Math.max(1, w); state.h = Math.max(1, h); state.dpr = dpr;
+    renderer.setPixelRatio(dpr); renderer.setSize(state.w, state.h, false);
+    camera.aspect = state.w / state.h; camera.updateProjectionMatrix();
+    buildComposer();
+    if (state.center) { frameObject(); }
+    return true;
+  }
+  function setTone(name, exposure) {
+    state.tone = name; state.exposure = exposure;
+    renderer.toneMapping = name === 'aces' ? THREE.ACESFilmicToneMapping : name === 'neutral' ? THREE.NeutralToneMapping : THREE.AgXToneMapping;
+    renderer.toneMappingExposure = exposure;
+  }
+  function stepTween(now) {
+    const tw = state.tween; if (!tw) return false;
+    const x = Math.min(1, (now - tw.t0) / tw.dur), e = x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    camera.position.lerpVectors(tw.fromP, tw.to.pos, e); controls.target.lerpVectors(tw.fromT, tw.to.target, e);
+    if (x >= 1) state.tween = null;
+    return true;
+  }
+  let lastFrameMs = 0;
+  /** Render one frame. Returns true while something is still moving / converging. */
+  function frame(dt) {
+    const now = performance.now();
+    let moved = stepTween(now);
+    if (controls.update(dt / 1000)) moved = true;
+    if (state.turntable) { product.rotation.y += state.turntable * dt; state.contactDirty = true; moved = true; }
+    if (moved || state.dirty) accum.reset();
+    state.dirty = false;
+    const converged = state.finalOn && accum.count >= state.samples;
+    if (converged && !moved) return false;
+    if (state.contactOn && state.contactDirty) { contact.render(scene, [cove, key]); state.contactDirty = false; }
+    contact.group.visible = state.contactOn;
+    if (bokeh) { bokeh.uniforms.focus.value = camera.position.distanceTo(controls.target); }
+    const t0 = performance.now();
+    composer.render(dt / 1000);
+    lastFrameMs = performance.now() - t0;
+    return moved || (state.finalOn && accum.count < state.samples);
+  }
+  async function snapshot({ scale = 2, samples = 0 } = {}) {
+    const prev = state.dpr, maxDim = renderer.capabilities.maxTextureSize || 4096;
+    const target = Math.max(0.5, Math.min(prev * scale, 4096 / state.w, 4096 / state.h, maxDim / Math.max(state.w, state.h)));
+    renderer.setPixelRatio(target); renderer.setSize(state.w, state.h, false); state.dpr = target; buildComposer();
+    const n = Math.max(1, samples || (state.finalOn ? Math.min(state.samples, 32) : 1));
+    accum.active = n > 1 || state.finalOn; accum.reset();
+    if (state.contactOn) contact.render(scene, [cove, key]);
+    for (let i = 0; i < n; i++) composer.render(0);
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+    state.dpr = prev; resize(state.w, state.h, true); accum.active = state.finalOn; state.dirty = true;
+    return blob;
+  }
+  let gpuName = null;
+  function dispose() {
+    controls.dispose();
+    if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
+    contact.dispose();
+    owned.forEach((m) => m.dispose()); owned.clear();
+    parts.forEach((p) => p.mesh.geometry.dispose());
+    if (model) disposeTree(model);
+    if (cove) { cove.geometry.dispose(); cove.material.dispose(); }
+    texCache.forEach((t) => t.dispose()); texCache.clear();
+    if (envTex) envTex.dispose();
+    pmrem.dispose();
+    if (key.shadow.map) key.shadow.map.dispose();
+    renderer.renderLists.dispose();
+    // What the GPU still holds after our own disposal (tests assert 0 / 0).
+    const leftover = { geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures };
+    renderer.dispose();
+    renderer.forceContextLoss();
+    canvas.remove();
+    return leftover;
+  }
+  return {
+    canvas, renderer, scene, camera, controls,
+    setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose,
+    setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); state.dirty = true; },
+    setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
+    setFinal(on, samples) { state.finalOn = on; state.samples = samples; if (accum) { accum.active = on; accum.reset(); } state.dirty = true; },
+    setTurntable(speed) { state.turntable = speed; },
+    setMaxDpr(v) { state.maxDpr = v; },
+    invalidate() { state.dirty = true; },
+    get tier() { return tier; },
+    get frameMs() { return lastFrameMs; },
+    get samples() { return accum ? accum.count : 0; },
+    info() {
+      if (gpuName === null) { try { const gl = renderer.getContext(); const ext = gl.getExtension('WEBGL_debug_renderer_info'); gpuName = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch { gpuName = ''; } }
+      let tris = 0; product.traverse((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+      return { tier, dpr: state.dpr, triangles: Math.round(tris), passes: composer ? composer.passes.map((p) => p.constructor.name) : [], samples: accum ? accum.count : 0, toneMapping: state.tone, revision: THREE.REVISION, programs: renderer.info.programs ? renderer.info.programs.length : 0, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, gpu: gpuName };
+    },
+  };
+}

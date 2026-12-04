@@ -10,6 +10,7 @@ function mountAll(lang) {
   for (const { meta, mount } of components) {
     handles.get(meta.key)?.destroy();
     const slot = document.querySelector(`[data-slot="${meta.key}"]`);
+    if (!slot) continue; // not every registry component has a lab tile (form/webgl lives in the catalog)
     try {
       handles.set(meta.key, mount(slot, demoParams(meta.key, lang, page.report)));
     } catch (e) {

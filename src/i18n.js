@@ -20,6 +20,7 @@ const ui = {
     'toolbar.dir': 'עברית (RTL)', 'toolbar.dirBack': 'English (LTR)', 'toolbar.dirAria': 'Text direction',
     'grid.label': 'Component demonstrations',
     'copy': 'Copy ID', 'copied': 'Copied: ', 'idShown': 'Component ID: ',
+    'studio3d.title': '00 / Studio renderer', 'studio3d.tag': 'THREE.JS · PBR · IBL · POST', 'studio3d.foot': 'Physically based materials, procedural studio lighting, soft shadows and a progressive final render. Drop your own .glb.',
     'webgl.title': '01 / Real-time object', 'webgl.tag': '3D · PROCEDURAL MESH', 'webgl.foot': 'Real geometry, lighting and drag interaction.',
     'magnet.title': '02 / Magnetic action', 'magnet.tag': 'POINTER / CSS', 'magnet.foot': 'Responsive motion with a bounded pull.',
     'morph.title': '03 / Morph CTA', 'morph.tag': 'SHAPE', 'morph.foot': 'Changes shape on hover or tap.',
@@ -64,6 +65,7 @@ const ui = {
     'toolbar.dir': 'עברית (RTL)', 'toolbar.dirBack': 'English (LTR)', 'toolbar.dirAria': 'כיוון הטקסט',
     'grid.label': 'הדגמות רכיבים',
     'copy': 'העתקת מזהה', 'copied': 'הועתק: ', 'idShown': 'מזהה רכיב: ',
+    'studio3d.title': '00 / רנדרר סטודיו', 'studio3d.tag': 'THREE.JS · חומרים פיזיקליים · תאורת סביבה', 'studio3d.foot': 'חומרים מבוססי פיזיקה, תאורת סטודיו פרוצדורלית, צללים רכים ורינדור סופי מצטבר. אפשר לגרור קובץ glb משלכם.',
     'webgl.title': '01 / אובייקט בזמן אמת', 'webgl.tag': 'תלת-ממד · רשת פרוצדורלית', 'webgl.foot': 'גאומטריה, תאורה וגרירה אמיתיות.',
     'magnet.title': '02 / פעולה מגנטית', 'magnet.tag': 'מצביע / CSS', 'magnet.foot': 'תנועה רספונסיבית עם משיכה מוגבלת.',
     'morph.title': '03 / כפתור משתנה', 'morph.tag': 'צורה', 'morph.foot': 'משנה צורה במעבר עכבר או בהקשה.',
@@ -106,11 +108,31 @@ export const t = (lang, key) => ui[lang][key] ?? ui.en[key] ?? key;
 export function demoParams(key, lang, report) {
   const he = lang === 'he';
   switch (key) {
+    case 'studio3d': {
+      // ?quality=high (etc.) pins the tier for screenshots or slow machines; default stays 'auto'.
+      const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('quality') : null;
+      const quality = ['low', 'medium', 'high', 'ultra'].includes(q) ? { quality: q } : {};
+      return { ...quality, ...(he ? {
+        label: 'תצוגת מוצר תלת-ממדית אינטראקטיבית',
+        ui: {
+          hud: 'גררו לסיבוב · גלגלת או צביטה לזום', loading: 'טוען את מנוע הרינדור…', fallback: 'מוצג הרנדרר הקל',
+          pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', load: 'טעינת glb',
+          drop: 'גררו לכאן קובץ glb', badFile: 'לא ניתן לקרוא את הקובץ כמודל glb.', loaded: 'המודל נטען',
+          progress: 'רינדור סופי {n}/{total}', done: 'הרינדור הסופי הושלם ({total} דגימות)',
+          material: 'חומר', lighting: 'תאורה', camera: 'מצלמה', quality: 'איכות',
+          m_glass: 'זכוכית', m_metal: 'מתכת מלוטשת', m_brushed: 'מתכת מוברשת', m_gold: 'זהב', m_carpaint: 'צבע רכב', m_ceramic: 'קרמיקה', m_rubber: 'גומי', m_fabric: 'בד', m_iridescent: 'ססגוני', m_satin: 'סאטן', m_clay: 'חימר',
+          l_softbox: 'סופטבוקס', l_threepoint: 'שלוש נקודות', l_rim: 'אור קצה', l_sunset: 'שקיעה', l_room: 'חדר',
+          c_threequarter: 'שלושה רבעים', c_front: 'חזית', c_hero: 'גיבור (נמוך)', c_high: 'גבוה', c_close: 'תקריב',
+        },
+      } : {}) };
+    }
     case 'webgl':
+      // The catalog demos the lightweight engine on its own; form/studio3d has its own card.
       return he ? {
+        engine: 'basic',
         label: 'בקבוק תלת-ממדי מסתובב', hudText: 'גררו או השתמשו בחצים כדי לסובב / אובייקט הדגמה', hudTextSoftware: 'גררו או השתמשו בחצים כדי לסובב / תלת-ממד תוכנתי',
         pauseLabel: 'עצירת סיבוב', resumeLabel: 'המשך סיבוב', fallbackText: 'תצוגת תלת-ממד אינה זמינה בדפדפן הזה.',
-      } : {};
+      } : { engine: 'basic' };
     case 'magnet':
       return { ...(he ? { label: 'גלו את האובייקט' } : {}), onActivate: () => report(t(lang, 'status.magnet')) };
     case 'morph':
