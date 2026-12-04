@@ -1,6 +1,7 @@
 # Production roadmap
 
-## Gate 1: studio lab (v0.1)
+## Gate 1: studio lab (v0.1 → v0.2)
+- v0.2 (branch `v0.2-components`): components extracted into modules with params, cleanup, fallback, visibility pausing, catalog page and RTL/Hebrew. See docs/decisions.md and docs/verification.md.
 - Seven working demonstrations, local preview, fallback, basic browser tests, and role contracts.
 - Keep cost at zero for local development; commercial hosting and client assets are separately approved.
 
