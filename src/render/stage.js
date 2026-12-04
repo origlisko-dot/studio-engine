@@ -139,7 +139,7 @@ function buildProduct(shape, seg) {
 const SANITIZE = {
   uniforms: { tDiffuse: { value: null } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = clamp(c, 0.0, 64.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = clamp(c, 0.0, 16.0); }',
 };
 
 // Multiplicative vignette: never goes below (1 - strength), unlike three's VignetteShader whose
@@ -216,7 +216,8 @@ class AccumulatePass extends Pass {
     this.blend = new THREE.ShaderMaterial({
       uniforms: { tPrev: { value: null }, tNew: { value: null }, w: { value: 1 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform sampler2D tPrev; uniform sampler2D tNew; uniform float w; varying vec2 vUv; void main(){ gl_FragColor = mix(texture2D(tPrev, vUv), texture2D(tNew, vUv), w); }',
+      // first sample must not read tPrev (0 * NaN of a stale target is NaN); non-finite samples are dropped
+      fragmentShader: 'uniform sampler2D tPrev; uniform sampler2D tNew; uniform float w; varying vec2 vUv; void main(){ vec4 n = texture2D(tNew, vUv); bool bad = any(isnan(n)) || any(isinf(n)); n = clamp(n, 0.0, 16.0); if (w >= 0.999) { gl_FragColor = bad ? vec4(0.0, 0.0, 0.0, 1.0) : n; return; } vec4 p = texture2D(tPrev, vUv); gl_FragColor = bad ? p : mix(p, n, w); }',
       depthTest: false, depthWrite: false,
     });
     this.copy = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(CopyShader.uniforms), vertexShader: CopyShader.vertexShader, fragmentShader: CopyShader.fragmentShader, depthTest: false, depthWrite: false });
@@ -391,10 +392,10 @@ export function createStage(container, opts) {
     const b2 = new THREE.Box3().setFromObject(model), c = b2.getCenter(new THREE.Vector3());
     model.position.x -= c.x; model.position.z -= c.z; model.position.y -= b2.min.y;
     let tris = 0;
-    model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } });
+    model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material && o.material.anisotropy > 0 && !o.geometry.attributes.uv && !o.geometry.attributes.tangent) o.material.anisotropy = 0; /* anisotropy without UVs/tangents has no valid tangent frame: NaN highlights */ tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } });
     product.add(model);
     if (opts.applyMaterialToModel) applyMaterials();
-    frameObject(); state.contactDirty = true;
+    frameObject(); state.contactDirty = true; state.dirty = true; if (accum) accum.reset();
     return { triangles: Math.round(tris) };
   }
   async function loadModel(buffer, name) {
