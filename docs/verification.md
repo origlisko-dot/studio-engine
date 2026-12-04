@@ -2,6 +2,40 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.4 (branch `v0.4-render`)
+
+Run on the development box (Linux, Python 3.13, Playwright, Chromium headless shell 159 with SwiftShader WebGL 2) on 4 Dec 2026:
+
+| Run | Result |
+|---|---|
+| Full suite after the last fixes | **321/321 checks passed** |
+| Earlier runs during v0.4 | 318/320, then 320/321. The failures were real issues, fixed as listed below |
+| GitHub Actions (ubuntu-latest) | The first run failed 2 timing checks (the final render reached 63/64 samples before the timeout, and the damped orbit had not settled to static yet). Timeouts were widened and the test now renders 24 samples; see the PR for the current CI result |
+
+Bugs the new checks found and fixed:
+- The iridescent preset used a property removed in r187, which caused a console warning on every material switch.
+- A corrupt GLB's error message was immediately overwritten by "Final render n/64" progress text.
+- The GPU leak check was moved from `renderer.info.memory`, a counter that stays at 1 geometry and 4 to 5 textures for Three's shared full-screen quad and render-target bookkeeping, to a GL-level count. That count shows 0 textures and 0 buffers left after `dispose()`.
+
+What the v0.4 checks cover: everything from v0.3 with `form/studio3d` as the lab hero, plus:
+- the Three.js engine and revision;
+- auto tier (low on software GL);
+- the passes per tier and the DPR cap, and that tessellation grows with the tier;
+- all 11 materials, 5 lighting rigs and 5 cameras;
+- a progressive final render that completes and stops the loop;
+- 2× `snapshot()` and the Export PNG download;
+- GLB loading via the API and via drag-and-drop from a generated cube GLB, a corrupt GLB, and the Blender-exported GLB via `modelSrc`;
+- the reduced-motion turntable override, and Hebrew `ui` strings in RTL;
+- GL-level dispose, and 20 mount/destroy cycles without WebGL context warnings;
+- `webgl engine:'auto'` delegating to studio3d, and the catalog editor's object param;
+- fallback when `vendor/three/three.module.js` is blocked, and on WebGL context loss;
+- static checks: vendored imports relative, no network imports.
+
+## Not verified (v0.4)
+- Real GPUs. Every studio3d run was SwiftShader software GL, so medium, high and ultra performance, the "slow frames" step-down, and how it looks on actual hardware are untested. Screenshots at high tier were rendered in software.
+- Safari and Firefox (WebGL 2 differences), and mobile devices.
+- The Blender script was tested with Blender 4.5 LTS on CPU only.
+
 ## v0.3 (branch `v0.3-upgrades`)
 
 Run on the development box (Linux, Python 3.13.5, Playwright 1.65.3) on 4 Dec 2026, local `http.server` on a free port:
