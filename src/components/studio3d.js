@@ -149,7 +149,9 @@ export function mount(el, params) {
       finalBtn.textContent = finalOn ? ui.finalOn : ui.final;
       if (stage) stage.setTurntable(turning() ? p.turntableSpeed : 0);
     }
-    function say(msg) { status.textContent = msg; }
+    // Errors and load results stay readable for a few seconds; render progress never overwrites them.
+    let holdUntil = 0;
+    function say(msg, hold = false) { if (!hold && performance.now() < holdUntil) return; status.textContent = msg; if (hold) holdUntil = performance.now() + 5000; }
 
     // ---------- fallback
     function toBasic(reason) {
@@ -287,18 +289,18 @@ export function mount(el, params) {
         const info = await stage.loadModel(buf, name);
         if (scope.disposed) return;
         el.dataset.shape = 'model'; el.dataset.model = name; delete el.dataset.modelError;
-        say(`${ui.loaded}: ${name}`); completed = false; loop && loop.invalidate();
+        say(`${ui.loaded}: ${name}`, true); completed = false; loop && loop.invalidate();
         if (p.onModelLoad) p.onModelLoad({ name, triangles: info.triangles });
-      } catch (err) { if (!scope.disposed) { el.dataset.modelError = 'true'; say(ui.badFile); } }
+      } catch (err) { if (!scope.disposed) { el.dataset.modelError = 'true'; say(ui.badFile, true); } }
     }
     async function loadUrl(url) {
       const ctrl = new AbortController(); scope.add(() => ctrl.abort());
       try { const r = await fetch(url, { signal: ctrl.signal }); if (!r.ok) throw new Error(String(r.status)); await loadBuffer(await r.arrayBuffer(), url.split('/').pop()); }
-      catch (err) { if (!scope.disposed && err.name !== 'AbortError') { el.dataset.modelError = 'true'; say(ui.badFile); } }
+      catch (err) { if (!scope.disposed && err.name !== 'AbortError') { el.dataset.modelError = 'true'; say(ui.badFile, true); } }
     }
     async function loadFile(f) {
       if (!f) return;
-      if (!/\.glb$/i.test(f.name)) { el.dataset.modelError = 'true'; say(ui.badFile); return; }
+      if (!/\.glb$/i.test(f.name)) { el.dataset.modelError = 'true'; say(ui.badFile, true); return; }
       await loadBuffer(await f.arrayBuffer(), f.name);
     }
     if (p.allowDrop) {
