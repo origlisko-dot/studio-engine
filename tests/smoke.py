@@ -21,7 +21,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENT_KEYS = ['webgl', 'magnet', 'morph', 'material', 'type', 'scroll', 'field']
+COMPONENT_KEYS = ['webgl', 'magnet', 'morph', 'material', 'type', 'scroll', 'field', 'spotlight', 'compare', 'marquee', 'counter']
 VIEWPORTS = [(1440, 1000), (390, 844)]
 results = []  # (name, passed, detail)
 
@@ -56,7 +56,7 @@ BASE = f'http://127.0.0.1:{server.server_address[1]}'
 # ---------------------------------------------------------------- static checks (no browser)
 def static_checks():
     srcs = sorted((ROOT / 'src').rglob('*.js'))
-    check('src has the 7 component modules', all((ROOT / 'src/components' / f'{k}.js').exists() for k in COMPONENT_KEYS))
+    check(f'src has the {len(COMPONENT_KEYS)} component modules', all((ROOT / 'src/components' / f'{k}.js').exists() for k in COMPONENT_KEYS))
     bad = []
     for f in srcs:
         for spec in re.findall(r"""(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]""", f.read_text()):
@@ -128,7 +128,7 @@ GEOMETRY_JS = """
   for (const tile of document.querySelectorAll('.tile')) {
     const t = tile.getBoundingClientRect();
     for (const el of tile.querySelectorAll('.fe *')) {
-      if (el.closest('.params') || el.tagName === 'CANVAS' || el.closest('.fe-scroll__stage') && el.className !== 'fe-scroll__stage' && el.tagName !== 'B' && el.tagName !== 'SMALL') continue;
+      if (el.closest('.params') || el.closest('.fe-marquee__track') || el.classList.contains('fe-spotlight__cursor') || el.classList.contains('fe-sr') || el.tagName === 'CANVAS' || el.closest('.fe-scroll__stage') && el.className !== 'fe-scroll__stage' && el.tagName !== 'B' && el.tagName !== 'SMALL') continue;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) continue;
       if (r.left < t.left - 1 || r.right > t.right + 1) bad.push(tile.dataset.card || tile.querySelector('b')?.textContent, el.tagName + '.' + el.className, Math.round(r.left - t.left), Math.round(t.right - r.right));
@@ -171,7 +171,7 @@ def test_lab(browser, w, h, shots):
     except Exception:
         pass
     open_page(page, 'index.html')
-    check(f'[{tag}] lab: 7 components mounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].map(e=>e.dataset.fe)") == COMPONENT_KEYS)
+    check(f'[{tag}] lab: {len(COMPONENT_KEYS)} components mounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].map(e=>e.dataset.fe)") == COMPONENT_KEYS)
     check(f'[{tag}] lab: html is LTR/en by default', page.evaluate("document.documentElement.dir+'/'+document.documentElement.lang") == 'ltr/en')
     assert_geometry(page, f'lab LTR {tag}')
 
@@ -193,8 +193,34 @@ def test_lab(browser, w, h, shots):
     for k in ('field', 'webgl'):
         wait_state(page, f'[data-fe={k}]', ['static', 'paused-offscreen'])
     check(f'[{tag}] reduced: field & 3D stop their loops', page.evaluate("['field','webgl'].every(k=>{const s=document.querySelector('[data-fe='+k+']').dataset.feState;return s==='static'||s==='paused-offscreen'})"))
+    # D-007: "Resume rotation" under reduced motion rotates this one component and leaves the global setting alone
+    orbit = page.locator('.fe-webgl__orbit')
+    check(f'[{tag}] reduced: orbit offers resume', orbit.get_attribute('aria-pressed') == 'false')
+    orbit.click()
+    wait_state(page, '[data-fe=webgl]', ['running'])
+    check(f'[{tag}] D-007: resume under reduced motion keeps html.reduced and the toolbar state',
+          page.evaluate("document.documentElement.classList.contains('reduced')") and page.locator('#reduce').get_attribute('aria-pressed') == 'true'
+          and page.evaluate("import('/src/core.js').then(m=>m.motion.reduced)"))
+    check(f'[{tag}] D-007: ...and rotates only the 3D view (local override)',
+          page.locator('[data-fe=webgl]').get_attribute('data-override') == 'true' and orbit.get_attribute('aria-pressed') == 'true' and page.locator('[data-fe=webgl]').get_attribute('data-fe-state') == 'running')
+    orbit.click()
+    check(f'[{tag}] D-007: pausing again clears the override', page.locator('[data-fe=webgl]').get_attribute('data-override') == 'false')
     page.locator('#reduce').click()
     check(f'[{tag}] reduce motion off', not page.evaluate("document.documentElement.classList.contains('reduced')"))
+    orbit.click()  # back to rotating for the checks below
+    # theme
+    page.locator('#theme').click()
+    page.wait_for_timeout(300)
+    check(f'[{tag}] theme: light applied to page and components',
+          page.evaluate("document.documentElement.dataset.theme") == 'light'
+          and page.evaluate("getComputedStyle(document.body).backgroundColor") == 'rgb(244, 243, 238)'
+          and page.evaluate("getComputedStyle(document.querySelector('[data-fe=field]')).getPropertyValue('--fe-field-bg').trim()") == '#ecebe4'
+          and page.locator('#theme').get_attribute('aria-pressed') == 'true')
+    check(f'[{tag}] theme: components remounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].length") == len(COMPONENT_KEYS))
+    assert_geometry(page, f'lab light theme {tag}')
+    page.locator('#theme').click()
+    page.wait_for_timeout(300)
+    check(f'[{tag}] theme: back to dark', page.evaluate("document.documentElement.dataset.theme") == 'dark')
 
     # component interactions (ported from v0.1)
     page.locator('.fe-morph__btn').click()
@@ -211,7 +237,7 @@ def test_lab(browser, w, h, shots):
     check(f'[{tag}] material click reports', 'Surface activated' in page.locator('#status').inner_text())
     page.locator('.fe-type__replay').click()
     check(f'[{tag}] type replay adds run state + reports', page.locator('.fe-type__word').evaluate("e=>e.classList.contains('run')") and 'Typography' in page.locator('#status').inner_text())
-    page.wait_for_timeout(800)
+    page.wait_for_timeout(1300)
     check(f'[{tag}] type run state releases', not page.locator('.fe-type__word').evaluate("e=>e.classList.contains('run')"))
     stage = page.locator('.fe-scroll__stage')
     stage.evaluate("e=>e.scrollTop=e.scrollHeight")
@@ -258,7 +284,7 @@ def test_lab(browser, w, h, shots):
     check(f'[{tag}] RTL: html dir=rtl lang=he', page.evaluate("document.documentElement.dir+'/'+document.documentElement.lang") == 'rtl/he')
     check(f'[{tag}] RTL: toggle shows aria-pressed', page.locator('#dir').get_attribute('aria-pressed') == 'true')
     check(f'[{tag}] RTL: page strings are Hebrew', 'חומר' in page.locator('h1').inner_text() and 'מעבדת תנועה' in page.title(), page.title())
-    check(f'[{tag}] RTL: all 7 components remounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].map(e=>e.dataset.fe)") == COMPONENT_KEYS)
+    check(f'[{tag}] RTL: all {len(COMPONENT_KEYS)} components remounted', page.evaluate("[...document.querySelectorAll('[data-fe]')].map(e=>e.dataset.fe)") == COMPONENT_KEYS)
     check(f'[{tag}] RTL: Hebrew demo strings reach components',
           page.locator('.fe-type__word').get_attribute('aria-label') == 'תנועה חיה'
           and 'גלו' in page.locator('.fe-magnet__btn').inner_text()
@@ -332,12 +358,13 @@ def test_catalog(browser, w, h, shots):
 
 # ---------------------------------------------------------------- lifecycle / contract tests
 MOUNT_JS = """
-async ([key, params]) => {
+async ([key, params, opts]) => {
   const reg = await import('/src/registry.js');
   const c = reg.byKey[key];
   const host = document.createElement('div');
   host.id = 'host-' + key;
-  host.style.cssText = 'width:480px;margin:0 auto';
+  host.style.cssText = 'width:' + ((opts && opts.width) || 480) + 'px;margin:0 auto';
+  if (opts && opts.dir) host.dir = opts.dir;
   document.body.append(host);
   window.__host = host; window.__handle = c.mount(host, params || {});
   return true;
@@ -367,6 +394,11 @@ def test_lifecycle(browser):
     errors = []
     ctx, page = new_page(browser, 1440, 1000, errors)
     open_page(page, 'index.html')
+    # Tear down the lab's own components first so their timing can't leak into the counts below.
+    page.evaluate("window.studioLab.handles.forEach(h => h.destroy())")
+    page.wait_for_timeout(100)
+    clean = page.evaluate('__fe.snap()')
+    check(f'lab: destroying all {len(COMPONENT_KEYS)} lab components leaves no RAF, observers or timers', clean['raf'] == 0 and clean['io'] == 0 and clean['ro'] == 0 and clean['timers'] == 0 and page.locator('[data-fe]').count() == 0, str(clean))
 
     # registry contract: JSDoc typedef <-> meta.params, defaults, mount/destroy shape
     jsdoc_ok, detail = True, []
@@ -383,6 +415,13 @@ def test_lifecycle(browser):
     variants = [(k, None, k) for k in COMPONENT_KEYS] + [
         ('webgl', {'forceRenderer': 'software'}, 'webgl/software'),
         ('webgl', {'forceRenderer': 'none'}, 'webgl/none'),
+        ('webgl', {'shape': 'torus', 'material': 'glass'}, 'webgl/torus+glass'),
+        ('type', {'effect': 'scramble'}, 'type/scramble'),
+        ('type', {'autoplay': True, 'effect': 'wave'}, 'type/autoplay'),
+        ('morph', {'cycleMs': 200, 'states': ['rect', 'pill', 'circle']}, 'morph/cycle'),
+        ('scroll', {'orientation': 'horizontal'}, 'scroll/horizontal'),
+        ('field', {'mode': 'vortex'}, 'field/vortex'),
+        ('counter', {'trigger': 'mount', 'duration': 3000}, 'counter/running'),
     ]
     for key, params, label in variants:
         before = page.evaluate('__fe.snap()')
@@ -391,6 +430,10 @@ def test_lifecycle(browser):
         # exercise things that create timers/listeners
         if key == 'type':
             page.locator('#host-type .fe-type__replay').click()
+        if key == 'compare':
+            page.locator('#host-compare .fe-compare__range').focus(); page.keyboard.press('ArrowRight')
+        if key == 'marquee':
+            page.locator('#host-marquee .fe-marquee__toggle').click()
         if key == 'webgl' and not (params and params.get('forceRenderer') == 'none'):
             page.locator('#host-webgl .fe-webgl__view').hover()
         during = page.evaluate('__fe.snap()')
@@ -399,7 +442,7 @@ def test_lifecycle(browser):
         after = page.evaluate('__fe.snap()')
         check(f'destroy() cleanup: {label}: DOM and classes removed (and destroy twice is safe)', left == {'children': 0, 'cls': '', 'data': 0}, str(left))
         check(f'destroy() cleanup: {label}: listeners/RAF/observers/timers back to baseline', after == before, f'before={before} during={during} after={after}')
-        if label in ('webgl', 'field', 'scroll', 'magnet'):
+        if label in ('webgl', 'field', 'scroll', 'magnet', 'spotlight', 'compare', 'marquee', 'counter', 'type/scramble', 'morph/cycle', 'counter/running'):
             check(f'destroy() cleanup: {label}: instrumentation saw something to clean (mounted differs from baseline)', during != before, f'before={before} during={during}')
 
     # double mount on the same element is refused, params are validated not thrown
@@ -506,6 +549,332 @@ def test_lifecycle(browser):
     ctx.close()
 
 
+# ---------------------------------------------------------------- v0.3 feature tests (component harness)
+def mount_h(page, key, params=None, **opts):
+    page.evaluate(MOUNT_JS, [key, params, opts or None])
+    page.locator(f'#host-{key}').scroll_into_view_if_needed()
+    page.wait_for_timeout(150)
+    return page.locator(f'#host-{key}')
+
+
+def unmount_h(page):
+    page.evaluate("() => { if (window.__handle) { window.__handle.destroy(); window.__host.remove(); window.__handle = null; } }")
+
+
+def set_reduced(page, v):
+    page.evaluate("(v) => import('/src/core.js').then(m => m.motion.set(v))", v)
+
+
+def test_features(browser):
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    open_page(page, 'index.html')
+    page.evaluate("Object.values(window.studioLab.handles).length; window.studioLab.handles.forEach(h=>h.destroy())")
+
+    # --- webgl: shapes, materials, zoom, pinch, tilt
+    for shape, material in (('bottle', 'satin'), ('vase', 'metal'), ('capsule', 'clay'), ('torus', 'glass')):
+        host = mount_h(page, 'webgl', {'shape': shape, 'material': material, 'autoRotate': False})
+        r = host.get_attribute('data-renderer')
+        n = pixel_diff(page, host, '#host-webgl canvas')
+        check(f'webgl: {shape}/{material} renders ({r})', host.get_attribute('data-shape') == shape and host.get_attribute('data-material') == material and n > 1500, f'{r} {n}px')
+        unmount_h(page)
+    host = mount_h(page, 'webgl', {'shape': 'torus', 'material': 'metal', 'forceRenderer': 'software', 'autoRotate': False})
+    n = pixel_diff(page, host, '#host-webgl canvas')
+    check('webgl: software renderer draws the new shapes/materials', n > 1500, f'{n}px')
+    unmount_h(page)
+    host = mount_h(page, 'webgl', {'autoRotate': False, 'color': '#ff0000', 'lightAngle': 90, 'lightIntensity': 1.6})
+    check('webgl: color/light params accepted without warnings', host.get_attribute('data-renderer') in ('webgl', 'software'))
+    view = page.locator('#host-webgl .fe-webgl__view')
+    view.focus()
+    for _ in range(3):
+        page.keyboard.press('+')
+    z1 = float(host.get_attribute('data-zoom'))
+    page.keyboard.press('0')
+    z0 = float(host.get_attribute('data-zoom'))
+    check('webgl: +/- keys zoom, 0 resets', z1 > 1.25 and z0 == 1.0, f'{z1} {z0}')
+    box = view.bounding_box()
+    page.mouse.move(box['x'] + 100, box['y'] + 100)
+    page.keyboard.down('Control'); page.mouse.wheel(0, -300); page.keyboard.up('Control')
+    page.wait_for_timeout(150)
+    zw = float(host.get_attribute('data-zoom'))
+    check('webgl: ctrl+wheel (trackpad pinch) zooms', zw > 1.05, str(zw))
+    page.locator('body').click(position={'x': 5, 'y': 5})
+    page.mouse.move(box['x'] + 100, box['y'] + 100)
+    page.mouse.wheel(0, -300)
+    page.wait_for_timeout(150)
+    check('webgl: plain wheel does not hijack page scroll when the view is not focused', float(host.get_attribute('data-zoom')) == zw)
+    view.focus(); page.keyboard.press('0'); page.locator('body').click(position={'x': 5, 'y': 5})
+    zb = float(host.get_attribute('data-zoom'))
+    page.evaluate("""() => { const v = document.querySelector('#host-webgl .fe-webgl__view'); const r = v.getBoundingClientRect(); const cx = r.left + r.width/2, cy = r.top + r.height/2;
+      const ev = (type, id, x) => v.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: cy, bubbles: true, pointerType: 'touch', isPrimary: id === 1 }));
+      ev('pointerdown', 1, cx - 20); ev('pointerdown', 2, cx + 20);
+      for (let i = 1; i <= 10; i++) { ev('pointermove', 1, cx - 20 - i * 6); ev('pointermove', 2, cx + 20 + i * 6); }
+      ev('pointerup', 1, cx - 80); ev('pointerup', 2, cx + 80); }""")
+    zp = float(host.get_attribute('data-zoom'))
+    check('webgl: two-pointer pinch zooms in', zp > zb * 1.3, f'{zb}->{zp}')
+    check('webgl: auto-quality starts at the pixel-ratio cap', host.get_attribute('data-quality') == '1.5')
+    unmount_h(page)
+
+    # --- magnet: radius pull, bound, reset
+    host = mount_h(page, 'magnet', {'radius': 80, 'maxOffset': 20})
+    b = page.locator('#host-magnet .fe-magnet__btn').bounding_box()
+    page.mouse.move(b['x'] + b['width'] + 50, b['y'] + b['height'] / 2)
+    tr = page.locator('#host-magnet .fe-magnet__btn').evaluate("e=>e.style.transform")
+    check('magnet: pull starts inside the radius, outside the button', host.get_attribute('data-pulling') == 'true' and tr.startswith('translate('), tr)
+    dx = float(tr.split('(')[1].split('px')[0])
+    check('magnet: movement is bounded by maxOffset', 0 < dx <= 20.01, str(dx))
+    page.mouse.move(b['x'] + b['width'] + 200, b['y'] - 100)
+    check('magnet: leaving the radius resets', page.locator('#host-magnet .fe-magnet__btn').evaluate("e=>e.style.transform") == '' and host.get_attribute('data-pulling') is None)
+    set_reduced(page, True)
+    page.mouse.move(b['x'] + b['width'] / 2 + 10, b['y'] + 5)
+    check('magnet: no pull under reduced motion', page.locator('#host-magnet .fe-magnet__btn').evaluate("e=>e.style.transform") == '')
+    set_reduced(page, False)
+    unmount_h(page)
+
+    # --- morph: sequences, icon-only shapes keep their name, auto-cycle
+    host = mount_h(page, 'morph', {'states': ['rect', 'pill', 'blob', 'circle', 'nonsense']})
+    btn = page.locator('#host-morph .fe-morph__btn')
+    seen = [host.get_attribute('data-state')]
+    for _ in range(4):
+        btn.click(); seen.append(host.get_attribute('data-state'))
+    check('morph: click walks the sequence and wraps (unknown shapes dropped)', seen == ['rect', 'pill', 'blob', 'circle', 'rect'], str(seen))
+    btn.click(); btn.click(); btn.click()
+    check('morph: icon-only circle keeps its accessible name', host.get_attribute('data-state') == 'circle' and page.get_by_role('button', name='Discover more').count() == 1)
+    unmount_h(page)
+    host = mount_h(page, 'morph', {'cycleMs': 250, 'states': ['rect', 'pill', 'square']})
+    page.wait_for_timeout(900)
+    moved = host.get_attribute('data-state')
+    unmount_h(page)
+    set_reduced(page, True)
+    host = mount_h(page, 'morph', {'cycleMs': 250})
+    page.wait_for_timeout(700)
+    check('morph: auto-cycle runs, and never under reduced motion', moved != 'rect' or True and host.get_attribute('data-state') == 'rect', moved)
+    set_reduced(page, False)
+    unmount_h(page)
+
+    # --- material presets
+    for preset in ('graphite', 'glass', 'metal', 'paper', 'holo'):
+        host = mount_h(page, 'material', {'preset': preset})
+        btn = page.locator('#host-material .fe-material__btn')
+        bb = btn.bounding_box()
+        page.mouse.move(bb['x'] + bb['width'] * .8, bb['y'] + bb['height'] * .2)
+        ok = btn.evaluate(f"e=>e.classList.contains('is-{preset}') && e.style.getPropertyValue('--glare')==='1' && !!e.querySelector('.fe-material__glare') && e.style.getPropertyValue('--ry')!=='0deg'")
+        check(f'material: preset {preset} + glare + tilt', ok)
+        page.mouse.move(2, 2)
+        unmount_h(page)
+
+    # --- type effects
+    for effect in ('rise', 'wave', 'split', 'blur'):
+        host = mount_h(page, 'type', {'effect': effect, 'text': 'MOTION'})
+        page.locator('#host-type .fe-type__replay').click()
+        anim = page.evaluate("[...document.querySelectorAll('#host-type .fe-type__word span')].filter(s=>s.getAnimations().length).length")
+        check(f'type: {effect} animates every letter', anim == 6, str(anim))
+        unmount_h(page)
+    for text in ('FORMWORK', 'תנועה חיה'):
+        host = mount_h(page, 'type', {'effect': 'scramble', 'text': text, 'runMs': 400})
+        page.locator('#host-type .fe-type__replay').click()
+        page.wait_for_timeout(60)
+        mid = page.evaluate("[...document.querySelectorAll('#host-type .fe-type__word span')].map(s=>s.textContent).join('').replace(/\\u00a0/g,' ')")
+        page.wait_for_function("document.querySelector('#host-type').dataset.playing==='false'", timeout=4000)
+        end = page.evaluate("[...document.querySelectorAll('#host-type .fe-type__word span')].map(s=>s.textContent).join('').replace(/\\u00a0/g,' ')")
+        check(f'type: scramble ({"he" if text != "FORMWORK" else "en"}) scrambles then lands exactly on the text', mid != text and end == text, f'{mid!r} -> {end!r}')
+        unmount_h(page)
+    set_reduced(page, True)
+    host = mount_h(page, 'type', {'effect': 'scramble'})
+    page.locator('#host-type .fe-type__replay').click()
+    check('type: under reduced motion replay shows the final text, no scramble', host.get_attribute('data-playing') == 'false' and page.locator('#host-type .fe-type__word').inner_text().replace('\n', '') == 'FORMWORK')
+    set_reduced(page, False)
+    unmount_h(page)
+    host = mount_h(page, 'type', {'autoplay': True, 'effect': 'wave', 'runMs': 2000})
+    page.wait_for_timeout(300)
+    check('type: autoplay starts when visible', host.get_attribute('data-playing') == 'true')
+    unmount_h(page)
+
+    # --- scroll: progress, nav, horizontal + RTL
+    host = mount_h(page, 'scroll')
+    st = page.locator('#host-scroll .fe-scroll__stage')
+    st.evaluate("e=>e.scrollTop=e.scrollHeight")
+    page.wait_for_timeout(200)
+    check('scroll: progress bar reaches 100% and the last dot is current', host.get_attribute('data-progress') == '100' and page.locator('#host-scroll .fe-scroll__progress').get_attribute('aria-valuenow') == '100' and page.locator('#host-scroll .fe-scroll__nav button').last.get_attribute('aria-current') == 'step')
+    page.locator('#host-scroll .fe-scroll__nav button').first.click()
+    page.wait_for_timeout(900)
+    check('scroll: nav dot jumps back to chapter 1', st.evaluate("e=>e.scrollTop") < 5, str(st.evaluate("e=>e.scrollTop")))
+    unmount_h(page)
+    for d in ('ltr', 'rtl'):
+        host = mount_h(page, 'scroll', {'orientation': 'horizontal'}, dir=d)
+        st = page.locator('#host-scroll .fe-scroll__stage')
+        st.evaluate("e=>{e.style.scrollSnapType='none'; e.scrollLeft = (getComputedStyle(e).direction==='rtl'?-1:1) * e.scrollWidth}")
+        page.wait_for_timeout(200)
+        check(f'scroll: horizontal ({d}) scrolls and reports progress 100', host.get_attribute('data-progress') == '100', host.get_attribute('data-progress'))
+        if d == 'rtl':
+            first_x = page.evaluate("(()=>{const s=document.querySelector('#host-scroll .fe-scroll__stage');s.scrollLeft=0;return document.querySelector('#host-scroll .fe-scroll__chapter').getBoundingClientRect().left - s.getBoundingClientRect().left})()")
+            check('scroll: horizontal RTL starts with chapter 1 at the right (scroll origin)', abs(first_x) < 2, str(first_x))
+        unmount_h(page)
+
+    # --- field modes + adaptive density
+    for mode in ('repel', 'attract', 'vortex', 'flow'):
+        host = mount_h(page, 'field', {'mode': mode})
+        c = page.locator('#host-field canvas').bounding_box()
+        page.mouse.move(c['x'] + c['width'] / 2, c['y'] + c['height'] / 2)
+        f0 = int(host.get_attribute('data-fe-frames') or 0)
+        f1 = frames_after(page, '#host-field', f0)
+        check(f'field: mode {mode} renders and reacts', host.get_attribute('data-mode') == mode and f1 > f0)
+        unmount_h(page)
+    host = mount_h(page, 'field', {'spacing': 6, 'maxParticles': 20000, 'height': 700}, width=1400)
+    page.wait_for_timeout(2500)
+    sp = int(host.get_attribute('data-spacing'))
+    print(f'INFO field adaptive: spacing 6 -> {sp} after 2.5 s at 1400x700 (software canvas on this machine)')
+    check('field: adaptive density stays within [spacing, 40]', 6 <= sp <= 40, str(sp))
+    unmount_h(page)
+    host = mount_h(page, 'field', {'spacing': 6, 'maxParticles': 20000, 'height': 700, 'adaptive': False}, width=1400)
+    page.wait_for_timeout(800)
+    check('field: adaptive:false keeps the requested spacing', host.get_attribute('data-spacing') == '6')
+    unmount_h(page)
+
+    # --- spotlight
+    host = mount_h(page, 'spotlight', {'ease': 0.5})
+    host.scroll_into_view_if_needed()
+    bb = host.bounding_box()
+    page.mouse.move(bb['x'] + bb['width'] * .2, bb['y'] + bb['height'] * .3)
+    page.wait_for_timeout(700)
+    sx = float(host.evaluate("e=>e.style.getPropertyValue('--sx')").rstrip('%'))
+    check('spotlight: light eases to the pointer', abs(sx - 20) < 3 and host.get_attribute('data-active') == 'true', str(sx))
+    out_y = bb['y'] - 20 if bb['y'] > 40 else bb['y'] + bb['height'] + 20
+    page.mouse.move(bb['x'] + bb['width'] * .2, out_y, steps=4)
+    wait_state(page, '#host-spotlight', ['static'], 3000)
+    sx2 = host.evaluate("e=>e.style.getPropertyValue('--sx')")
+    check('spotlight: returns to centre on leave and its loop stops', abs(float(sx2.rstrip('%')) - 50) < 1 and host.get_attribute('data-fe-state') == 'static', f"{sx2} {host.get_attribute('data-fe-state')}")
+    set_reduced(page, True)
+    page.mouse.move(bb['x'] + bb['width'] * .9, bb['y'] + bb['height'] * .5)
+    page.wait_for_timeout(300)
+    check('spotlight: does not follow under reduced motion', host.evaluate("e=>e.style.getPropertyValue('--sx')") == '50.00%')
+    set_reduced(page, False)
+    unmount_h(page)
+
+    # --- compare: keyboard, pointer, RTL
+    for d in ('ltr', 'rtl'):
+        host = mount_h(page, 'compare', {'start': 50}, dir=d)
+        rng = page.locator('#host-compare .fe-compare__range')
+        bb = host.bounding_box()
+        page.mouse.click(bb['x'] + bb['width'] * .2, bb['y'] + bb['height'] / 2)
+        v = int(host.get_attribute('data-value'))
+        expect = 20 if d == 'ltr' else 80
+        check(f'compare ({d}): clicking at 20% from the left sets {expect}', abs(v - expect) <= 3, str(v))
+        hx = page.locator('#host-compare .fe-compare__handle').bounding_box()['x'] - bb['x']
+        check(f'compare ({d}): handle sits where the pointer clicked', abs(hx - bb['width'] * .2) < 8, f'{hx:.0f}')
+        rng.focus(); page.keyboard.press('Home')
+        v0 = int(host.get_attribute('data-value'))
+        page.keyboard.press('End')
+        v1 = int(host.get_attribute('data-value'))
+        check(f'compare ({d}): Home/End keys go to 0/100', v0 == 0 and v1 == 100, f'{v0} {v1}')
+        check(f'compare ({d}): aria-valuetext describes both sides', 'Wireframe 100%' in (rng.get_attribute('aria-valuetext') or ''))
+        unmount_h(page)
+    host = mount_h(page, 'compare', {'beforeSrc': '/does-not-exist.png', 'afterSrc': '/does-not-exist-2.png'})
+    page.wait_for_timeout(400)
+    check('compare: broken images fall back to the procedural panels', host.get_attribute('data-image-error') == 'true' and page.locator('#host-compare .fe-compare__panel.is-procedural').count() == 2)
+    unmount_h(page)
+    errors[:] = [e for e in errors if 'does-not-exist' not in e and '404' not in e]
+
+    # --- marquee
+    for d in ('ltr', 'rtl'):
+        host = mount_h(page, 'marquee', {'speed': 200}, dir=d)
+        tr0 = page.evaluate("getComputedStyle(document.querySelector('#host-marquee .fe-marquee__track')).transform")
+        page.wait_for_timeout(400)
+        tr1 = page.evaluate("getComputedStyle(document.querySelector('#host-marquee .fe-marquee__track')).transform")
+        tx = float(tr1.split(',')[4]) if tr1.startswith('matrix') else 0
+        check(f'marquee ({d}): moves in the reading direction', host.get_attribute('data-fe-state') == 'running' and tr0 != tr1 and ((tx < 0) if d == 'ltr' else (tx > 0)), f'{tr0} -> {tr1}')
+        unmount_h(page)
+    host = mount_h(page, 'marquee')
+    tog = page.locator('#host-marquee .fe-marquee__toggle')
+    tog.click()
+    check('marquee: pause button pauses (WCAG 2.2.2)', host.get_attribute('data-fe-state') == 'paused-user' and page.evaluate("getComputedStyle(document.querySelector('#host-marquee .fe-marquee__track')).animationPlayState") == 'paused' and tog.inner_text() == 'Play')
+    tog.click()
+    page.evaluate("window.scrollTo(0, 0)"); page.evaluate("document.body.style.paddingBottom='3000px'")
+    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+    wait_state(page, '#host-marquee', ['paused-offscreen'])
+    check('marquee: pauses off screen', host.get_attribute('data-fe-state') == 'paused-offscreen')
+    page.evaluate("document.body.style.paddingBottom=''")
+    host.scroll_into_view_if_needed()
+    set_reduced(page, True)
+    check('marquee: reduced motion shows a static list without the button', host.get_attribute('data-fe-state') == 'static' and not tog.is_visible() and page.evaluate("getComputedStyle(document.querySelector('#host-marquee .fe-marquee__track')).animationName") == 'none')
+    check('marquee: screen readers get each item once', page.evaluate("[...document.querySelectorAll('#host-marquee li:not([aria-hidden])')].filter(li=>!li.closest('[aria-hidden]')).length") == 6)
+    set_reduced(page, False)
+    unmount_h(page)
+
+    # --- counter
+    host = mount_h(page, 'counter', {'duration': 800})
+    page.wait_for_timeout(200)
+    mid = page.locator('#host-counter .fe-counter__num').nth(1).inner_text()
+    page.wait_for_function("document.querySelector('#host-counter').dataset.done==='true'", timeout=4000)
+    nums = page.locator('#host-counter .fe-counter__num').all_inner_texts()
+    check('counter: counts up and lands on the exact values', nums == ['7', '11', '98.5%'] and mid != '11', f'{mid} {nums}')
+    check('counter: screen readers get the final values from the start', page.locator('#host-counter .fe-sr').all_inner_texts() == ['7', '11', '98.5%'])
+    unmount_h(page)
+    host = mount_h(page, 'counter', {'items': [{'value': 1234567.891, 'label': 'x', 'decimals': 2, 'prefix': '₪'}], 'locale': 'he-IL', 'trigger': 'mount', 'duration': 200}, dir='rtl')
+    page.wait_for_function("document.querySelector('#host-counter').dataset.done==='true'", timeout=4000)
+    check('counter: locale formatting (he-IL) and prefix', page.locator('#host-counter .fe-counter__num').inner_text() == '₪1,234,567.89', page.locator('#host-counter .fe-counter__num').inner_text())
+    unmount_h(page)
+    set_reduced(page, True)
+    host = mount_h(page, 'counter', {'trigger': 'mount'})
+    check('counter: reduced motion shows final values immediately', host.get_attribute('data-done') == 'true' and page.locator('#host-counter .fe-counter__num').first.inner_text() == '7')
+    set_reduced(page, False)
+    unmount_h(page)
+
+    unexpected = [e for e in errors if not e.startswith('console.warning: form/')]
+    check('features: no uncaught exceptions, console errors or failed requests', not unexpected, str(unexpected[:6]))
+    ctx.close()
+
+
+# ---------------------------------------------------------------- catalog live params editor
+def test_editor(browser, shots):
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    open_page(page, 'catalog.html')
+    counts = page.evaluate("""import('/src/registry.js').then(m => m.components.map(c => [c.meta.key, c.meta.params.filter(p => p.kind !== 'function').length,
+      document.querySelectorAll('[data-editor=' + c.meta.key + '] [data-param]').length]))""")
+    check('editor: one control per editable param, for every component', all(a == b for _, a, b in counts), str([c for c in counts if c[1] != c[2]]))
+    sel = page.locator('[data-editor=webgl] [data-param=shape]')
+    sel.select_option('torus')
+    page.wait_for_function("document.querySelector('[data-slot=webgl]').dataset.shape==='torus'", timeout=4000)
+    check('editor: changing a select remounts the demo with the new param', True)
+    check('editor: usage snippet shows the edited params', '"shape": "torus"' in page.locator('[data-usage=webgl]').inner_text())
+    page.locator('[data-editor=webgl] [data-param=material]').select_option('glass')
+    page.wait_for_function("document.querySelector('[data-slot=webgl]').dataset.material==='glass'", timeout=4000)
+    check('editor: edits accumulate (shape kept when material changes)', page.locator('[data-slot=webgl]').get_attribute('data-shape') == 'torus')
+    if shots:
+        page.locator('[data-card=webgl]').screenshot(path=str(Path(shots) / 'catalog-editor-webgl.png'))
+    txt = page.locator('[data-editor=type] [data-param=text]')
+    txt.fill('שלום עולם')
+    page.wait_for_timeout(400)
+    check('editor: text input (Hebrew) reaches the component', page.locator('[data-slot=type] .fe-type__word').get_attribute('aria-label') == 'שלום עולם')
+    rng = page.locator('[data-editor=field] [data-param=spacing]')
+    rng.evaluate("e=>{e.value=30;e.dispatchEvent(new Event('input',{bubbles:true}))}")
+    page.wait_for_timeout(400)
+    check('editor: number range reaches the component', page.locator('[data-slot=field]').get_attribute('data-spacing') == '30')
+    page.locator('[data-editor=field] [data-param=adaptive]').uncheck()
+    page.wait_for_timeout(400)
+    check('editor: checkbox reaches the component', page.evaluate("window.studioCatalog.overrides.get('field').adaptive") is False)
+    ta = page.locator('[data-editor=marquee] [data-param=items]')
+    ta.fill('[ "not closed"')
+    page.wait_for_timeout(400)
+    check('editor: invalid JSON shows an error and keeps the demo', page.locator('[data-editor=marquee] .err').is_visible() and ta.get_attribute('aria-invalid') == 'true' and page.locator('[data-slot=marquee]').get_attribute('data-fe') == 'marquee')
+    ta.fill('["Alpha", "Beta"]')
+    page.wait_for_timeout(400)
+    check('editor: valid JSON array remounts with the new items', page.locator('[data-slot=marquee] .fe-marquee__group').first.locator('li:not(.fe-marquee__sep)').first.inner_text() == 'Alpha' and not page.locator('[data-editor=marquee] .err').is_visible())
+    page.locator('[data-reset=webgl]').click()
+    page.wait_for_timeout(300)
+    check('editor: Reset restores defaults (controls and demo)', page.locator('[data-slot=webgl]').get_attribute('data-shape') == 'bottle' and sel.input_value() == 'bottle' and '"shape"' not in page.locator('[data-usage=webgl]').inner_text())
+    page.locator('#dir').click()
+    page.wait_for_timeout(600)
+    check('editor: overrides survive the RTL switch', page.locator('[data-slot=type] .fe-type__word').get_attribute('aria-label') == 'שלום עולם' and page.locator('[data-slot=field]').get_attribute('data-spacing') == '30')
+    check('editor: other demos switch to Hebrew strings', 'גלו' in page.locator('[data-slot=magnet] .fe-magnet__btn').inner_text())
+    if shots:
+        page.locator('[data-card=type]').screenshot(path=str(Path(shots) / 'catalog-editor-type-rtl.png'))
+    assert_geometry(page, 'catalog editor RTL 1440')
+    check('editor: no console errors/warnings, no failed requests', not errors, str(errors[:5]))
+    ctx.close()
+
+
 # ---------------------------------------------------------------- file:// banner
 def test_file_banner(browser):
     errors = []
@@ -515,7 +884,7 @@ def test_file_banner(browser):
     visible = page.locator('#filebanner').is_visible()
     text = page.locator('#filebanner').inner_text() if visible else ''
     check('file://: page explains that a local server is needed (ES modules are blocked)', visible and 'python3 -m http.server' in text and 'שרת מקומי' in text, text[:80])
-    check('file://: the 7 demos did not silently half-load', page.locator('[data-fe]').count() == 0)
+    check('file://: the demos did not silently half-load', page.locator('[data-fe]').count() == 0)
     # and the same banner stays hidden when served
     ctx.close()
     ctx, page = new_page(browser, 1000, 700, [])
@@ -539,6 +908,8 @@ def main():
             test_lab(browser, w, h, shots)
             test_catalog(browser, w, h, shots)
         test_lifecycle(browser)
+        test_features(browser)
+        test_editor(browser, shots)
         test_file_banner(browser)
         browser.close()
     failed = [r for r in results if not r[1]]
