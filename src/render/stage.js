@@ -134,6 +134,14 @@ function buildProduct(shape, seg) {
 }
 
 // infinity cove: a floor that curves up into a back wall
+// Bloom blurs every pixel into its neighbours, so one NaN/Inf texel (e.g. a half-float overflow on an
+// imported GLB's specular highlight) blacks out the whole frame. Clamp before bloom.
+const SANITIZE = {
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = clamp(c, 0.0, 64.0); }',
+};
+
 // Multiplicative vignette: never goes below (1 - strength), unlike three's VignetteShader whose
 // mix() towards (1 - darkness) turns negative at wide-aspect corners and clips to a hard black disc.
 const SOFT_VIGNETTE = {
@@ -416,7 +424,7 @@ export function createStage(container, opts) {
     gtao = null; bokeh = null;
     if (T.ao && state.aoOn) { gtao = new GTAOPass(scene, camera, state.w, state.h); gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.6, thickness: 1.2, scale: 1, samples: 16 }); gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 }); gtao.blendIntensity = 0.8; composer.addPass(gtao); passes.ao = gtao; }
     if (T.dof && state.dofOn) { bokeh = new BokehPass(scene, camera, { focus: state.fit, aperture: 0.0018, maxblur: 0.006 }); composer.addPass(bokeh); passes.dof = bokeh; }
-    if (T.bloom && state.bloomOn) { const b = new UnrealBloomPass(new THREE.Vector2(state.w, state.h), 0.07, 0.25, 1.2); composer.addPass(b); passes.bloom = b; }
+    if (T.bloom && state.bloomOn) { composer.addPass(passes.sanitize = new ShaderPass(SANITIZE)); const b = new UnrealBloomPass(new THREE.Vector2(state.w, state.h), 0.07, 0.25, 1.2); composer.addPass(b); passes.bloom = b; }
     composer.addPass(passes.output = new OutputPass());
     if (state.vignetteOn) { const v = new ShaderPass(SOFT_VIGNETTE); v.uniforms.strength.value = 0.32; composer.addPass(v); passes.vignette = v; }
     if (T.aa === 'smaa') composer.addPass(passes.aa = new SMAAPass());

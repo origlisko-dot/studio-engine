@@ -308,7 +308,7 @@ def test_lab(browser, w, h, shots):
       const orbit = c('.fe-studio3d__orbit'), hud = c('.fe-studio3d__hud');
       const magnet = c('.fe-magnet__btn'), arrow = c('.fe-magnet__arrow');
       const small = c('.fe-scroll__chapter small'), chap = c('.fe-scroll__chapter');
-      return { orbitLeft: innerWidth <= 760 ? getComputedStyle(document.querySelector('.fe-studio3d__tools')).direction === 'rtl' : orbit[2] < stage[2], hudRight: hud[2] > stage[2], arrowLeft: arrow[2] < magnet[2], captionRight: small[2] > chap[2] };
+      return { orbitLeft: innerWidth <= 760 ? getComputedStyle(document.querySelector('.fe-studio3d__tools')).direction === 'rtl' : orbit[2] < stage[2], hudRight: getComputedStyle(document.querySelector('.fe-studio3d__hud')).display === 'none' ? getComputedStyle(document.querySelector('.fe-studio3d__status')).direction === 'rtl' : hud[2] > stage[2], arrowLeft: arrow[2] < magnet[2], captionRight: small[2] > chap[2] };
     }""")
     check(f'[{tag}] RTL: orbit button left, HUD right, arrow left, caption right', all(geo.values()), str(geo))
     check(f'[{tag}] RTL: arrow glyph mirrored', page.evaluate("getComputedStyle(document.querySelector('.fe-magnet__arrow')).transform") in ('matrix(-1, 0, 0, 1, 0, 0)',), page.evaluate("getComputedStyle(document.querySelector('.fe-magnet__arrow')).transform"))
@@ -1037,6 +1037,20 @@ def test_studio3d(browser):
         pass
     ev = page.evaluate("__evts.filter(e=>e[0]==='model').map(e=>e[1])")
     check('studio3d: modelSrc loads the Blender-exported gas-cylinder.glb', s3_attr(page, 'data-model') == 'gas-cylinder.glb' and ev and ev[-1]['triangles'] > 10000, str(ev))
+    page.evaluate(DESTROY_JS)
+    # regression: bloom used to spread a NaN texel from the imported model over the whole frame (flat dark image)
+    s3(page, {'shape': 'model', 'modelSrc': '/assets/models/gas-cylinder.glb', 'turntable': False, 'quality': 'high', 'bloom': True})
+    try:
+        page.wait_for_function("document.querySelector('#host-studio3d').dataset.model==='gas-cylinder.glb'", timeout=30000)
+        page.wait_for_function("document.querySelector('#host-studio3d').dataset.feState==='static'", timeout=60000)
+    except Exception:
+        pass
+    lum = page.evaluate("""async () => { const blob = await window.__handle.snapshot({ scale: 0.5 }); const bm = await createImageBitmap(blob);
+      const c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; const x = c.getContext('2d'); x.drawImage(bm, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data; let s = 0, s2 = 0, n = 0;
+      for (let i = 0; i < d.length; i += 16) { const l = (d[i] + d[i + 1] + d[i + 2]) / 3; s += l; s2 += l * l; n++; }
+      const m = s / n; return { mean: Math.round(m), sd: Math.round(Math.sqrt(s2 / n - m * m)) }; }""")
+    check('studio3d: imported GLB renders (not a flat frame) with bloom on at high tier', lum['mean'] > 35 and lum['sd'] > 12, str(lum))
     page.evaluate(DESTROY_JS)
     # reduced motion: turntable off until the user asks (local override)
     set_reduced(page, True)
