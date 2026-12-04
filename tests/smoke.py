@@ -1058,10 +1058,29 @@ def test_studio3d(browser):
           and page.evaluate("getComputedStyle(document.querySelector('#host-studio3d .fe-studio3d__bar')).direction") == 'rtl')
     page.evaluate(DESTROY_JS)
     # GPU resources: stage.dispose() leaves 0 geometries / 0 textures, and 20 mount/destroy cycles never exhaust WebGL contexts
-    left = page.evaluate("""async () => { const m = await import('/src/render/stage.js'); const d = document.createElement('div'); d.style.cssText = 'width:400px;height:300px';
-      document.body.append(d); const st = m.createStage(d, {}); st.setMaxDpr(1); st.setBackground('#2b2d2c'); st.setTone('aces', 1); st.setEffects({ ao: true, bloom: true, dof: true, vignette: true, contact: true }); st.resize(400, 300, true); st.setTier('high'); st.setMaterial('glass', ''); st.setLighting('sunset'); st.setShape('bottle'); st.setCamera('threequarter', false); st.setFinal(false, 16);
-      for (let i = 0; i < 4; i++) st.frame(16); const before = st.info(); const out = st.dispose(); d.remove(); return { before: { g: before.geometries, t: before.textures }, out }; }""")
-    check('studio3d: dispose() frees every geometry and texture it created', left['out'] == {'geometries': 0, 'textures': 0} and left['before']['g'] > 0, str(left))
+    # Counted at the GL level: every texture/buffer created after the renderer initialised must be deleted by dispose().
+    # (renderer.info.memory is reported too but is only a counter; Three's own 4 state textures and the shared
+    # full-screen-quad geometry belong to the context and go with forceContextLoss.)
+    left = page.evaluate("""async () => {
+      const P = WebGL2RenderingContext.prototype, live = { t: new Set(), b: new Set() }, orig = {};
+      for (const [c, d, k] of [['createTexture', 'deleteTexture', 't'], ['createBuffer', 'deleteBuffer', 'b']]) {
+        orig[c] = P[c]; orig[d] = P[d];
+        P[c] = function () { const o = orig[c].call(this); live[k].add(o); return o; };
+        P[d] = function (o) { live[k].delete(o); return orig[d].call(this, o); };
+      }
+      try {
+        const m = await import('/src/render/stage.js'); const d = document.createElement('div'); d.style.cssText = 'width:400px;height:300px'; document.body.append(d);
+        const st = m.createStage(d, {}); const base = { t: new Set(live.t), b: new Set(live.b) };
+        st.setMaxDpr(1); st.setBackground('#2b2d2c'); st.setTone('aces', 1); st.setEffects({ ao: true, bloom: true, dof: true, vignette: true, contact: true }); st.resize(400, 300, true); st.setTier('high'); st.setMaterial('glass', ''); st.setLighting('sunset'); st.setShape('bottle'); st.setCamera('threequarter', false); st.setFinal(false, 16);
+        for (let i = 0; i < 4; i++) st.frame(16);
+        st.setMaterial('carpaint', ''); st.setShape('cylinder'); st.setLighting('rim'); st.setTier('ultra'); st.frame(16);
+        const peak = { t: live.t.size, b: live.b.size };
+        const counter = st.dispose(); d.remove();
+        return { peak, texLeft: [...live.t].filter((o) => !base.t.has(o)).length, bufLeft: [...live.b].filter((o) => !base.b.has(o)).length, counter };
+      } finally { for (const k of Object.keys(orig)) P[k] = orig[k]; } }""")
+    print('INFO studio3d dispose:', left)
+    check('studio3d: dispose() deletes every GL texture it created (GL-level count)', left['peak']['t'] > 10 and left['texLeft'] == 0, str(left))
+    check('studio3d: dispose() deletes the GL buffers of every geometry it built (shared quad excepted, at most 3 buffers)', left['peak']['b'] > 10 and left['bufLeft'] <= 3, str(left))
     errs0 = len(errors)
     for i in range(20):
         s3(page, {'turntable': False, 'quality': 'low'}, w=320, h=420)

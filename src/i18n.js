@@ -108,8 +108,11 @@ export const t = (lang, key) => ui[lang][key] ?? ui.en[key] ?? key;
 export function demoParams(key, lang, report) {
   const he = lang === 'he';
   switch (key) {
-    case 'studio3d':
-      return he ? {
+    case 'studio3d': {
+      // ?quality=high (etc.) pins the tier for screenshots or slow machines; default stays 'auto'.
+      const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('quality') : null;
+      const quality = ['low', 'medium', 'high', 'ultra'].includes(q) ? { quality: q } : {};
+      return { ...quality, ...(he ? {
         label: 'תצוגת מוצר תלת-ממדית אינטראקטיבית',
         ui: {
           hud: 'גררו לסיבוב · גלגלת או צביטה לזום', loading: 'טוען את מנוע הרינדור…', fallback: 'מוצג הרנדרר הקל',
@@ -121,7 +124,8 @@ export function demoParams(key, lang, report) {
           l_softbox: 'סופטבוקס', l_threepoint: 'שלוש נקודות', l_rim: 'אור קצה', l_sunset: 'שקיעה', l_room: 'חדר',
           c_threequarter: 'שלושה רבעים', c_front: 'חזית', c_hero: 'גיבור (נמוך)', c_high: 'גבוה', c_close: 'תקריב',
         },
-      } : {};
+      } : {}) };
+    }
     case 'webgl':
       // The catalog demos the lightweight engine on its own; form/studio3d has its own card.
       return he ? {
