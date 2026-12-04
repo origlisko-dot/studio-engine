@@ -190,7 +190,8 @@ def test_lab(browser, w, h, shots):
     page.locator('#reduce').click()
     check(f'[{tag}] reduce motion on', page.evaluate("document.documentElement.classList.contains('reduced')") and page.locator('#reduce').get_attribute('aria-pressed') == 'true')
     check(f'[{tag}] reduced: component transitions disabled', page.evaluate("getComputedStyle(document.querySelector('.fe-morph__btn')).transitionDuration") == '0s')
-    page.wait_for_timeout(200)
+    for k in ('field', 'webgl'):
+        wait_state(page, f'[data-fe={k}]', ['static', 'paused-offscreen'])
     check(f'[{tag}] reduced: field & 3D stop their loops', page.evaluate("['field','webgl'].every(k=>{const s=document.querySelector('[data-fe='+k+']').dataset.feState;return s==='static'||s==='paused-offscreen'})"))
     page.locator('#reduce').click()
     check(f'[{tag}] reduce motion off', not page.evaluate("document.documentElement.classList.contains('reduced')"))
@@ -354,6 +355,14 @@ def frames_after(page, sel, f0, timeout=4000):
     return int(page.locator(sel).get_attribute('data-fe-frames'))
 
 
+def wait_state(page, sel, states, timeout=5000):
+    """Wait until data-fe-state is one of `states` (slow CI machines deliver IntersectionObserver callbacks late)."""
+    try:
+        page.wait_for_function("([s,st])=>st.includes(document.querySelector(s).dataset.feState)", arg=[sel, states], timeout=timeout)
+    except Exception:
+        pass
+
+
 def test_lifecycle(browser):
     errors = []
     ctx, page = new_page(browser, 1440, 1000, errors)
@@ -419,13 +428,14 @@ def test_lifecycle(browser):
         page.evaluate(MOUNT_JS, [key, params])
         sel = f'#host-{key}'
         page.evaluate("(s)=>document.querySelector(s).scrollIntoView()", sel)
-        page.wait_for_timeout(500)
+        wait_state(page, sel, ['running'])
         st = page.locator(sel).get_attribute('data-fe-state')
         f0 = int(page.locator(sel).get_attribute('data-fe-frames'))
         f1 = frames_after(page, sel, f0)
         check(f'visibility: {key} runs while on screen', st == 'running' and f1 > f0, f'{st} {f0}->{f1}')
         page.evaluate("window.scrollTo(0,0)")
-        page.wait_for_timeout(500)
+        wait_state(page, sel, ['paused-offscreen'])
+        page.wait_for_timeout(300)
         st = page.locator(sel).get_attribute('data-fe-state')
         f0 = int(page.locator(sel).get_attribute('data-fe-frames'))
         raf0 = page.evaluate('__fe.snap().raf')
@@ -433,15 +443,18 @@ def test_lifecycle(browser):
         f1 = int(page.locator(sel).get_attribute('data-fe-frames'))
         check(f'visibility: {key} pauses off screen (no frames, no pending RAF from it)', st == 'paused-offscreen' and f1 == f0, f'{st} {f0}->{f1}')
         page.evaluate("(s)=>document.querySelector(s).scrollIntoView()", sel)
+        wait_state(page, sel, ['running'])
         f2 = frames_after(page, sel, f1)
         check(f'visibility: {key} resumes when scrolled back', page.locator(sel).get_attribute('data-fe-state') == 'running' and f2 > f1, f'{f1}->{f2}')
         page.evaluate("() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); }")
+        wait_state(page, sel, ['paused-hidden'])
         page.wait_for_timeout(300)
         f3 = int(page.locator(sel).get_attribute('data-fe-frames'))
         page.wait_for_timeout(300)
         f4 = int(page.locator(sel).get_attribute('data-fe-frames'))
         check(f'visibility: {key} pauses when the tab is hidden', page.locator(sel).get_attribute('data-fe-state') == 'paused-hidden' and f4 == f3, f'{f3}->{f4}')
         page.evaluate("() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); }")
+        wait_state(page, sel, ['running'])
         f5 = frames_after(page, sel, f4)
         check(f'visibility: {key} resumes when the tab is visible again', page.locator(sel).get_attribute('data-fe-state') == 'running' and f5 > f4, f'{f4}->{f5}')
         page.evaluate(DESTROY_JS)
