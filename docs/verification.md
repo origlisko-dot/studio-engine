@@ -8,13 +8,17 @@ Run on the development box (Linux, Python 3.13, Playwright, Chromium headless sh
 
 | Run | Result |
 |---|---|
-| Full suite after the last fixes | **321/321 checks passed** |
-| Earlier runs during v0.4 | 318/320, then 320/321. The failures were real issues, fixed as listed below |
+| Full suite after the last fixes (commit 58d30a7) | **322/322 checks passed** |
+| Earlier runs during v0.4 | 318/320, 320/321, 321/321, then 320/321 (mobile RTL check after the HUD was hidden on phones). The failures were real issues, fixed as listed below |
 | GitHub Actions (ubuntu-latest) | The first run failed 2 timing checks (the final render reached 63/64 samples before the timeout, and the damped orbit had not settled to static yet). Timeouts were widened and the test now renders 24 samples; see the PR for the current CI result |
 
 Bugs the new checks found and fixed:
 - The iridescent preset used a property removed in r187, which caused a console warning on every material switch.
 - A corrupt GLB's error message was immediately overwritten by "Final render n/64" progress text.
+- Screenshot review found three rendering bugs:
+  - Three's `VignetteShader` turned negative in wide-aspect corners, which drew a hard black disc. It was replaced by a multiplicative vignette.
+  - An imported GLB blacked out the whole frame at high tier. Anisotropy on meshes without UVs produced NaN, and bloom spread it everywhere. A sanitize pass now runs before bloom, and anisotropy is turned off when a mesh has no tangent frame. A regression test checks the image statistics of the snapshot.
+  - In the final render, the first accumulation sample mixed in a stale target (0 × NaN), and the imported model ghosted with the procedural one. The blend now ignores the previous target on sample 1, drops non-finite samples, and resets when a model loads.
 - The GPU leak check was moved from `renderer.info.memory`, a counter that stays at 1 geometry and 4 to 5 textures for Three's shared full-screen quad and render-target bookkeeping, to a GL-level count. That count shows 0 textures and 0 buffers left after `dispose()`.
 
 What the v0.4 checks cover: everything from v0.3 with `form/studio3d` as the lab hero, plus:
