@@ -1059,7 +1059,7 @@ def test_studio3d(browser):
     page.evaluate(DESTROY_JS)
     # GPU resources: stage.dispose() leaves 0 geometries / 0 textures, and 20 mount/destroy cycles never exhaust WebGL contexts
     left = page.evaluate("""async () => { const m = await import('/src/render/stage.js'); const d = document.createElement('div'); d.style.cssText = 'width:400px;height:300px';
-      document.body.append(d); const st = m.createStage(d, {}); st.resize(400, 300, true); st.setTier('high'); st.setShape('bottle'); st.setMaterial('glass'); st.setLighting('sunset');
+      document.body.append(d); const st = m.createStage(d, {}); st.setMaxDpr(1); st.setBackground('#2b2d2c'); st.setTone('aces', 1); st.setEffects({ ao: true, bloom: true, dof: true, vignette: true, contact: true }); st.resize(400, 300, true); st.setTier('high'); st.setMaterial('glass', ''); st.setLighting('sunset'); st.setShape('bottle'); st.setCamera('threequarter', false); st.setFinal(false, 16);
       for (let i = 0; i < 4; i++) st.frame(16); const before = st.info(); const out = st.dispose(); d.remove(); return { before: { g: before.geometries, t: before.textures }, out }; }""")
     check('studio3d: dispose() frees every geometry and texture it created', left['out'] == {'geometries': 0, 'textures': 0} and left['before']['g'] > 0, str(left))
     errs0 = len(errors)
