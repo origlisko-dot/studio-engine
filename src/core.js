@@ -5,7 +5,7 @@
 /**
  * @typedef {Object} ParamSpec
  * @property {string} name      Param key.
- * @property {'string'|'number'|'boolean'|'function'|'array'|'enum'} kind  Runtime validation kind.
+ * @property {'string'|'number'|'boolean'|'function'|'array'|'object'|'enum'} kind  Runtime validation kind.
  * @property {string} type      Human readable type, shown in the catalog.
  * @property {*} default        Default value (arrays/objects are cloned per mount).
  * @property {string} description
@@ -58,6 +58,7 @@ export function resolveParams(meta, params) {
       case 'boolean': ok = typeof v === 'boolean'; break;
       case 'function': ok = v === null || typeof v === 'function'; break;
       case 'array': ok = Array.isArray(v); break;
+      case 'object': ok = !!v && typeof v === 'object' && !Array.isArray(v); break;
       case 'enum': ok = (s.values || []).includes(v); break;
     }
     if (!ok) { console.warn(`${meta.id}: param "${k}" expects ${s.type}; using default`); continue; }

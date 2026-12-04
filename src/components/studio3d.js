@@ -1,0 +1,323 @@
+// form/studio3d — flagship product renderer: physically based materials, procedural
+// studio lighting (image-based), soft + contact shadows, tone mapping, post-processing,
+// GLB loading and a progressive "final render" mode. Uses the vendored Three.js build
+// (vendor/three, MIT) through a lazy import; falls back to form/webgl's dependency-free
+// renderer when Three.js or WebGL 2 is unavailable. See docs/decisions.md D-018.
+import { createComponent, createRenderLoop, motion, coarsePointer, h } from '../core.js';
+import { mount as mountBasic } from './webgl.js';
+
+/**
+ * @typedef {Object} Studio3dParams
+ * @property {string} label            Accessible name of the 3D view.
+ * @property {Object} ui               UI strings (see meta.params default) — merge-overridden key by key.
+ * @property {string} shape            'cylinder' | 'bottle' | 'vase' | 'capsule' | 'torus' | 'knot' | 'sphere' | 'model'.
+ * @property {string} material         Physically based preset.
+ * @property {string} color            Hex colour overriding the material's base colour ('' = preset colour).
+ * @property {string} lighting         'softbox' | 'threepoint' | 'rim' | 'sunset' | 'room'.
+ * @property {string} camera           'threequarter' | 'front' | 'hero' | 'high' | 'close'.
+ * @property {string} toneMapping      'agx' | 'aces' | 'neutral'.
+ * @property {number} exposure         Tone-mapping exposure.
+ * @property {string} quality          'auto' | 'low' | 'medium' | 'high' | 'ultra'.
+ * @property {number} maxPixelRatio    Cap for devicePixelRatio.
+ * @property {boolean} ao              Ambient occlusion (GTAO; high/ultra tiers).
+ * @property {boolean} bloom           Soft bloom on highlights (medium and up).
+ * @property {boolean} dof             Depth of field (high/ultra tiers).
+ * @property {boolean} vignette        Lens vignette.
+ * @property {boolean} contactShadow   Blurred contact shadow under the object.
+ * @property {boolean} turntable       Rotate the object on a turntable (not under reduced motion unless the user resumes it).
+ * @property {number} turntableSpeed   Radians per millisecond.
+ * @property {boolean} finalRender     Start in progressive final-render mode.
+ * @property {number} samples          Samples accumulated by final render.
+ * @property {string} modelSrc         URL of a .glb to show (same origin); used when shape is 'model'.
+ * @property {boolean} allowDrop       Accept a dropped / chosen .glb file.
+ * @property {boolean} applyMaterialToModel  Replace a loaded model's materials with the chosen preset.
+ * @property {boolean} controls        Show the material / lighting / camera selectors.
+ * @property {string} engine           'auto' | 'three' | 'basic' — 'basic' skips Three.js; 'three' shows an error instead of falling back.
+ * @property {Function} onModelLoad    Called with {name, triangles} after a GLB loads.
+ * @property {Function} onRenderComplete  Called when final render reaches `samples`.
+ */
+
+const SHAPES = ['cylinder', 'bottle', 'vase', 'capsule', 'torus', 'knot', 'sphere', 'model'];
+const MATERIALS = ['glass', 'metal', 'brushed', 'gold', 'carpaint', 'ceramic', 'rubber', 'fabric', 'iridescent', 'satin', 'clay'];
+const LIGHTINGS = ['softbox', 'threepoint', 'rim', 'sunset', 'room'];
+const CAMERAS = ['threequarter', 'front', 'hero', 'high', 'close'];
+const QUALITY = ['auto', 'low', 'medium', 'high', 'ultra'];
+
+export const UI_DEFAULT = {
+  hud: 'DRAG TO ORBIT · SCROLL OR PINCH TO ZOOM',
+  loading: 'Loading the studio renderer…',
+  fallback: 'Showing the lightweight renderer',
+  pause: 'Pause turntable', resume: 'Turntable',
+  final: 'Final render', finalOn: 'Final render on', exportPng: 'Export PNG', load: 'Load .glb',
+  drop: 'Drop a .glb file to view it', badFile: 'That file could not be read as a .glb model.', loaded: 'Model loaded',
+  progress: 'Final render {n}/{total}', done: 'Final render complete ({total} samples)',
+  material: 'Material', lighting: 'Lighting', camera: 'Camera', quality: 'Quality',
+  m_glass: 'Glass', m_metal: 'Polished metal', m_brushed: 'Brushed metal', m_gold: 'Gold', m_carpaint: 'Car paint', m_ceramic: 'Ceramic', m_rubber: 'Rubber', m_fabric: 'Fabric', m_iridescent: 'Iridescent', m_satin: 'Satin', m_clay: 'Clay',
+  l_softbox: 'Softbox', l_threepoint: 'Three-point', l_rim: 'Rim', l_sunset: 'Sunset', l_room: 'Room',
+  c_threequarter: 'Three-quarter', c_front: 'Front', c_hero: 'Hero (low)', c_high: 'High', c_close: 'Close-up',
+  q_auto: 'Auto', q_low: 'Low', q_medium: 'Medium', q_high: 'High', q_ultra: 'Ultra',
+};
+
+/** @type {import('../core.js').ComponentMeta} */
+export const meta = {
+  id: 'form/studio3d',
+  key: 'studio3d',
+  rootClass: 'fe-studio3d',
+  technology: 'Three.js r187 (vendored, MIT): WebGL 2, MeshPhysicalMaterial, PMREM image-based lighting, GTAO, bloom, depth of field, SMAA/FXAA, AgX/ACES tone mapping',
+  interaction: 'Orbit with damping (drag, arrow keys), zoom (wheel, pinch, +/-), camera presets with eased moves, turntable, progressive final render, PNG export, GLB drag-and-drop',
+  fallback: 'Three.js or WebGL 2 unavailable (or context lost) → form/webgl lightweight renderer → Canvas 2D → text',
+  cleanup: 'Render loop, IntersectionObserver, ResizeObserver, OrbitControls listeners, drag-and-drop/keyboard listeners, motion subscription; disposes every geometry, material, texture, render target, PMREM environment and the WebGL context',
+  limitation: 'Final render is progressive supersampling with a jittered key light (soft shadows), not path tracing; environments are procedural studio light rigs, not captured HDRIs; GLB loading supports embedded resources only (no Draco/KTX2)',
+  params: [
+    { name: 'label', kind: 'string', type: 'string', default: 'Interactive 3D product view', description: 'Accessible name of the 3D view.' },
+    { name: 'ui', kind: 'object', type: 'object', default: {}, description: 'UI strings, merged key by key over the English defaults (hud, pause, resume, final, exportPng, load, drop, m_<material>, l_<lighting>, c_<camera> …).' },
+    { name: 'shape', kind: 'enum', type: SHAPES.map((s) => `'${s}'`).join(' | '), values: SHAPES, default: 'cylinder', description: "Procedural high-poly product, or 'model' for modelSrc / a dropped GLB." },
+    { name: 'material', kind: 'enum', type: MATERIALS.map((s) => `'${s}'`).join(' | '), values: MATERIALS, default: 'carpaint', description: 'Physically based preset (transmission glass, clearcoat car paint, anisotropic brushed metal, sheen fabric, iridescence …).' },
+    { name: 'color', kind: 'string', type: 'string', default: '', description: "Hex colour (#rrggbb) for the material. Empty = the preset's colour." },
+    { name: 'lighting', kind: 'enum', type: LIGHTINGS.map((s) => `'${s}'`).join(' | '), values: LIGHTINGS, default: 'softbox', description: 'Procedural studio light rig used as the environment (reflections and lighting) plus a shadow-casting key light.' },
+    { name: 'camera', kind: 'enum', type: CAMERAS.map((s) => `'${s}'`).join(' | '), values: CAMERAS, default: 'threequarter', description: 'Camera preset; changing it eases the camera there.' },
+    { name: 'toneMapping', kind: 'enum', type: "'agx' | 'aces' | 'neutral'", values: ['agx', 'aces', 'neutral'], default: 'aces', description: 'Filmic tone mapping curve.' },
+    { name: 'exposure', kind: 'number', type: 'number', default: 1, min: 0.3, max: 2.5, step: 0.05, description: 'Tone-mapping exposure.' },
+    { name: 'quality', kind: 'enum', type: QUALITY.map((s) => `'${s}'`).join(' | '), values: QUALITY, default: 'auto', description: "Render tier. 'auto' picks medium or high from the device and steps down when frames are slow; ultra is never picked automatically." },
+    { name: 'maxPixelRatio', kind: 'number', type: 'number', default: 2, min: 1, max: 3, step: 0.25, description: 'Cap for devicePixelRatio (each tier also has its own cap).' },
+    { name: 'ao', kind: 'boolean', type: 'boolean', default: true, description: 'Ground-truth ambient occlusion (high and ultra tiers).' },
+    { name: 'bloom', kind: 'boolean', type: 'boolean', default: true, description: 'Subtle bloom on bright highlights (medium tier and up).' },
+    { name: 'dof', kind: 'boolean', type: 'boolean', default: false, description: 'Depth of field focused on the object (high and ultra tiers).' },
+    { name: 'vignette', kind: 'boolean', type: 'boolean', default: true, description: 'Lens vignette.' },
+    { name: 'contactShadow', kind: 'boolean', type: 'boolean', default: true, description: 'Blurred contact shadow where the object meets the floor.' },
+    { name: 'turntable', kind: 'boolean', type: 'boolean', default: true, description: 'Rotate the object slowly. Never under reduced motion unless the user presses the turntable button.' },
+    { name: 'turntableSpeed', kind: 'number', type: 'number', default: 0.00025, min: 0, max: 0.003, step: 0.00005, description: 'Turntable speed in radians per millisecond.' },
+    { name: 'finalRender', kind: 'boolean', type: 'boolean', default: false, description: 'Start in final-render mode (accumulates samples while the view is still; pauses the turntable).' },
+    { name: 'samples', kind: 'number', type: 'number', default: 64, min: 4, max: 512, step: 4, description: 'Samples accumulated by final render.' },
+    { name: 'modelSrc', kind: 'string', type: 'string', default: '', description: "Same-origin URL of a .glb file, shown when shape is 'model'." },
+    { name: 'allowDrop', kind: 'boolean', type: 'boolean', default: true, description: 'Accept a dropped or chosen .glb file (read locally, never uploaded).' },
+    { name: 'applyMaterialToModel', kind: 'boolean', type: 'boolean', default: false, description: "Replace a loaded model's own materials with the chosen preset." },
+    { name: 'controls', kind: 'boolean', type: 'boolean', default: true, description: 'Show material, lighting and camera selectors.' },
+    { name: 'engine', kind: 'enum', type: "'auto' | 'three' | 'basic'", values: ['auto', 'three', 'basic'], default: 'auto', description: "'auto' uses Three.js and falls back to the lightweight renderer; 'basic' skips Three.js; 'three' never falls back (shows a message)." },
+    { name: 'onModelLoad', kind: 'function', type: '(info: {name: string, triangles: number}) => void', default: null, description: 'Called after a GLB model loads.' },
+    { name: 'onRenderComplete', kind: 'function', type: '(info: {samples: number}) => void', default: null, description: 'Called when final render reaches `samples`.' },
+  ],
+};
+
+const BASIC_SHAPE = { cylinder: 'bottle', bottle: 'bottle', vase: 'vase', capsule: 'capsule', torus: 'torus', knot: 'torus', sphere: 'capsule', model: 'bottle' };
+const BASIC_MAT = { glass: 'glass', metal: 'metal', brushed: 'metal', gold: 'metal', iridescent: 'metal', carpaint: 'satin', satin: 'satin', ceramic: 'clay', rubber: 'clay', fabric: 'clay', clay: 'clay' };
+
+function autoTier() {
+  const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 8;
+  return coarsePointer() || cores <= 4 || mem <= 4 ? 'medium' : 'high';
+}
+
+export function mount(el, params) {
+  return createComponent(el, meta, params, ({ el, p, scope }) => {
+    const ui = { ...UI_DEFAULT, ...p.ui };
+    const fmt = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => String(o[k]));
+    let stage = null, basic = null, userOverride = false, turntableOn = p.turntable, finalOn = p.finalRender, completed = false;
+    let tier = p.quality === 'auto' ? autoTier() : p.quality, slowFrames = 0, lastStep = 0;
+    const cur = { material: p.material, lighting: p.lighting, camera: p.camera };
+    el.dataset.engine = 'loading';
+    el.dataset.shape = p.shape; el.dataset.material = p.material; el.dataset.lighting = p.lighting; el.dataset.camera = p.camera;
+
+    const stageBox = h('div', { class: 'fe-studio3d__stage' });
+    const poster = h('div', { class: 'fe-studio3d__poster', role: 'status' }, h('span', {}, ui.loading));
+    const hud = h('div', { class: 'fe-studio3d__hud', 'aria-hidden': 'true' }, ui.hud);
+    const status = h('div', { class: 'fe-studio3d__status', role: 'status', 'aria-live': 'polite' });
+    const orbitBtn = h('button', { type: 'button', class: 'fe-studio3d__orbit', 'aria-pressed': 'false' });
+    const finalBtn = h('button', { type: 'button', class: 'fe-studio3d__final', 'aria-pressed': String(finalOn) }, ui.final);
+    const exportBtn = h('button', { type: 'button', class: 'fe-studio3d__export' }, ui.exportPng);
+    const fileInput = h('input', { type: 'file', accept: '.glb,model/gltf-binary', class: 'fe-sr', tabindex: '-1', 'aria-hidden': 'true' });
+    const loadBtn = h('button', { type: 'button', class: 'fe-studio3d__load' }, ui.load);
+    const tools = h('div', { class: 'fe-studio3d__tools' }, orbitBtn, finalBtn, exportBtn, ...(p.allowDrop ? [loadBtn, fileInput] : []));
+    const dropHint = h('div', { class: 'fe-studio3d__drop', 'aria-hidden': 'true' }, ui.drop);
+    const select = (name, values, prefix, value) => {
+      const s = h('select', { 'data-control': name, 'aria-label': ui[name] });
+      for (const v of values) { const o = h('option', { value: v }, ui[prefix + v] || v); if (v === value) o.selected = true; s.append(o); }
+      return h('label', { class: 'fe-studio3d__field' }, h('span', {}, ui[name]), s);
+    };
+    const bar = h('div', { class: 'fe-studio3d__bar' },
+      select('material', MATERIALS, 'm_', p.material), select('lighting', LIGHTINGS, 'l_', p.lighting), select('camera', CAMERAS, 'c_', p.camera));
+    stageBox.append(poster, hud, tools, status, dropHint);
+    el.append(stageBox, ...(p.controls ? [bar] : []));
+
+    const reducedNow = () => motion.reduced;
+    const turning = () => turntableOn && (!reducedNow() || userOverride) && !finalOn;
+    function syncButtons() {
+      const on = turntableOn && (!reducedNow() || userOverride);
+      orbitBtn.textContent = on ? ui.pause : ui.resume;
+      orbitBtn.setAttribute('aria-pressed', String(on));
+      el.dataset.override = String(userOverride);
+      finalBtn.setAttribute('aria-pressed', String(finalOn));
+      finalBtn.textContent = finalOn ? ui.finalOn : ui.final;
+      if (stage) stage.setTurntable(turning() ? p.turntableSpeed : 0);
+    }
+    function say(msg) { status.textContent = msg; }
+
+    // ---------- fallback
+    function toBasic(reason) {
+      if (basic || scope.disposed) return;
+      if (p.engine === 'three') { el.dataset.engine = 'error'; el.dataset.fallbackReason = reason; poster.hidden = false; poster.textContent = ui.fallback + ' (' + reason + ')'; return; }
+      if (stage) { try { stage.dispose(); } catch { /* context already gone */ } stage = null; }
+      el.replaceChildren();
+      const inner = h('div', { class: 'fe-studio3d__basic' });
+      el.append(inner);
+      basic = mountBasic(inner, { engine: 'basic', label: p.label, shape: BASIC_SHAPE[p.shape], material: BASIC_MAT[cur.material], color: p.color, autoRotate: p.turntable, pauseLabel: ui.pause, resumeLabel: ui.resume });
+      el.dataset.engine = 'basic'; el.dataset.fallbackReason = reason;
+      el.dataset.renderer = inner.dataset.renderer || 'basic';
+    }
+    scope.add(() => { if (basic) { basic.destroy(); basic = null; } });
+
+    if (p.engine === 'basic') { toBasic('engine=basic'); return api(); }
+
+    // ---------- three path
+    let loop = null;
+    const css = getComputedStyle(el);
+    const bg = (css.getPropertyValue('--fe-3d-bg') || '').trim() || '#1d1f1e';
+    let alive = true;
+    scope.add(() => { alive = false; if (stage) { stage.dispose(); stage = null; } });
+
+    import('../render/stage.js').then((mod) => {
+      if (!alive) return;
+      try {
+        stage = mod.createStage(stageBox, { applyMaterialToModel: p.applyMaterialToModel });
+      } catch (e) { toBasic('webgl2-unavailable'); return; }
+      const canvas = stage.canvas;
+      canvas.tabIndex = 0; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', p.label);
+      el.dataset.engine = 'three'; el.dataset.renderer = 'three'; el.dataset.revision = mod.REVISION;
+      scope.on(canvas, 'webglcontextlost', (e) => { e.preventDefault(); toBasic('context-lost'); });
+      stage.setMaxDpr(p.maxPixelRatio);
+      stage.setBackground(bg);
+      stage.setTone(p.toneMapping, p.exposure);
+      stage.setEffects({ ao: p.ao, bloom: p.bloom, dof: p.dof, vignette: p.vignette, contact: p.contactShadow });
+      const r = stageBox.getBoundingClientRect();
+      stage.resize(Math.round(r.width) || 640, Math.round(r.height) || 420, true);
+      stage.setTier(tier);
+      stage.setMaterial(cur.material, p.color);
+      stage.setLighting(cur.lighting);
+      stage.setShape(p.shape === 'model' ? 'cylinder' : p.shape);
+      stage.setCamera(cur.camera, false);
+      stage.setFinal(finalOn, p.samples);
+      el.dataset.tier = tier;
+      syncButtons();
+      stage.controls.addEventListener('change', () => loop && loop.invalidate());
+      stage.controls.addEventListener('start', () => { completed = false; });
+
+      loop = createRenderLoop(el, {
+        draw: (t, dt) => {
+          if (!stage) return;
+          const moving = stage.frame(dt);
+          poster.hidden = true;
+          // adaptive quality: step down one tier after sustained slow frames while animating
+          if (p.quality === 'auto' && moving && !finalOn) {
+            slowFrames = stage.frameMs > 45 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
+            if (slowFrames > 20 && tier !== 'low' && t - lastStep > 3000) {
+              tier = ['low', 'medium', 'high', 'ultra'][Math.max(0, ['low', 'medium', 'high', 'ultra'].indexOf(tier) - 1)];
+              stage.setTier(tier); el.dataset.tier = tier; el.dataset.qualityReason = 'slow-frames'; slowFrames = 0; lastStep = t;
+            }
+          }
+          if (finalOn) {
+            const n = stage.samples;
+            el.dataset.accum = String(n);
+            if (n >= p.samples && !completed) { completed = true; say(fmt(ui.done, { total: p.samples })); if (p.onRenderComplete) p.onRenderComplete({ samples: n }); }
+            else if (!completed && n % 4 === 0) say(fmt(ui.progress, { n, total: p.samples }));
+          }
+          el.dataset.dpr = String(stage.info().dpr);
+          stage._moving = moving;
+        },
+        animating: () => !!stage && (stage._moving !== false || turning()),
+      }, scope);
+
+      if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(() => { const b = stageBox.getBoundingClientRect(); if (stage && b.width > 0 && stage.resize(Math.round(b.width), Math.round(b.height))) loop.invalidate(); });
+        ro.observe(stageBox); scope.add(() => ro.disconnect());
+      }
+      if (p.shape === 'model' && p.modelSrc) loadUrl(p.modelSrc);
+    }).catch((e) => { if (alive) toBasic('three-unavailable'); });
+
+    // ---------- interactions
+    scope.add(motion.subscribe((reduced) => { if (reduced) userOverride = false; syncButtons(); if (loop) loop.invalidate(); }));
+    scope.on(orbitBtn, 'click', () => {
+      const on = turntableOn && (!reducedNow() || userOverride);
+      if (on) { turntableOn = false; userOverride = false; }
+      else { turntableOn = true; if (reducedNow()) userOverride = true; if (finalOn) { finalOn = false; stage && stage.setFinal(false, p.samples); } }
+      syncButtons(); if (loop) loop.invalidate();
+    });
+    scope.on(finalBtn, 'click', () => {
+      finalOn = !finalOn; completed = false;
+      if (stage) stage.setFinal(finalOn, p.samples);
+      if (!finalOn) { delete el.dataset.accum; say(''); }
+      syncButtons(); if (loop) loop.invalidate();
+    });
+    scope.on(exportBtn, 'click', async () => {
+      if (!stage) return;
+      exportBtn.disabled = true;
+      try {
+        const blob = await stage.snapshot({ scale: 2 });
+        if (blob && !scope.disposed) {
+          const url = URL.createObjectURL(blob), a = h('a', { href: url, download: `studio3d-${el.dataset.shape}-${cur.material}.png` });
+          document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+        }
+      } finally { exportBtn.disabled = false; if (loop) loop.invalidate(); }
+    });
+    scope.on(bar, 'change', (e) => {
+      const s = e.target; if (!(s instanceof HTMLSelectElement) || !stage) return;
+      const k = s.dataset.control;
+      if (k === 'material') { cur.material = s.value; stage.setMaterial(s.value, p.color); el.dataset.material = s.value; }
+      if (k === 'lighting') { cur.lighting = s.value; stage.setLighting(s.value); el.dataset.lighting = s.value; }
+      if (k === 'camera') { cur.camera = s.value; stage.setCamera(s.value, !reducedNow()); el.dataset.camera = s.value; }
+      completed = false; loop && loop.invalidate();
+    });
+
+    // keyboard on the canvas
+    scope.on(stageBox, 'keydown', (e) => {
+      if (!stage) return;
+      const c = stage.controls, step = 0.12;
+      if (e.key === 'ArrowLeft') c.rotateLeft(-step); else if (e.key === 'ArrowRight') c.rotateLeft(step);
+      else if (e.key === 'ArrowUp') c.rotateUp(step); else if (e.key === 'ArrowDown') c.rotateUp(-step);
+      else if (e.key === '+' || e.key === '=') c.dollyIn(1.1); else if (e.key === '-' || e.key === '_') c.dollyOut(1.1);
+      else if (e.key === '0') stage.setCamera(cur.camera, !reducedNow());
+      else return;
+      e.preventDefault(); completed = false; loop && loop.invalidate();
+    });
+
+    // GLB: drop or choose
+    async function loadBuffer(buf, name) {
+      if (!stage) return;
+      try {
+        const info = await stage.loadModel(buf, name);
+        if (scope.disposed) return;
+        el.dataset.shape = 'model'; el.dataset.model = name; delete el.dataset.modelError;
+        say(`${ui.loaded}: ${name}`); completed = false; loop && loop.invalidate();
+        if (p.onModelLoad) p.onModelLoad({ name, triangles: info.triangles });
+      } catch (err) { if (!scope.disposed) { el.dataset.modelError = 'true'; say(ui.badFile); } }
+    }
+    async function loadUrl(url) {
+      const ctrl = new AbortController(); scope.add(() => ctrl.abort());
+      try { const r = await fetch(url, { signal: ctrl.signal }); if (!r.ok) throw new Error(String(r.status)); await loadBuffer(await r.arrayBuffer(), url.split('/').pop()); }
+      catch (err) { if (!scope.disposed && err.name !== 'AbortError') { el.dataset.modelError = 'true'; say(ui.badFile); } }
+    }
+    async function loadFile(f) {
+      if (!f) return;
+      if (!/\.glb$/i.test(f.name)) { el.dataset.modelError = 'true'; say(ui.badFile); return; }
+      await loadBuffer(await f.arrayBuffer(), f.name);
+    }
+    if (p.allowDrop) {
+      scope.on(loadBtn, 'click', () => fileInput.click());
+      scope.on(fileInput, 'change', () => { loadFile(fileInput.files && fileInput.files[0]); fileInput.value = ''; });
+      scope.on(el, 'dragover', (e) => { e.preventDefault(); el.classList.add('is-drop'); });
+      scope.on(el, 'dragleave', (e) => { if (e.target === el || !el.contains(e.relatedTarget)) el.classList.remove('is-drop'); });
+      scope.on(el, 'drop', (e) => { e.preventDefault(); el.classList.remove('is-drop'); loadFile(e.dataTransfer && e.dataTransfer.files[0]); });
+    }
+    syncButtons();
+
+    function api() {
+      return {
+        /** @returns {Promise<Blob|null>} PNG of the current view at `scale`× resolution. */
+        snapshot: (o) => (stage ? stage.snapshot(o) : Promise.resolve(null)),
+        /** Load a GLB from an ArrayBuffer (e.g. from your own uploader). */
+        loadModel: (buf, name = 'model.glb') => loadBuffer(buf, name),
+        info: () => (stage ? { engine: 'three', ...stage.info() } : { engine: el.dataset.engine }),
+        setQuality: (q) => { if (stage && ['low', 'medium', 'high', 'ultra'].includes(q)) { tier = q; stage.setTier(q); el.dataset.tier = q; loop && loop.invalidate(); } },
+      };
+    }
+    return api();
+  });
+}

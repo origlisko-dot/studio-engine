@@ -74,13 +74,13 @@ function editor(meta, mount) {
         const range = h('input', { id, type: 'range', min: String(s.min), max: String(s.max), step: String(step), value: String(val), 'data-param': s.name });
         range.addEventListener('input', () => { out.textContent = range.value; set(s.name, Number(range.value)); });
         ctrl = h('span', { class: 'num' }, range, out);
-      } else if (s.kind === 'array') {
+      } else if (s.kind === 'array' || s.kind === 'object') {
         const err = i18nEl('span', 'cat.badjson', { class: 'err' });
         err.hidden = true;
         const ta = h('textarea', { id, rows: '4', spellcheck: 'false', dir: 'auto', 'data-param': s.name });
         ta.value = JSON.stringify(val, null, 1);
         ta.addEventListener('input', () => {
-          try { const v = JSON.parse(ta.value); if (!Array.isArray(v)) throw new Error('not an array'); err.hidden = true; ta.removeAttribute('aria-invalid'); set(s.name, v); }
+          try { const v = JSON.parse(ta.value); if (s.kind === 'array' ? !Array.isArray(v) : (!v || typeof v !== 'object' || Array.isArray(v))) throw new Error('wrong shape'); err.hidden = true; ta.removeAttribute('aria-invalid'); set(s.name, v); }
           catch { err.hidden = false; ta.setAttribute('aria-invalid', 'true'); }
         });
         ctrl = h('span', { class: 'arr' }, ta, err);
