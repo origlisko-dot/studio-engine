@@ -1,6 +1,6 @@
-# FORM / Studio Engine v0.3
+# FORM / Studio Engine v0.4
 
-A no-dependency, local-first starter for a premium interactive website studio. FORM is a temporary working name, not a trademark clearance. The eleven components are original procedural demonstrations, not production client websites.
+A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The twelve components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` uses Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
 ## הפעלה ראשונה (ללא ידע בתכנות)
 מאז גרסה 0.2 הקוד מחולק למודולים (`src/`), ודפדפנים **לא טוענים מודולים בפתיחת קובץ ישירות** (`file://`). לכן צריך שרת מקומי קטן. הוא מגיע עם Python (ב-Mac וב-Linux בדרך כלל כבר מותקן; ב-Windows יש להתקין מ-python.org). לא צריך להתקין שום דבר נוסף:
@@ -36,6 +36,9 @@ git push -u origin main
 - `index.html`: the interaction lab (eleven live components, global controls, LTR/RTL and theme toggles).
 - `catalog.html`: component catalog: params, usage, live params editor, live demo, Copy ID, Destroy/Mount and Reset per component.
 - `src/core.js`: shared runtime (param validation, cleanup scope, global motion preference, visibility-gated render loop).
+- `src/components/studio3d.js` + `src/render/stage.js`: the Three.js studio renderer (physical materials, procedural image-based lighting, soft and contact shadows, GTAO/bloom/DOF/SMAA, progressive final render, GLB drag-and-drop, PNG export, quality tiers).
+- `vendor/three/`: Three.js r187 module build and the addons it uses, with LICENSE and README (imports rewritten to relative paths).
+- `tools/blender/build_product.py`: headless Blender/Cycles script; it builds the demo product, renders stills and a turntable, and exports `assets/models/gas-cylinder.glb`.
 - `src/components/*.js`: the eleven no-dependency ES modules (`webgl`, `magnet`, `morph`, `material`, `type`, `scroll`, `field`, `spotlight`, `compare`, `marquee`, `counter`), each exporting `meta` (documented params) and `mount(el, params) -> { destroy() }`.
 - `src/registry.js`: the component list used by the lab, the catalog and the tests.
 - `src/i18n.js`, `src/controls.js`, `src/lab.js`, `src/catalog.js`: page code (English/Hebrew strings, palette/speed/reduced-motion/direction controls).
@@ -63,9 +66,19 @@ Using a component elsewhere:
 ## Tests
 Use Python 3 with Playwright and a Chromium: `pip install playwright` then `playwright install chromium`, and run `python3 tests/smoke.py`. The test starts its own local server on a free port (no setup needed), uses software WebGL (SwiftShader) where available, and prints every check. Set `CHROMIUM_PATH` to use an installed Chrome/Chromium, `REQUIRE_WEBGL=1` to fail when a real WebGL context cannot be created, `SCREENSHOT_DIR=/some/folder` to save screenshots. No test deploys anything or contacts external services.
 
+## Blender / Cycles (optional, offline)
+```sh
+blender -b -P tools/blender/build_product.py -- --product cylinder --out renders --glb assets/models/gas-cylinder.glb --samples 128 --res 1600x1200 --views hero,front,close --turntable 24
+blender -b -P tools/blender/build_product.py -- --product bottle --out renders --samples 160 --views hero,close
+```
+This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
+
 ## Status / limitations
+v0.4 adds `form/studio3d`, a Three.js studio renderer, and makes it the lab's hero. It has 11 physically based material presets (transmission glass, clearcoat car paint with flakes, anisotropic brushed metal, sheen fabric, iridescence and more), 5 procedural lighting rigs, soft VSM shadows plus a contact shadow, ACES/AgX tone mapping, GTAO, bloom, depth of field, SMAA/FXAA and a vignette. It also has camera presets with damped orbit, a turntable, a progressive "final render", 2× PNG export, GLB loading by drag-and-drop or `modelSrc`, and low/medium/high/ultra quality tiers with a DPR cap. The final render is supersampling with a jittered area-like key light, not path tracing (D-020); real path-traced renders come from the Blender script. The Three.js bundle is about 2.6 MB unminified and loads only when studio3d mounts.
+
+v0.3 notes:
 v0.3 has 11 components (new: spotlight, before/after compare, marquee, counter), upgraded params for all seven earlier ones, a live params editor in `catalog.html`, and a dark/light theme toggle. "Resume rotation" no longer turns off reduced motion globally. See `docs/components.md` for each component and `docs/verification.md` for exactly what was and was not verified (Chromium-based desktop browsers only; no real-GPU, mobile-device, Safari/Firefox or screen-reader testing).
 
 בעברית: גרסה 0.3 כוללת 11 רכיבים, עורך פרמטרים חי בקטלוג ומצב בהיר/כהה. הטקסטים בעברית הם טקסט הדגמה שלא עבר הגהה.
 
-It is not an autonomous multi-agent system. There is no backend, payment integration, user database, commercial hosting, or live client connection. 3D is a procedural illustrative object, not a photorealistic verified product asset. Counter figures in the demos are labelled samples, not real metrics. Hebrew strings are demo copy that has not been proofread by a native speaker. No third-party assets, fonts, CDN or libraries are included. Gate 2 (client site) has not been started: it needs real client assets and an art-direction decision.
+It is not an autonomous multi-agent system. There is no backend, payment integration, user database, commercial hosting, or live client connection. 3D is a procedural illustrative object, not a photorealistic verified product asset. Counter figures in the demos are labelled samples, not real metrics. Hebrew strings are demo copy that has not been proofread by a native speaker. No third-party assets, fonts or CDN are used. The only library is the vendored Three.js for the 3D path. Gate 2 (client site) has not been started: it needs real client assets and an art-direction decision.
