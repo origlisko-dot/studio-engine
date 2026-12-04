@@ -189,6 +189,8 @@ export function mount(el, params) {
       stage.setEffects({ ao: p.ao, bloom: p.bloom, dof: p.dof, vignette: p.vignette, contact: p.contactShadow });
       const r = stageBox.getBoundingClientRect();
       stage.resize(Math.round(r.width) || 640, Math.round(r.height) || 420, true);
+      // Software GL (SwiftShader, llvmpipe, Microsoft Basic Render) cannot keep post-processing interactive: auto starts at low.
+      if (p.quality === 'auto' && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(stage.info().gpu)) { tier = 'low'; el.dataset.qualityReason = 'software-gl'; }
       stage.setTier(tier);
       stage.setMaterial(cur.material, p.color);
       stage.setLighting(cur.lighting);

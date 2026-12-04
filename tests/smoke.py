@@ -66,9 +66,9 @@ def static_checks():
                 bad.append(f'{f.name}:{spec}')
     check('no package imports: every import in src/ is relative', not bad, ', '.join(bad))
     vend = sorted((ROOT / 'vendor/three').rglob('*.js'))
-    vbad = [f.name + ':' + spec for f in vend for spec in re.findall(r"""(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]""", f.read_text()) if not spec.startswith('.')]
+    vbad = [f.name + ':' + spec for f in vend for spec in re.findall(r"""^\s*(?:import|export)\b[^'";]*?from\s*['"]([^'"]+)['"]""", f.read_text(), re.M) if not spec.startswith('.')]
     check('vendored Three.js: present with LICENSE, all imports relative (no CDN, no bare "three")', vend and (ROOT / 'vendor/three/LICENSE').exists() and not vbad, ', '.join(vbad[:5]))
-    ext = [f.name for f in srcs + vend if re.search(r"""(?:import\(|from\s*)['"]https?://""", f.read_text())]
+    ext = [f.name for f in srcs + vend if re.search(r"""^[^*/\n]*(?:import\(|from\s*)['"](?:https?:)?//""", f.read_text(), re.M)]
     check('no network imports anywhere (src/ or vendor/)', not ext, ', '.join(ext))
     leaked = [f.name for f in list(ROOT.rglob('*')) if f.is_file() and '.git' not in f.parts and f.suffix in ('.js', '.html', '.css', '.md', '.py', '.yml')
               and re.search(r'(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})', f.read_text(errors='ignore'))]
@@ -967,7 +967,9 @@ def test_studio3d(browser):
         check('studio3d: Three.js engine or a documented fallback', eng == 'basic', eng)
         ctx.close(); return
     check('studio3d: vendored Three.js r187 loaded, WebGL 2', s3_attr(page, 'data-revision') == '187' and info['revision'] == '187')
-    check('studio3d: auto quality starts at medium or high', s3_attr(page, 'data-tier') in ('medium', 'high'), s3_attr(page, 'data-tier'))
+    sw = s3_attr(page, 'data-quality-reason') == 'software-gl'
+    print('INFO studio3d GPU:', info.get('gpu'), '-> auto tier', s3_attr(page, 'data-tier'))
+    check('studio3d: auto quality = medium/high on a GPU, low on software GL', s3_attr(page, 'data-tier') == 'low' if sw else s3_attr(page, 'data-tier') in ('medium', 'high'), f"{s3_attr(page, 'data-tier')} {info.get('gpu')}")
     check('studio3d: smooth high-poly default product (>20k triangles)', info['triangles'] > 20000, str(info['triangles']))
     wait_state(page, '#host-studio3d', ['static'], 15000)
     check('studio3d: settles to static when nothing moves (no idle RAF)', s3_attr(page, 'data-fe-state') == 'static' and page.evaluate('__fe.snap().raf') == 0, s3_attr(page, 'data-fe-state'))

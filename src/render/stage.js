@@ -487,6 +487,7 @@ export function createStage(container, opts) {
     state.dpr = prev; resize(state.w, state.h, true); accum.active = state.finalOn; state.dirty = true;
     return blob;
   }
+  let gpuName = null;
   function dispose() {
     controls.dispose();
     if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
@@ -520,8 +521,9 @@ export function createStage(container, opts) {
     get frameMs() { return lastFrameMs; },
     get samples() { return accum ? accum.count : 0; },
     info() {
+      if (gpuName === null) { try { const gl = renderer.getContext(); const ext = gl.getExtension('WEBGL_debug_renderer_info'); gpuName = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch { gpuName = ''; } }
       let tris = 0; product.traverse((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
-      return { tier, dpr: state.dpr, triangles: Math.round(tris), passes: composer ? composer.passes.map((p) => p.constructor.name) : [], samples: accum ? accum.count : 0, toneMapping: state.tone, revision: THREE.REVISION, programs: renderer.info.programs ? renderer.info.programs.length : 0, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries };
+      return { tier, dpr: state.dpr, triangles: Math.round(tris), passes: composer ? composer.passes.map((p) => p.constructor.name) : [], samples: accum ? accum.count : 0, toneMapping: state.tone, revision: THREE.REVISION, programs: renderer.info.programs ? renderer.info.programs.length : 0, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, gpu: gpuName };
     },
   };
 }
