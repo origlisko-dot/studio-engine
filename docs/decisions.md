@@ -52,3 +52,18 @@ Same approach as direction (D-008): the toolbar sets `data-theme` and remounts. 
 
 ## D-017 — `destroy()` restores the host by snapshot (v0.3)
 Instead of each component remembering what it added, `createComponent` snapshots the host's data attributes, classes and `style` at mount and restores them on destroy. This removed leftover-attribute bugs found while extending the tests.
+
+## D-018 — Three.js is vendored for the 3D path only (v0.4)
+The "no dependencies" rule is dropped for the flagship 3D renderer only. Three.js r187 (MIT, LICENSE included) and the addons it needs (OrbitControls, GLTFLoader, RoomEnvironment, RoundedBoxGeometry, EffectComposer passes and shaders) live in `vendor/three/`. Their `'three'` imports were rewritten to relative paths, so there is still no CDN, no import map, no package manager and no build step. `src/render/stage.js` is loaded with a dynamic `import()`, so pages that never mount `form/studio3d` never download it (~2.6 MB unminified). All other components stay dependency-free. Tests assert that every vendored import is relative and that nothing imports from the network.
+
+## D-019 — Fallback chain: studio3d → webgl (basic) → Canvas 2D → text (v0.4)
+If the vendor module fails to load, WebGL 2 is missing, or the context is lost, `form/studio3d` disposes what it built and mounts `form/webgl` with `engine: 'basic'` (the v0.3 renderer, which itself falls back to a software canvas and then text). `data-fallback-reason` says why. `form/webgl` with `engine: 'auto'` delegates to studio3d. The old webgl component stays in the registry as the lightweight option.
+
+## D-020 — "Final render" is progressive supersampling, not path tracing (v0.4)
+The Final render button accumulates N frames (default 64). Each frame jitters the camera by a sub-pixel Halton offset and moves the key light across a disc, so edges get anti-aliased and shadows get an area-light penumbra. That is honest supersampling over the same real-time shading; it does not compute global illumination. For true path tracing the repo ships a headless Blender/Cycles script (D-022).
+
+## D-021 — Procedural studio lighting instead of HDRI files (v0.4)
+The environment is a gradient shell plus emissive rectangles (softbox strips, rims, top panels) rendered into a PMREM cube. Four presets (softbox, three-point, rim, sunset) plus Three's RoomEnvironment. This avoids shipping or licensing photographic HDRIs. The strips extend below the product's centre because a vertical wall reflects downward-facing light sources; that is what produces the long clean highlights on cylinders.
+
+## D-022 — Blender/Cycles is an offline tool, not a runtime dependency (v0.4)
+`tools/blender/build_product.py` builds the same generic gas cylinder (or a glass bottle) from lathe profiles, applies Principled BSDF materials (clearcoat car paint with flake bump, anisotropic steel, brass, rubber, glass, liquid with volume absorption), lights it with area lights on an infinity cove, renders Cycles stills and an optional turntable, and exports the GLB at `assets/models/gas-cylinder.glb` that the web viewer loads via `modelSrc`. Strip lights use light linking so their one-sided emission plane does not draw an edge on the cove. Glass needs high transmission/glossy bounce limits (32/16) or it renders black. CI does not run Blender.
