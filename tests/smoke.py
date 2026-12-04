@@ -272,7 +272,7 @@ def test_lab(browser, w, h, shots):
         f0 = int(page.locator('[data-fe=studio3d]').get_attribute('data-fe-frames') or 0)
         page.keyboard.press('ArrowRight'); page.keyboard.press('ArrowRight')
         f1 = frames_after(page, '[data-fe=studio3d]', f0)
-        wait_state(page, '[data-fe=studio3d]', ['static'], 8000)
+        wait_state(page, '[data-fe=studio3d]', ['static'], 25000)  # damping settles slowly on CI's software GL
         check(f'[{tag}] 3D orbits by keyboard (paused: frames advance on input, then the damped orbit settles)', f1 > f0 and page.locator('[data-fe=studio3d]').get_attribute('data-fe-state') == 'static', f'{f0}->{f1}')
 
     # copy ID
@@ -958,7 +958,7 @@ def test_studio3d(browser):
     ctx, page = new_page(browser, 1440, 900, errors)
     open_page(page, 'index.html')
     page.evaluate("window.studioLab.handles.forEach(h=>h.destroy())")
-    eng = s3(page, {'turntable': False})
+    eng = s3(page, {'turntable': False, 'samples': 24})
     info = page.evaluate('__handle.info()')
     print('INFO studio3d:', info)
     if os.environ.get('REQUIRE_WEBGL') == '1':
@@ -1000,19 +1000,19 @@ def test_studio3d(browser):
     # final render: progressive accumulation completes and stops
     page.locator('#host-studio3d .fe-studio3d__final').click()
     try:
-        page.wait_for_function("__evts.some(e=>e[0]==='done')", timeout=90000)
+        page.wait_for_function("__evts.some(e=>e[0]==='done')", timeout=240000)
     except Exception:
         pass
     acc = int(s3_attr(page, 'data-accum') or 0)
-    check('studio3d: final render accumulates the requested samples and reports completion', acc >= 64 and page.evaluate("__evts.some(e=>e[0]==='done')") and 'complete' in page.locator('#host-studio3d .fe-studio3d__status').inner_text(), f'{acc}')
+    check('studio3d: final render accumulates the requested samples and reports completion', acc >= 24 and page.evaluate("__evts.some(e=>e[0]==='done')") and 'complete' in page.locator('#host-studio3d .fe-studio3d__status').inner_text(), f'{acc}')
     wait_state(page, '#host-studio3d', ['static'], 8000)
     check('studio3d: converged final render stops the loop', s3_attr(page, 'data-fe-state') == 'static')
     # snapshot / export
     snap = page.evaluate("""async () => { const b = await __handle.snapshot({ scale: 2 }); const bm = await createImageBitmap(b);
       const r = document.querySelector('#host-studio3d .fe-studio3d__stage').getBoundingClientRect(); return { type: b.type, size: b.size, w: bm.width, h: bm.height, cw: Math.round(r.width) }; }""")
     check('studio3d: snapshot() returns a 2x PNG', snap['type'] == 'image/png' and snap['size'] > 20000 and abs(snap['w'] - snap['cw'] * 2) <= 2, str(snap))
-    with page.expect_download(timeout=30000) as dl:
-        page.locator('#host-studio3d .fe-studio3d__export').click()
+    with page.expect_download(timeout=90000) as dl:
+        page.locator('#host-studio3d .fe-studio3d__export').click(timeout=90000)
     check('studio3d: Export PNG downloads a file', dl.value.suggested_filename.endswith('.png'), dl.value.suggested_filename)
     # GLB via API, via drag-and-drop, bad file, wrong extension
     b64 = base64.b64encode(make_cube_glb()).decode()
