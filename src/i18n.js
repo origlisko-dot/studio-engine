@@ -1,0 +1,122 @@
+// Lab / catalog strings (English + Hebrew) and demo params per language.
+// Hebrew strings are demo copy written for this lab, not client content.
+
+export const LANGS = { ltr: 'en', rtl: 'he' };
+
+const ui = {
+  en: {
+    'doc.title': 'FORM / Studio Engine — Motion Lab',
+    'catalog.title': 'FORM / Studio Engine — Component catalog',
+    'nav.lab': 'Lab', 'nav.catalog': 'Catalog',
+    'brand.tag': 'Independent creative systems · R01',
+    'brand.lab': 'LAB / 001',
+    'intro.eyebrow': 'Studio engine / component library',
+    'intro.h1a': 'Motion is', 'intro.h1b': 'material.',
+    'intro.p': 'A working experiment in tactile interfaces, generative graphics and real-time product storytelling. Interact with each module.',
+    'toolbar.label': 'Preview settings',
+    'toolbar.palette': 'Palette', 'palette.acid': 'Acid / graphite', 'palette.cobalt': 'Cobalt / graphite', 'palette.copper': 'Copper / graphite',
+    'toolbar.speed': 'Motion speed', 'toolbar.speedAria': 'Animation duration',
+    'toolbar.reduce': 'Reduce motion', 'toolbar.live': 'Live preview', 'toolbar.reduced': 'Reduced motion',
+    'toolbar.dir': 'עברית (RTL)', 'toolbar.dirBack': 'English (LTR)', 'toolbar.dirAria': 'Text direction',
+    'grid.label': 'Component demonstrations',
+    'copy': 'Copy ID', 'copied': 'Copied: ', 'idShown': 'Component ID: ',
+    'webgl.title': '01 / Real-time object', 'webgl.tag': '3D · PROCEDURAL MESH', 'webgl.foot': 'Real geometry, lighting and drag interaction.',
+    'magnet.title': '02 / Magnetic action', 'magnet.tag': 'POINTER / CSS', 'magnet.foot': 'Responsive motion with a bounded pull.',
+    'morph.title': '03 / Morph CTA', 'morph.tag': 'SHAPE', 'morph.foot': 'Changes shape on hover or tap.',
+    'material.title': '04 / Tactile surface', 'material.tag': 'LIGHT / TILT', 'material.foot': 'Pointer-driven material and depth.',
+    'type.title': '05 / Kinetic type', 'type.tag': 'STAGGER', 'type.foot': 'Editorial character animation.',
+    'scroll.title': '06 / Scroll narrative', 'scroll.tag': 'SCROLL INSIDE ↓', 'scroll.foot': 'Scroll-linked chapters, native scrolling.',
+    'field.title': '07 / Generative field', 'field.tag': 'CANVAS / LIVE', 'field.foot': 'Procedural particles respond to your pointer.',
+    'status.magnet': '02 / Magnetic action activated — demo only.',
+    'status.morph.on': '03 / Shape state: expanded', 'status.morph.off': '03 / Shape state: default',
+    'status.material': '04 / Surface activated — demo only.',
+    'status.type': '05 / Typography animation replayed.',
+    'pipe.title': 'Production pipeline', 'pipe.tag': 'Workflow / not autonomous yet',
+    'pipe.1': 'Research & direction', 'pipe.1p': 'Source references, brief, storyboard and measurable goal.',
+    'pipe.2': 'Design & assets', 'pipe.2p': 'Responsive frames, original geometry and motion rules.',
+    'pipe.3': 'Engineering', 'pipe.3p': 'Reusable components, business logic and integrations.',
+    'pipe.4': 'Quality gate', 'pipe.4p': 'Test accessibility, performance, mobile and core flows.',
+    'cat.h1': 'Component catalog', 'cat.intro': 'Every component: its params, a live demo and its registry ID. Params are the same for every language; the demos follow the direction toggle.',
+    'cat.params': 'Params', 'cat.usage': 'Usage', 'cat.colName': 'Name', 'cat.colType': 'Type', 'cat.colDefault': 'Default', 'cat.colDesc': 'Description',
+    'cat.fallback': 'Fallback', 'cat.cleanup': 'destroy() releases', 'cat.limit': 'Limitation', 'cat.tech': 'Technology', 'cat.interaction': 'Interaction',
+    'cat.destroy': 'Destroy', 'cat.mount': 'Mount', 'cat.mounted': 'mounted', 'cat.destroyed': 'destroyed',
+  },
+  he: {
+    'doc.title': 'FORM / Studio Engine — מעבדת תנועה',
+    'catalog.title': 'FORM / Studio Engine — קטלוג רכיבים',
+    'nav.lab': 'מעבדה', 'nav.catalog': 'קטלוג',
+    'brand.tag': 'מערכות יצירתיות עצמאיות · R01',
+    'brand.lab': 'מעבדה / 001',
+    'intro.eyebrow': 'מנוע סטודיו / ספריית רכיבים',
+    'intro.h1a': 'תנועה היא', 'intro.h1b': 'חומר.',
+    'intro.p': 'ניסוי חי בממשקים מוחשיים, גרפיקה יוצרת וסיפור מוצר בזמן אמת. נסו כל רכיב בעצמכם.',
+    'toolbar.label': 'הגדרות תצוגה',
+    'toolbar.palette': 'פלטה', 'palette.acid': 'חומצה / גרפיט', 'palette.cobalt': 'קובלט / גרפיט', 'palette.copper': 'נחושת / גרפיט',
+    'toolbar.speed': 'מהירות תנועה', 'toolbar.speedAria': 'משך האנימציה',
+    'toolbar.reduce': 'הפחתת תנועה', 'toolbar.live': 'תצוגה חיה', 'toolbar.reduced': 'תנועה מופחתת',
+    'toolbar.dir': 'עברית (RTL)', 'toolbar.dirBack': 'English (LTR)', 'toolbar.dirAria': 'כיוון הטקסט',
+    'grid.label': 'הדגמות רכיבים',
+    'copy': 'העתקת מזהה', 'copied': 'הועתק: ', 'idShown': 'מזהה רכיב: ',
+    'webgl.title': '01 / אובייקט בזמן אמת', 'webgl.tag': 'תלת-ממד · רשת פרוצדורלית', 'webgl.foot': 'גאומטריה, תאורה וגרירה אמיתיות.',
+    'magnet.title': '02 / פעולה מגנטית', 'magnet.tag': 'מצביע / CSS', 'magnet.foot': 'תנועה רספונסיבית עם משיכה מוגבלת.',
+    'morph.title': '03 / כפתור משתנה', 'morph.tag': 'צורה', 'morph.foot': 'משנה צורה במעבר עכבר או בהקשה.',
+    'material.title': '04 / משטח מישושי', 'material.tag': 'אור / הטיה', 'material.foot': 'חומר ועומק לפי תנועת המצביע.',
+    'type.title': '05 / טיפוגרפיה קינטית', 'type.tag': 'הדרגתי', 'type.foot': 'אנימציית אותיות בסגנון עריכה.',
+    'scroll.title': '06 / סיפור בגלילה', 'scroll.tag': 'גללו בפנים ↓', 'scroll.foot': 'פרקים הקשורים לגלילה, גלילה מקורית.',
+    'field.title': '07 / שדה גנרטיבי', 'field.tag': 'קנבס / חי', 'field.foot': 'חלקיקים פרוצדורליים מגיבים למצביע שלכם.',
+    'status.magnet': '02 / הפעולה המגנטית הופעלה — הדגמה בלבד.',
+    'status.morph.on': '03 / מצב הצורה: מורחב', 'status.morph.off': '03 / מצב הצורה: רגיל',
+    'status.material': '04 / המשטח הופעל — הדגמה בלבד.',
+    'status.type': '05 / אנימציית הטיפוגרפיה הופעלה מחדש.',
+    'pipe.title': 'תהליך הפקה', 'pipe.tag': 'זרימת עבודה / עדיין לא אוטונומי',
+    'pipe.1': 'מחקר וכיוון', 'pipe.1p': 'מקורות השראה, בריף, סטוריבורד ויעד מדיד.',
+    'pipe.2': 'עיצוב ונכסים', 'pipe.2p': 'מסגרות רספונסיביות, גאומטריה מקורית וכללי תנועה.',
+    'pipe.3': 'הנדסה', 'pipe.3p': 'רכיבים לשימוש חוזר, לוגיקה עסקית ואינטגרציות.',
+    'pipe.4': 'שער איכות', 'pipe.4p': 'בדיקות נגישות, ביצועים, מובייל וזרימות מרכזיות.',
+    'cat.h1': 'קטלוג רכיבים', 'cat.intro': 'כל רכיב: הפרמטרים שלו, הדגמה חיה והמזהה ברישום. הפרמטרים זהים בכל שפה; ההדגמות עוקבות אחרי מתג הכיוון.',
+    'cat.params': 'פרמטרים', 'cat.usage': 'שימוש', 'cat.colName': 'שם', 'cat.colType': 'סוג', 'cat.colDefault': 'ברירת מחדל', 'cat.colDesc': 'תיאור',
+    'cat.fallback': 'גיבוי', 'cat.cleanup': 'destroy() משחרר', 'cat.limit': 'מגבלה', 'cat.tech': 'טכנולוגיה', 'cat.interaction': 'אינטראקציה',
+    'cat.destroy': 'הרס', 'cat.mount': 'הרכבה', 'cat.mounted': 'מורכב', 'cat.destroyed': 'הושמד',
+  },
+};
+
+/** @param {'en'|'he'} lang */
+export const t = (lang, key) => ui[lang][key] ?? ui.en[key] ?? key;
+
+/**
+ * Demo params for a component in a language.
+ * @param {string} key  Component key.
+ * @param {'en'|'he'} lang
+ * @param {(msg:string)=>void} report  Status reporter (aria-live line).
+ */
+export function demoParams(key, lang, report) {
+  const he = lang === 'he';
+  switch (key) {
+    case 'webgl':
+      return he ? {
+        label: 'בקבוק תלת-ממדי מסתובב', hudText: 'גררו או השתמשו בחצים כדי לסובב / אובייקט הדגמה', hudTextSoftware: 'גררו או השתמשו בחצים כדי לסובב / תלת-ממד תוכנתי',
+        pauseLabel: 'עצירת סיבוב', resumeLabel: 'המשך סיבוב', fallbackText: 'תצוגת תלת-ממד אינה זמינה בדפדפן הזה.',
+      } : {};
+    case 'magnet':
+      return { ...(he ? { label: 'גלו את האובייקט' } : {}), onActivate: () => report(t(lang, 'status.magnet')) };
+    case 'morph':
+      return { ...(he ? { label: 'גלו עוד' } : {}), onToggle: (v) => report(t(lang, v ? 'status.morph.on' : 'status.morph.off')) };
+    case 'material':
+      return { ...(he ? { eyebrow: 'מוצר / פרט', title: 'דיוק בתנועה ↗' } : {}), onActivate: () => report(t(lang, 'status.material')) };
+    case 'type':
+      return { ...(he ? { text: 'תנועה חיה', replayLabel: 'הפעלה חוזרת' } : {}), onReplay: () => report(t(lang, 'status.type')) };
+    case 'scroll':
+      return he ? {
+        label: 'גללו בין שלושת פרקי הסיפור',
+        chapters: [
+          { title: 'נוצר כדי לזוז.', label: 'פרק 01 / מקור' },
+          { title: 'נבנה מתוך כוונה.', label: 'פרק 02 / צורה' },
+          { title: 'מוכן לחיים.', label: 'פרק 03 / פעולה' },
+        ],
+      } : {};
+    case 'field':
+      return he ? { label: 'שדה חלקיקים גנרטיבי שמגיב לתנועת המצביע' } : {};
+    default:
+      return {};
+  }
+}
