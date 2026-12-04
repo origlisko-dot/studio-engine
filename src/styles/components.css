@@ -181,7 +181,7 @@
 @media(max-width:760px){.fe-webgl{min-height:300px}.fe-magnet,.fe-morph,.fe-material,.fe-type{min-height:190px}.fe-marquee{flex-direction:column;align-items:stretch}.fe-marquee__toggle{align-self:flex-start}}
 
 /* ---------- form/studio3d (v0.4) ---------- */
-.fe-studio3d{--fe-3d-bg:#1f2120;position:relative;display:flex;flex-direction:column;min-height:560px;overflow:hidden;background:#161816;color:#f6f4ed;isolation:isolate}
+.fe-studio3d{--fe-3d-bg:#2b2d2c;position:relative;display:flex;flex-direction:column;min-height:560px;overflow:hidden;background:#161816;color:#f6f4ed;isolation:isolate}
 [data-theme=light] .fe-studio3d{--fe-3d-bg:#d8d5cd;background:#cfccc4;color:#1b1c18}
 .fe-studio3d__stage{position:relative;flex:1;min-height:420px}
 .fe-studio3d__view{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none;outline:none}

@@ -76,7 +76,7 @@ function makeMaterial(name, color, tex) {
     case 'rubber': return new THREE.MeshPhysicalMaterial({ color: c(color, '#1d1e20'), metalness: 0, roughness: 0.78, sheen: 0.25, sheenRoughness: 0.9, sheenColor: new THREE.Color('#555a60') });
     case 'fabric': return new THREE.MeshPhysicalMaterial({ color: c(color, '#3d4a63'), metalness: 0, roughness: 0.95, sheen: 1, sheenRoughness: 0.55, sheenColor: new THREE.Color('#b9c6e6'), normalMap: tex('weave'), normalScale: new THREE.Vector2(0.45, 0.45) });
     case 'iridescent': return new THREE.MeshPhysicalMaterial({ color: c(color, '#9aa1a8'), metalness: 1, roughness: 0.14, iridescence: 1, iridescenceIOR: 1.7, iridescenceThicknessRange: [220, 620] });
-    case 'steel': return new THREE.MeshPhysicalMaterial({ color: c(color, '#c4c7cb'), metalness: 1, roughness: 0.28, anisotropy: 0.4 });
+    case 'steel': return new THREE.MeshPhysicalMaterial({ color: c(color, '#8f9398'), metalness: 1, roughness: 0.32, anisotropy: 0.4 });
     case 'clay': return new THREE.MeshPhysicalMaterial({ color: c(color, '#c47a5a'), metalness: 0, roughness: 0.92 });
     case 'satin':
     default: return new THREE.MeshPhysicalMaterial({ color: c(color, '#3d5a4c'), metalness: 0.15, roughness: 0.48, sheen: 0.4, sheenRoughness: 0.4, sheenColor: new THREE.Color('#9fc4b0'), clearcoat: 0.3, clearcoatRoughness: 0.3 });
@@ -157,12 +157,12 @@ function makeCove(color) {
 // ---------------------------------------------------------------- lighting presets (procedural environments)
 export const LIGHTINGS = ['softbox', 'threepoint', 'rim', 'sunset', 'room'];
 const LIGHT = {
-  softbox: { shell: ['#242527', '#050506'], env: 1, key: { pos: [-2.2, 8, 2.6], i: 2.4, color: '#ffffff' }, panels: [
-    { p: [0, 7.5, 0.5], s: [5, 5], i: 2.6 }, { p: [-3.0, 2.8, 4.8], s: [1.8, 6], i: 6.5 }, { p: [4.6, 2.6, 2], s: [0.7, 6], i: 9 }, { p: [3.2, 2.8, -4.2], s: [0.8, 5.5], i: 9 }, { p: [0, 0.9, 7], s: [8, 1.2], i: 0.7 }] },
+  softbox: { shell: ['#2c2d2f', '#060607'], env: 1.1, key: { pos: [-2.2, 8, 2.6], i: 3.2, color: '#ffffff' }, panels: [
+    { p: [0, 7.5, 0.5], s: [5, 5], i: 3 }, { p: [-3.4, 1.4, 4.4], s: [2.2, 8], i: 5.5 }, { p: [-1.0, 1, 5.9], s: [0.3, 9], i: 22 }, { p: [4.6, 1.4, 1], s: [0.7, 8], i: 9 }, { p: [3.2, 2.8, -4.2], s: [0.8, 5.5], i: 9 }, { p: [0, 0.9, 7], s: [8, 1.2], i: 0.7 }] },
   threepoint: { shell: ['#2a2a2b', '#060607'], env: 1, key: { pos: [-3.5, 4, 3.5], i: 2.6, color: '#fff3e6' }, panels: [
-    { p: [-4, 4, 4], s: [2.6, 2.6], i: 9, c: '#fff1e2' }, { p: [4.5, 2, 3.5], s: [3, 3], i: 1.6, c: '#dfe9ff' }, { p: [0.6, 3.2, -5.5], s: [1, 5], i: 11 }] },
+    { p: [-4, 3, 4], s: [2.6, 4], i: 8, c: '#fff1e2' }, { p: [4.5, 1.5, 3.5], s: [3, 5], i: 1.4, c: '#dfe9ff' }, { p: [0.8, 1.5, -5.5], s: [0.8, 8], i: 12 }] },
   rim: { shell: ['#1c1d1f', '#030304'], env: 1, key: { pos: [0, 5, -4], i: 1.4, color: '#ffffff' }, panels: [
-    { p: [-4.2, 2.2, -3.2], s: [0.6, 6], i: 16 }, { p: [4.2, 2.2, -3.2], s: [0.6, 6], i: 16 }, { p: [0, 7.5, 0], s: [3, 3], i: 0.8 }, { p: [0, 1.4, 6.5], s: [4, 1], i: 0.35 }] },
+    { p: [-4.2, 1, -3.2], s: [0.5, 9], i: 18 }, { p: [4.2, 1, -3.2], s: [0.5, 9], i: 18 }, { p: [0, 7.5, 0], s: [3, 3], i: 0.8 }, { p: [0, 1.4, 6.5], s: [4, 1], i: 0.35 }] },
   sunset: { shell: ['#3a2418', '#26375e'], env: 1, key: { pos: [-6, 1.8, 2.2], i: 3.2, color: '#ffa25c' }, panels: [
     { p: [-7, 1.4, 2.4], s: [1.6, 1.6], i: 38, c: '#ff9a4a', round: true }, { p: [0, 0.7, -9], s: [22, 1.6], i: 1.6, c: '#ff7a3c' }, { p: [0, 9, 0], s: [9, 9], i: 0.9, c: '#7da2ff' }] },
   room: { room: true, env: 0.9, key: { pos: [2.5, 5, 3], i: 1.4, color: '#ffffff' } },
@@ -329,7 +329,7 @@ export function createStage(container, opts) {
       if (p.role === 'body') p.mesh.material = body;
       else if (p.role === 'glass') p.mesh.material = body;
       else if (p.role === 'liquid') {
-        if (!liquid) { liquid = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, roughness: 0.05, ior: 1.34, thickness: 0.8, attenuationColor: new THREE.Color('#e8a33c'), attenuationDistance: 1.4 }); owned.add(liquid); }
+        if (!liquid) { liquid = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, roughness: 0.05, ior: 1.34, thickness: 0.8, attenuationColor: new THREE.Color('#f2a43a'), attenuationDistance: 2.4 }); owned.add(liquid); }
         p.mesh.material = liquid; p.mesh.visible = state.material === 'glass';
       } else if (p.role === 'rubber') { if (!rubber) { rubber = makeMaterial('rubber', '', tex); owned.add(rubber); } p.mesh.material = rubber; }
       else if (p.role === 'brass') { if (!brass) { brass = makeMaterial('gold', '#d6a85a', tex); brass.roughness = 0.24; owned.add(brass); } p.mesh.material = brass; }
@@ -342,7 +342,7 @@ export function createStage(container, opts) {
     const box = new THREE.Box3().setFromObject(product);
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     const vfov = THREE.MathUtils.degToRad(camera.fov), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-    state.fit = (sphere.radius / Math.sin(Math.min(vfov, hfov) / 2)) * 1.3;
+    state.fit = (sphere.radius / Math.sin(Math.min(vfov, hfov) / 2)) * 1.16;
     state.center = sphere.center.clone();
     controls.minDistance = state.fit * 0.35; controls.maxDistance = state.fit * 2.6;
   }
