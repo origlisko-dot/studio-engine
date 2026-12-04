@@ -75,7 +75,7 @@ function makeMaterial(name, color, tex) {
     case 'ceramic': return new THREE.MeshPhysicalMaterial({ color: c(color, '#f1eee7'), metalness: 0, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.06, specularIntensity: 0.6 });
     case 'rubber': return new THREE.MeshPhysicalMaterial({ color: c(color, '#1d1e20'), metalness: 0, roughness: 0.78, sheen: 0.25, sheenRoughness: 0.9, sheenColor: new THREE.Color('#555a60') });
     case 'fabric': return new THREE.MeshPhysicalMaterial({ color: c(color, '#3d4a63'), metalness: 0, roughness: 0.95, sheen: 1, sheenRoughness: 0.55, sheenColor: new THREE.Color('#b9c6e6'), normalMap: tex('weave'), normalScale: new THREE.Vector2(0.45, 0.45) });
-    case 'iridescent': return new THREE.MeshPhysicalMaterial({ color: c(color, '#9aa1a8'), metalness: 1, roughness: 0.14, iridescence: 1, iridescenceIOR: 1.7, iridescenceThicknessRange: [220, 620] });
+    case 'iridescent': return new THREE.MeshPhysicalMaterial({ color: c(color, '#9aa1a8'), metalness: 1, roughness: 0.14, iridescence: 1, iridescenceIOR: 1.7, iridescenceThicknessMinimum: 220, iridescenceThicknessMaximum: 620 });
     case 'steel': return new THREE.MeshPhysicalMaterial({ color: c(color, '#8f9398'), metalness: 1, roughness: 0.32, anisotropy: 0.4 });
     case 'clay': return new THREE.MeshPhysicalMaterial({ color: c(color, '#c47a5a'), metalness: 0, roughness: 0.92 });
     case 'satin':
