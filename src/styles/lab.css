@@ -1,5 +1,8 @@
 /* Lab / catalog page chrome (not part of the components). */
-:root{color-scheme:dark;--bg:#151614;--panel:#20211e;--ink:#f6f4ed;--muted:#a8aaa2;--accent:#d8fc83;--line:#393b34;--speed:.45s}
+:root{color-scheme:dark;--bg:#151614;--panel:#20211e;--ink:#f6f4ed;--muted:#a8aaa2;--accent:#d8fc83;--line:#393b34;--speed:.45s;--codebg:#151614}
+:root[data-theme=light]{color-scheme:light;--bg:#f4f3ee;--panel:#ffffff;--ink:#1b1c18;--muted:#5d6056;--line:#d6d4ca;--codebg:#f0efe9}
+[data-theme=light] .mark i,[data-theme=light] h1 em,[data-theme=light] .card .head code,[data-theme=light] .status,[data-theme=light] .toolbar button[aria-pressed=true],[data-theme=light] nav a[aria-current=page]{color:color-mix(in srgb,var(--accent) 35%,#1b1c18)}
+[data-theme=light] .params td:nth-child(2) code{color:#2a4fa0}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px Arial,Helvetica,sans-serif}
 button,input,select{font:inherit}
@@ -30,7 +33,7 @@ h1 em{font-weight:400;font-style:normal;color:var(--accent)}
 .toolbar button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0;position:relative;display:flex;flex-direction:column}
-.wide{grid-column:span 7}.narrow{grid-column:span 5}.third{grid-column:span 4}
+.wide{grid-column:span 7}.narrow{grid-column:span 5}.third{grid-column:span 4}.full{grid-column:span 12}
 .head{display:flex;justify-content:space-between;align-items:center;padding:15px 17px;gap:10px;border-bottom:1px solid var(--line)}
 .head b{font-size:13px}
 .head span{font:10px monospace;color:var(--muted)}
@@ -69,7 +72,32 @@ h1 em{font-weight:400;font-style:normal;color:var(--accent)}
 .params th{font:10px monospace;color:var(--muted);text-transform:uppercase}
 .params code,.code{font:12px monospace}
 .params td:nth-child(2) code{color:#a5c4ff}
-.code{background:#151614;border:1px solid var(--line);border-radius:6px;padding:12px;overflow-x:auto;margin:0}
+.code{background:var(--codebg);border:1px solid var(--line);border-radius:6px;padding:12px;overflow-x:auto;margin:0}
 
-@media(max-width:760px){.shell{padding:30px 4vw 45px}.intro{display:block}.intro p{margin-bottom:0}.wide,.narrow,.third{grid-column:span 12}.pipeline{grid-template-columns:1fr 1fr}.toolbar{gap:9px}header{padding:16px 4vw}.facts{grid-template-columns:1fr}}
+@media(max-width:760px){.shell{padding:30px 4vw 45px}.intro{display:block}.intro p{margin-bottom:0}.wide,.narrow,.third,.full{grid-column:span 12}.pipeline{grid-template-columns:1fr 1fr}.toolbar{gap:9px}header{padding:16px 4vw}.facts{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* catalog v0.3: jump links, demo + live params editor */
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.jump a{font:11px monospace;text-decoration:none;border:1px solid var(--line);border-radius:20px;padding:5px 10px;color:var(--muted)}
+.jump a:hover{color:var(--ink);border-color:var(--accent)}
+.card{scroll-margin-top:16px}
+.card .split{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);border-bottom:1px solid var(--line)}
+.card .split .demo{border-bottom:0;border-inline-end:1px solid var(--line)}
+.card .side{padding:14px 17px;display:grid;gap:10px;align-content:start;max-height:520px;overflow:auto}
+.card .side h3{margin:0}
+.editor{display:grid;gap:9px;font-size:12px}
+.editor .field{display:grid;grid-template-columns:minmax(90px,max-content) 1fr;gap:10px;align-items:center}
+.editor label code{font:11px monospace;color:var(--muted)}
+.editor input[type=text],.editor select,.editor textarea{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:6px 8px;font:12px Arial,Helvetica,sans-serif}
+.editor textarea{font:11px monospace;resize:vertical}
+.editor textarea[aria-invalid=true]{border-color:#e0705b}
+.editor .num{display:flex;gap:8px;align-items:center}
+.editor .num input{flex:1;accent-color:var(--accent);min-width:0}
+.editor output{font:11px monospace;min-width:44px;text-align:end;color:var(--muted)}
+.editor .arr{display:grid;gap:4px}
+.editor .err{color:#e0705b;font-size:11px}
+.editor .muted{color:var(--muted);font-style:italic}
+.editor input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;justify-self:start}
+.more summary{cursor:pointer;font:11px monospace;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+.more[open] summary{margin-bottom:12px}
+@media(max-width:900px){.card .split{grid-template-columns:1fr}.card .split .demo{border-inline-end:0;border-bottom:1px solid var(--line)}.card .side{max-height:none}}

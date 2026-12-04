@@ -4,13 +4,15 @@ import { motion } from './core.js';
 import { t, LANGS } from './i18n.js';
 
 /**
- * @param {{onDir?: (lang:'en'|'he', dir:'ltr'|'rtl') => void}} [opts]
+ * @param {{onDir?: (lang:'en'|'he', dir:'ltr'|'rtl') => void, onTheme?: (theme:'dark'|'light') => void}} [opts]
  * @returns {{report:(msg:string)=>void, lang:()=>('en'|'he'), setDir:(dir:'ltr'|'rtl')=>void}}
  */
-export function initControls({ onDir } = {}) {
+export function initControls({ onDir, onTheme } = {}) {
   const root = document.documentElement;
   const $ = (id) => document.getElementById(id);
-  let dir = new URLSearchParams(location.search).get('dir') === 'rtl' ? 'rtl' : 'ltr';
+  const qs = new URLSearchParams(location.search);
+  let dir = qs.get('dir') === 'rtl' ? 'rtl' : 'ltr';
+  let theme = qs.get('theme') === 'light' ? 'light' : 'dark';
   const lang = () => LANGS[dir];
   const report = (msg) => { const s = $('status'); if (s) s.textContent = msg; };
 
@@ -21,6 +23,8 @@ export function initControls({ onDir } = {}) {
     if (root.dataset.titleKey) document.title = t(l, root.dataset.titleKey);
     const btn = $('dir');
     if (btn) { btn.textContent = t(l, dir === 'rtl' ? 'toolbar.dirBack' : 'toolbar.dir'); btn.setAttribute('aria-pressed', String(dir === 'rtl')); }
+    const tb = $('theme');
+    if (tb) { tb.textContent = t(l, theme === 'light' ? 'toolbar.themeBack' : 'toolbar.theme'); tb.setAttribute('aria-pressed', String(theme === 'light')); }
     updateMotionState();
   }
   function updateMotionState() {
@@ -36,7 +40,9 @@ export function initControls({ onDir } = {}) {
   }
 
   // Global controls
-  const palette = $('palette'), speed = $('speed'), reduce = $('reduce'), dirBtn = $('dir');
+  const palette = $('palette'), speed = $('speed'), reduce = $('reduce'), dirBtn = $('dir'), themeBtn = $('theme');
+  const applyTheme = () => { root.dataset.theme = theme; root.style.colorScheme = theme; applyI18n(); };
+  if (themeBtn) themeBtn.addEventListener('click', () => { theme = theme === 'light' ? 'dark' : 'light'; applyTheme(); if (onTheme) onTheme(theme); });
   if (palette) palette.addEventListener('change', (e) => root.style.setProperty('--accent', e.target.value));
   if (speed) speed.addEventListener('input', (e) => root.style.setProperty('--speed', e.target.value / 100 + 's'));
   if (reduce) reduce.addEventListener('click', () => motion.set(!motion.reduced));
@@ -54,6 +60,6 @@ export function initControls({ onDir } = {}) {
 
 
   root.dir = dir; root.lang = lang();
-  applyI18n();
-  return { report, lang, setDir };
+  applyTheme();
+  return { report, lang, setDir, theme: () => theme };
 }

@@ -27,6 +27,13 @@ const ui = {
     'type.title': '05 / Kinetic type', 'type.tag': 'STAGGER', 'type.foot': 'Editorial character animation.',
     'scroll.title': '06 / Scroll narrative', 'scroll.tag': 'SCROLL INSIDE ↓', 'scroll.foot': 'Scroll-linked chapters, native scrolling.',
     'field.title': '07 / Generative field', 'field.tag': 'CANVAS / LIVE', 'field.foot': 'Procedural particles respond to your pointer.',
+    'spotlight.title': '08 / Spotlight', 'spotlight.tag': 'CURSOR / LIGHT', 'spotlight.foot': 'A soft light follows the pointer and reveals a grid.',
+    'compare.title': '09 / Before–after', 'compare.tag': 'COMPARE / RANGE', 'compare.foot': 'Drag, click or use the arrow keys.',
+    'marquee.title': '10 / Marquee', 'marquee.tag': 'TICKER / LOOP', 'marquee.foot': 'Infinite ticker with a pause button; stops off screen.',
+    'counter.title': '11 / Counters', 'counter.tag': 'NUMBERS / IN VIEW', 'counter.foot': 'Counts up when scrolled into view.',
+    'toolbar.theme': 'Light theme', 'toolbar.themeBack': 'Dark theme',
+    'status.compare': '09 / Comparison at ',
+    'cat.editor': 'Live params', 'cat.reset': 'Reset', 'cat.callback': 'callback (set in code)', 'cat.badjson': 'Invalid JSON — keeping the last valid value', 'cat.jump': 'Jump to',
     'status.magnet': '02 / Magnetic action activated — demo only.',
     'status.morph.on': '03 / Shape state: expanded', 'status.morph.off': '03 / Shape state: default',
     'status.material': '04 / Surface activated — demo only.',
@@ -64,6 +71,13 @@ const ui = {
     'type.title': '05 / טיפוגרפיה קינטית', 'type.tag': 'הדרגתי', 'type.foot': 'אנימציית אותיות בסגנון עריכה.',
     'scroll.title': '06 / סיפור בגלילה', 'scroll.tag': 'גללו בפנים ↓', 'scroll.foot': 'פרקים הקשורים לגלילה, גלילה מקורית.',
     'field.title': '07 / שדה גנרטיבי', 'field.tag': 'קנבס / חי', 'field.foot': 'חלקיקים פרוצדורליים מגיבים למצביע שלכם.',
+    'spotlight.title': '08 / זרקור', 'spotlight.tag': 'סמן / אור', 'spotlight.foot': 'אור רך עוקב אחרי המצביע וחושף רשת.',
+    'compare.title': '09 / לפני–אחרי', 'compare.tag': 'השוואה / מחוון', 'compare.foot': 'גררו, לחצו או השתמשו בחצים.',
+    'marquee.title': '10 / סרט נע', 'marquee.tag': 'טיקר / לולאה', 'marquee.foot': 'סרט אינסופי עם כפתור עצירה; נעצר מחוץ למסך.',
+    'counter.title': '11 / מונים', 'counter.tag': 'מספרים / בתצוגה', 'counter.foot': 'סופר כלפי מעלה כשהרכיב נכנס לתצוגה.',
+    'toolbar.theme': 'ערכת צבעים בהירה', 'toolbar.themeBack': 'ערכת צבעים כהה',
+    'status.compare': '09 / השוואה ב-',
+    'cat.editor': 'פרמטרים חיים', 'cat.reset': 'איפוס', 'cat.callback': 'פונקציה (מוגדרת בקוד)', 'cat.badjson': 'JSON לא תקין — נשמר הערך התקין האחרון', 'cat.jump': 'מעבר אל',
     'status.magnet': '02 / הפעולה המגנטית הופעלה — הדגמה בלבד.',
     'status.morph.on': '03 / מצב הצורה: מורחב', 'status.morph.off': '03 / מצב הצורה: רגיל',
     'status.material': '04 / המשטח הופעל — הדגמה בלבד.',
@@ -100,7 +114,7 @@ export function demoParams(key, lang, report) {
     case 'magnet':
       return { ...(he ? { label: 'גלו את האובייקט' } : {}), onActivate: () => report(t(lang, 'status.magnet')) };
     case 'morph':
-      return { ...(he ? { label: 'גלו עוד' } : {}), onToggle: (v) => report(t(lang, v ? 'status.morph.on' : 'status.morph.off')) };
+      return { ...(he ? { label: 'גלו עוד' } : {}), states: ['rect', 'pill', 'blob', 'circle'], onToggle: (v) => report(t(lang, v ? 'status.morph.on' : 'status.morph.off')) };
     case 'material':
       return { ...(he ? { eyebrow: 'מוצר / פרט', title: 'דיוק בתנועה ↗' } : {}), onActivate: () => report(t(lang, 'status.material')) };
     case 'type':
@@ -112,10 +126,19 @@ export function demoParams(key, lang, report) {
           { title: 'נוצר כדי לזוז.', label: 'פרק 01 / מקור' },
           { title: 'נבנה מתוך כוונה.', label: 'פרק 02 / צורה' },
           { title: 'מוכן לחיים.', label: 'פרק 03 / פעולה' },
+          { title: 'מתוכנן להחזיק.', label: 'פרק 04 / תחזוקה' },
         ],
       } : {};
     case 'field':
       return he ? { label: 'שדה חלקיקים גנרטיבי שמגיב לתנועת המצביע' } : {};
+    case 'spotlight':
+      return he ? { eyebrow: 'סטודיו / אור', title: 'האור הולך אחרי הכוונה.', text: 'הזיזו את המצביע על פני הלוח.' } : {};
+    case 'compare':
+      return { ...(he ? { beforeLabel: 'שלד', afterLabel: 'הדמיה', alt: 'קונספט מוצר, שלד מול גרסה מוצגת', handleLabel: 'מיקום ההשוואה' } : {}), onChange: (v) => report(t(lang, 'status.compare') + Math.round(v) + '%') };
+    case 'marquee':
+      return he ? { label: 'יכולות הסטודיו', items: ['מערכות תנועה', 'תלת-ממד בזמן אמת', 'טיפוגרפיה עריכתית', 'אמנות גנרטיבית', 'סיפורי גלילה', 'מוכן לימין-לשמאל'], pauseLabel: 'עצירה', playLabel: 'הפעלה' } : {};
+    case 'counter':
+      return he ? { items: [{ value: 7, label: 'רכיבים בגרסה 0.2' }, { value: 11, label: 'רכיבים בגרסה 0.3' }, { value: 98.5, label: 'ציון לדוגמה', suffix: '%', decimals: 1 }], replayLabel: 'הפעלה חוזרת', note: 'הנתון השלישי הוא ערך לדוגמה.' } : {};
     default:
       return {};
   }
