@@ -444,6 +444,9 @@ def test_lifecycle(browser):
         ('scroll', {'orientation': 'horizontal'}, 'scroll/horizontal'),
         ('field', {'mode': 'vortex'}, 'field/vortex'),
         ('counter', {'trigger': 'mount', 'duration': 3000}, 'counter/running'),
+        ('studio3d', {'engine': 'basic'}, 'studio3d/basic'),
+        ('studio3d', {'finalRender': True, 'samples': 8, 'shape': 'bottle', 'material': 'glass', 'quality': 'high'}, 'studio3d/final+glass'),
+        ('webgl', {'engine': 'auto'}, 'webgl/auto(studio3d)'),
     ]
     for key, params, label in variants:
         before = page.evaluate('__fe.snap()')
@@ -456,15 +459,20 @@ def test_lifecycle(browser):
             page.locator('#host-compare .fe-compare__range').focus(); page.keyboard.press('ArrowRight')
         if key == 'marquee':
             page.locator('#host-marquee .fe-marquee__toggle').click()
-        if key == 'webgl' and not (params and params.get('forceRenderer') == 'none'):
+        if key == 'webgl' and not (params and (params.get('forceRenderer') == 'none' or params.get('engine') == 'auto')):
             page.locator('#host-webgl .fe-webgl__view').hover()
+        if key == 'studio3d':
+            wait_engine(page, '#host-studio3d')
+            page.locator('#host-studio3d').hover()
+        if label == 'webgl/auto(studio3d)':
+            wait_engine(page, '#host-webgl [data-fe=studio3d]')
         during = page.evaluate('__fe.snap()')
         left = page.evaluate(DESTROY_JS)
         page.wait_for_timeout(100)
         after = page.evaluate('__fe.snap()')
         check(f'destroy() cleanup: {label}: DOM and classes removed (and destroy twice is safe)', left == {'children': 0, 'cls': '', 'data': 0}, str(left))
         check(f'destroy() cleanup: {label}: listeners/RAF/observers/timers back to baseline', after == before, f'before={before} during={during} after={after}')
-        if label in ('webgl', 'field', 'scroll', 'magnet', 'spotlight', 'compare', 'marquee', 'counter', 'type/scramble', 'morph/cycle', 'counter/running'):
+        if label in ('studio3d', 'studio3d/final+glass', 'webgl', 'field', 'scroll', 'magnet', 'spotlight', 'compare', 'marquee', 'counter', 'type/scramble', 'morph/cycle', 'counter/running'):
             check(f'destroy() cleanup: {label}: instrumentation saw something to clean (mounted differs from baseline)', during != before, f'before={before} during={during}')
 
     # double mount on the same element is refused, params are validated not thrown
@@ -897,6 +905,212 @@ def test_editor(browser, shots):
     ctx.close()
 
 
+# ---------------------------------------------------------------- v0.4 studio3d (Three.js) tests
+def make_cube_glb():
+    """Minimal valid glTF 2.0 binary: one unit cube (24 verts, 12 triangles), one PBR material."""
+    import json as _j, struct
+    F = [((1, 0, 0), [(1, -1, -1), (1, 1, -1), (1, 1, 1), (1, -1, 1)]), ((-1, 0, 0), [(-1, -1, 1), (-1, 1, 1), (-1, 1, -1), (-1, -1, -1)]),
+         ((0, 1, 0), [(-1, 1, -1), (-1, 1, 1), (1, 1, 1), (1, 1, -1)]), ((0, -1, 0), [(-1, -1, 1), (-1, -1, -1), (1, -1, -1), (1, -1, 1)]),
+         ((0, 0, 1), [(-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]), ((0, 0, -1), [(1, -1, -1), (-1, -1, -1), (-1, 1, -1), (1, 1, -1)])]
+    pos, nor, idx = [], [], []
+    for n, quad in F:
+        b = len(pos)
+        pos += [tuple(c * 0.5 for c in v) for v in quad]; nor += [n] * 4
+        idx += [b, b + 1, b + 2, b, b + 2, b + 3]
+    pb = b''.join(struct.pack('<3f', *v) for v in pos); nb = b''.join(struct.pack('<3f', *v) for v in nor); ib = b''.join(struct.pack('<H', i) for i in idx)
+    ib += b'\0' * ((4 - len(ib) % 4) % 4)
+    binb = pb + nb + ib
+    gltf = {'asset': {'version': '2.0', 'generator': 'studio-engine tests'}, 'scene': 0, 'scenes': [{'nodes': [0]}], 'nodes': [{'mesh': 0}],
+            'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'NORMAL': 1}, 'indices': 2, 'material': 0}]}],
+            'materials': [{'pbrMetallicRoughness': {'baseColorFactor': [0.8, 0.2, 0.1, 1], 'metallicFactor': 0, 'roughnessFactor': 0.5}}],
+            'buffers': [{'byteLength': len(binb)}],
+            'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': len(pb)}, {'buffer': 0, 'byteOffset': len(pb), 'byteLength': len(nb)}, {'buffer': 0, 'byteOffset': len(pb) + len(nb), 'byteLength': len(idx) * 2}],
+            'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': 24, 'type': 'VEC3', 'min': [-0.5] * 3, 'max': [0.5] * 3},
+                          {'bufferView': 1, 'componentType': 5126, 'count': 24, 'type': 'VEC3'},
+                          {'bufferView': 2, 'componentType': 5123, 'count': 36, 'type': 'SCALAR'}]}
+    jb = _j.dumps(gltf).encode(); jb += b' ' * ((4 - len(jb) % 4) % 4)
+    body = struct.pack('<II', len(jb), 0x4E4F534A) + jb + struct.pack('<II', len(binb), 0x004E4942) + binb
+    return struct.pack('<III', 0x46546C67, 2, 12 + len(body)) + body
+
+
+S3_MOUNT = """async ([params, w, h, dir]) => {
+  const { mount } = await import('/src/components/studio3d.js');
+  const host = document.createElement('div'); host.id = 'host-studio3d';
+  host.style.cssText = `width:${w}px;height:${h}px;display:flex;margin:0 auto`; if (dir) host.dir = dir;
+  document.body.append(host);
+  window.__evts = [];
+  window.__host = host; window.__handle = mount(host, { ...params, onModelLoad: (e) => __evts.push(['model', e]), onRenderComplete: (e) => __evts.push(['done', e]) });
+  return true; }"""
+
+
+def s3(page, params=None, w=720, h=620, dir=None):
+    page.evaluate(S3_MOUNT, [params or {}, w, h, dir])
+    page.locator('#host-studio3d').scroll_into_view_if_needed()
+    return wait_engine(page, '#host-studio3d')
+
+
+def s3_attr(page, a):
+    return page.locator('#host-studio3d').get_attribute(a)
+
+
+def test_studio3d(browser):
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    open_page(page, 'index.html')
+    page.evaluate("window.studioLab.handles.forEach(h=>h.destroy())")
+    eng = s3(page, {'turntable': False})
+    info = page.evaluate('__handle.info()')
+    print('INFO studio3d:', info)
+    if os.environ.get('REQUIRE_WEBGL') == '1':
+        check('studio3d: Three.js engine running (REQUIRE_WEBGL=1)', eng == 'three', f'{eng} {s3_attr(page, "data-fallback-reason")}')
+    if eng != 'three':
+        check('studio3d: Three.js engine or a documented fallback', eng == 'basic', eng)
+        ctx.close(); return
+    check('studio3d: vendored Three.js r187 loaded, WebGL 2', s3_attr(page, 'data-revision') == '187' and info['revision'] == '187')
+    check('studio3d: auto quality starts at medium or high', s3_attr(page, 'data-tier') in ('medium', 'high'), s3_attr(page, 'data-tier'))
+    check('studio3d: smooth high-poly default product (>20k triangles)', info['triangles'] > 20000, str(info['triangles']))
+    wait_state(page, '#host-studio3d', ['static'], 15000)
+    check('studio3d: settles to static when nothing moves (no idle RAF)', s3_attr(page, 'data-fe-state') == 'static' and page.evaluate('__fe.snap().raf') == 0, s3_attr(page, 'data-fe-state'))
+    host = page.locator('#host-studio3d')
+    n = pixel_diff(page, host, '#host-studio3d canvas')
+    check('studio3d: canvas actually draws the scene', n > 20000, f'{n}px')
+    # material / lighting / camera controls
+    for m in ('glass', 'metal', 'brushed', 'carpaint', 'ceramic', 'rubber', 'fabric', 'iridescent', 'gold', 'satin', 'clay'):
+        page.locator('#host-studio3d [data-control=material]').select_option(m)
+    check('studio3d: all 11 material presets switch without errors', s3_attr(page, 'data-material') == 'clay' and not errors, str(errors[:3]))
+    for l in ('threepoint', 'rim', 'sunset', 'room', 'softbox'):
+        page.locator('#host-studio3d [data-control=lighting]').select_option(l)
+    check('studio3d: all 5 lighting presets switch', s3_attr(page, 'data-lighting') == 'softbox' and not errors, str(errors[:3]))
+    for c in ('front', 'hero', 'high', 'close', 'threequarter'):
+        page.locator('#host-studio3d [data-control=camera]').select_option(c)
+    check('studio3d: camera presets switch', s3_attr(page, 'data-camera') == 'threequarter')
+    # quality tiers
+    tiers = {}
+    for t in ('low', 'medium', 'high', 'ultra'):
+        page.evaluate('(t)=>__handle.setQuality(t)', t); page.wait_for_timeout(300)
+        tiers[t] = page.evaluate('__handle.info()')
+    check('studio3d: low tier = no post passes, DPR 1', tiers['low']['dpr'] <= 1 and not any(p in tiers['low']['passes'] for p in ('GTAOPass', 'UnrealBloomPass', 'SMAAPass')), str(tiers['low']))
+    check('studio3d: medium tier = bloom + FXAA, DPR <= 1.5', 'UnrealBloomPass' in tiers['medium']['passes'] and tiers['medium']['dpr'] <= 1.5, str(tiers['medium']))
+    check('studio3d: high tier = GTAO + bloom + SMAA', all(p in tiers['high']['passes'] for p in ('GTAOPass', 'UnrealBloomPass', 'SMAAPass')), str(tiers['high']['passes']))
+    check('studio3d: DPR never exceeds maxPixelRatio (2) even at ultra', tiers['ultra']['dpr'] <= 2, str(tiers['ultra']['dpr']))
+    check('studio3d: higher tiers tessellate more', tiers['ultra']['triangles'] > tiers['high']['triangles'] > tiers['low']['triangles'], f"{tiers['low']['triangles']} {tiers['high']['triangles']} {tiers['ultra']['triangles']}")
+    page.evaluate("__handle.setQuality('medium')")
+    # final render: progressive accumulation completes and stops
+    page.locator('#host-studio3d .fe-studio3d__final').click()
+    try:
+        page.wait_for_function("__evts.some(e=>e[0]==='done')", timeout=90000)
+    except Exception:
+        pass
+    acc = int(s3_attr(page, 'data-accum') or 0)
+    check('studio3d: final render accumulates the requested samples and reports completion', acc >= 64 and page.evaluate("__evts.some(e=>e[0]==='done')") and 'complete' in page.locator('#host-studio3d .fe-studio3d__status').inner_text(), f'{acc}')
+    wait_state(page, '#host-studio3d', ['static'], 8000)
+    check('studio3d: converged final render stops the loop', s3_attr(page, 'data-fe-state') == 'static')
+    # snapshot / export
+    snap = page.evaluate("""async () => { const b = await __handle.snapshot({ scale: 2 }); const bm = await createImageBitmap(b);
+      const r = document.querySelector('#host-studio3d .fe-studio3d__stage').getBoundingClientRect(); return { type: b.type, size: b.size, w: bm.width, h: bm.height, cw: Math.round(r.width) }; }""")
+    check('studio3d: snapshot() returns a 2x PNG', snap['type'] == 'image/png' and snap['size'] > 20000 and abs(snap['w'] - snap['cw'] * 2) <= 2, str(snap))
+    with page.expect_download(timeout=30000) as dl:
+        page.locator('#host-studio3d .fe-studio3d__export').click()
+    check('studio3d: Export PNG downloads a file', dl.value.suggested_filename.endswith('.png'), dl.value.suggested_filename)
+    # GLB via API, via drag-and-drop, bad file, wrong extension
+    b64 = base64.b64encode(make_cube_glb()).decode()
+    page.evaluate("async (b) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)); await __handle.loadModel(u.buffer, 'cube.glb'); }", b64)
+    ev = page.evaluate("__evts.filter(e=>e[0]==='model').map(e=>e[1])")
+    check('studio3d: loadModel() parses a generated GLB (12 triangles) and reports it', s3_attr(page, 'data-shape') == 'model' and s3_attr(page, 'data-model') == 'cube.glb' and ev and ev[-1]['triangles'] == 12, str(ev))
+    page.evaluate("""(b) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([u], 'dropped.glb'));
+      const el = document.querySelector('#host-studio3d'); el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); }""", b64)
+    page.wait_for_function("document.querySelector('#host-studio3d').dataset.model==='dropped.glb'", timeout=10000)
+    check('studio3d: drag-and-drop loads a .glb', s3_attr(page, 'data-model') == 'dropped.glb' and s3_attr(page, 'data-model-error') is None)
+    page.evaluate("""() => { const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([1,2,3,4,5,6,7,8])], 'broken.glb'));
+      document.querySelector('#host-studio3d').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); }""")
+    page.wait_for_function("document.querySelector('#host-studio3d').dataset.modelError==='true'", timeout=10000)
+    check('studio3d: a corrupt .glb shows a readable error and keeps the last model', s3_attr(page, 'data-model') == 'dropped.glb' and 'could not be read' in page.locator('#host-studio3d .fe-studio3d__status').inner_text())
+    page.evaluate(DESTROY_JS)
+    # the Blender-exported asset loads through modelSrc
+    s3(page, {'shape': 'model', 'modelSrc': '/assets/models/gas-cylinder.glb', 'turntable': False, 'applyMaterialToModel': False})
+    try:
+        page.wait_for_function("document.querySelector('#host-studio3d').dataset.model==='gas-cylinder.glb'", timeout=20000)
+    except Exception:
+        pass
+    ev = page.evaluate("__evts.filter(e=>e[0]==='model').map(e=>e[1])")
+    check('studio3d: modelSrc loads the Blender-exported gas-cylinder.glb', s3_attr(page, 'data-model') == 'gas-cylinder.glb' and ev and ev[-1]['triangles'] > 10000, str(ev))
+    page.evaluate(DESTROY_JS)
+    # reduced motion: turntable off until the user asks (local override)
+    set_reduced(page, True)
+    s3(page, {'turntable': True})
+    wait_state(page, '#host-studio3d', ['static'], 15000)
+    orbit = page.locator('#host-studio3d .fe-studio3d__orbit')
+    check('studio3d: reduced motion keeps the turntable off', orbit.get_attribute('aria-pressed') == 'false' and s3_attr(page, 'data-fe-state') == 'static')
+    orbit.click(); wait_state(page, '#host-studio3d', ['running'])
+    check('studio3d: Turntable under reduced motion is a local override', s3_attr(page, 'data-override') == 'true' and s3_attr(page, 'data-fe-state') == 'running')
+    orbit.click()
+    check('studio3d: pausing clears the override', s3_attr(page, 'data-override') == 'false')
+    page.evaluate(DESTROY_JS)
+    set_reduced(page, False)
+    # RTL + Hebrew ui object
+    s3(page, {'ui': {'pause': 'עצירת סיבוב', 'material': 'חומר'}, 'turntable': True}, dir='rtl')
+    check('studio3d: Hebrew ui strings merge over defaults, layout is RTL',
+          page.locator('#host-studio3d .fe-studio3d__orbit').inner_text() == 'עצירת סיבוב' and 'חומר' in page.locator('#host-studio3d .fe-studio3d__bar').inner_text()
+          and page.locator('#host-studio3d .fe-studio3d__final').inner_text() == 'Final render'
+          and page.evaluate("getComputedStyle(document.querySelector('#host-studio3d .fe-studio3d__bar')).direction") == 'rtl')
+    page.evaluate(DESTROY_JS)
+    # GPU resources: stage.dispose() leaves 0 geometries / 0 textures, and 20 mount/destroy cycles never exhaust WebGL contexts
+    left = page.evaluate("""async () => { const m = await import('/src/render/stage.js'); const d = document.createElement('div'); d.style.cssText = 'width:400px;height:300px';
+      document.body.append(d); const st = m.createStage(d, {}); st.resize(400, 300, true); st.setTier('high'); st.setShape('bottle'); st.setMaterial('glass'); st.setLighting('sunset');
+      for (let i = 0; i < 4; i++) st.frame(16); const before = st.info(); const out = st.dispose(); d.remove(); return { before: { g: before.geometries, t: before.textures }, out }; }""")
+    check('studio3d: dispose() frees every geometry and texture it created', left['out'] == {'geometries': 0, 'textures': 0} and left['before']['g'] > 0, str(left))
+    errs0 = len(errors)
+    for i in range(20):
+        s3(page, {'turntable': False, 'quality': 'low'}, w=320, h=420)
+        page.evaluate(DESTROY_JS)
+    check('studio3d: 20 mount/destroy cycles: no context exhaustion warnings', not any('WebGL' in e for e in errors[errs0:]), str(errors[errs0:errs0 + 3]))
+    # form/webgl engine:auto delegates to studio3d
+    page.evaluate(MOUNT_JS, ['webgl', {'engine': 'auto', 'shape': 'torus', 'material': 'metal'}])
+    inner = wait_engine(page, '#host-webgl [data-fe=studio3d]')
+    check('webgl engine:auto uses the studio3d renderer (shape/material mapped)', page.locator('#host-webgl').get_attribute('data-engine') == 'studio3d' and inner == 'three'
+          and page.locator('#host-webgl [data-fe=studio3d]').get_attribute('data-material') == 'metal', inner)
+    page.evaluate(DESTROY_JS)
+    # catalog: studio3d params editor (enum selects + object textarea)
+    open_page(page, 'catalog.html')
+    wait_engine(page, '[data-slot=studio3d]')
+    page.locator('[data-editor=studio3d] [data-param=material]').select_option('glass')
+    page.wait_for_function("document.querySelector('[data-slot=studio3d]').dataset.material==='glass'", timeout=15000)
+    check('catalog editor: studio3d material edit remounts the demo', '"material": "glass"' in page.locator('[data-usage=studio3d]').inner_text())
+    ta = page.locator('[data-editor=studio3d] [data-param=ui]')
+    check('catalog editor: object params (ui) get a JSON editor', ta.count() == 1 and ta.evaluate('e=>e.tagName') == 'TEXTAREA')
+    unexpected = [e for e in errors if not e.startswith('console.warning: form/')]
+    check('studio3d: no console errors, failed requests or WebGL warnings', not unexpected, str(unexpected[:5]))
+    ctx.close()
+
+
+def test_studio3d_fallback(browser):
+    errors = []
+    ctx, page = new_page(browser, 1000, 800, errors)
+    page.route('**/vendor/three/three.module.js', lambda r: r.abort())
+    open_page(page, 'catalog.html')
+    eng = wait_engine(page, '[data-slot=studio3d]')
+    sl = page.locator('[data-slot=studio3d]')
+    check('fallback: Three.js blocked -> studio3d mounts the lightweight webgl engine', eng == 'basic' and sl.get_attribute('data-fallback-reason') == 'three-unavailable'
+          and page.locator('[data-slot=studio3d] [data-fe=webgl]').count() == 1, f'{eng} {sl.get_attribute("data-fallback-reason")}')
+    check('fallback: the rest of the catalog still works', page.evaluate("[...document.querySelectorAll('[data-slot]')].every(s=>s.dataset.fe===s.dataset.slot)"))
+    unexpected = [e for e in errors if 'three.module.js' not in e and not e.startswith('console.warning: form/')]
+    check('fallback: only the blocked request failed', not unexpected, str(unexpected[:4]))
+    ctx.close()
+    # context loss
+    errors = []
+    ctx, page = new_page(browser, 1000, 800, errors)
+    open_page(page, 'index.html')
+    page.evaluate("window.studioLab.handles.forEach(h=>h.destroy())")
+    if s3(page, {'turntable': False}) == 'three':
+        page.evaluate("() => document.querySelector('#host-studio3d canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()")
+        page.wait_for_function("document.querySelector('#host-studio3d').dataset.engine==='basic'", timeout=10000)
+        check('fallback: WebGL context loss degrades studio3d to the lightweight engine', s3_attr(page, 'data-fallback-reason') == 'context-lost')
+        left = page.evaluate(DESTROY_JS)
+        check('fallback: destroy after context loss restores the host', left == {'children': 0, 'cls': '', 'data': 0}, str(left))
+    ctx.close()
+
+
 # ---------------------------------------------------------------- file:// banner
 def test_file_banner(browser):
     errors = []
@@ -932,6 +1146,8 @@ def main():
         test_lifecycle(browser)
         test_features(browser)
         test_editor(browser, shots)
+        test_studio3d(browser)
+        test_studio3d_fallback(browser)
         test_file_banner(browser)
         browser.close()
     failed = [r for r in results if not r[1]]
