@@ -21,7 +21,7 @@ A wrong type or unknown param is ignored with `console.warn` and the default is 
 `createScope()` collects teardown functions; `createRenderLoop()` owns RAF, the IntersectionObserver and the `visibilitychange` listener and draws a single static frame when nothing animates. Both are in `src/core.js` so no component hand-rolls cleanup. Offscreen/hidden pause applies to the two heavy canvases; the other components have no loop.
 
 ## D-007 — Global reduced motion is a small shared store, not a param (v0.2)
-`motion` in `core.js` starts from the OS setting and can be toggled by the lab. Components subscribe in `mount` and unsubscribe in `destroy`. A per-component override was left out to keep the contract small. Behaviour kept from v0.1: pressing "Resume rotation" while motion is reduced turns reduced motion off (an explicit user action). Revisit: a production site probably should not let a button override the OS preference.
+`motion` in `core.js` starts from the OS setting and can be toggled by the lab. Components subscribe in `mount` and unsubscribe in `destroy`. A per-component override was left out to keep the contract small. **Superseded in part by D-012**: in v0.2 "Resume rotation" turned global reduced motion off; v0.3 no longer does that.
 
 ## D-008 — The lab remounts components when the direction changes (v0.2)
 Changing LTR/RTL destroys and re-mounts every component with Hebrew or English strings. Simple and it exercises `destroy()` on every toggle; the cost is that transient state (rotation angle, pressed state) resets. Fine for a lab; a product site would set `dir` once.
@@ -34,3 +34,21 @@ v0.1 used `set_content` because `file://` was blocked in that environment; that 
 
 ## D-011 — Gate 2 (Dabach Gas) is not started (v0.2)
 It needs real client assets, brand guidelines and an owner decision between art directions (docs/production.md). No client content was invented.
+
+## D-012 — "Resume rotation" is a local override, never a global switch (v0.3, fixes D-007)
+Pressing the orbit button while reduced motion is on now rotates only that 3D view (`data-override="true"`); the global `motion` store and `html.reduced` stay on. Turning reduced motion on again clears the override. Tested in the lab and the lifecycle suite.
+
+## D-013 — Visibility helpers live in core (v0.3)
+`watchVisibility()` (IntersectionObserver + `visibilitychange`) and `onceVisible()` are shared, and `createRenderLoop()` is built on them, so new components (marquee, counter, morph auto-cycle, type autoplay) pause offscreen without hand-rolled observers.
+
+## D-014 — Four new components, chosen for low risk (v0.3)
+Spotlight, before/after compare, marquee and counter were added because each has a clear accessible fallback and no dependency. Compare uses a native range input so keyboard, screen-reader and RTL behaviour come from the browser. Marquee has a pause button and stops under reduced motion. Counter defaults are visibly labelled as sample figures so they cannot be mistaken for real results.
+
+## D-015 — The catalog editor is generated from `meta.params` (v0.3)
+No hand-written forms: every param's kind/type/min/max/step/values drives its control, so a new param appears in the editor automatically. `step` was added to the param spec for this.
+
+## D-016 — Dark/light theme by CSS variables plus remount (v0.3)
+Same approach as direction (D-008): the toolbar sets `data-theme` and remounts. Canvas components read colours from CSS variables at mount, which is why a remount is needed.
+
+## D-017 — `destroy()` restores the host by snapshot (v0.3)
+Instead of each component remembering what it added, `createComponent` snapshots the host's data attributes, classes and `style` at mount and restores them on destroy. This removed leftover-attribute bugs found while extending the tests.
