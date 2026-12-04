@@ -211,4 +211,4 @@
 .fe-studio3d__basic>.fe{flex:1}
 .fe-webgl__studio{position:absolute;inset:0;display:flex}
 .fe-webgl__studio>.fe{flex:1;min-height:0}
-@media(max-width:760px){.fe-studio3d{min-height:520px}.fe-studio3d__stage{min-height:380px}.fe-studio3d__tools{top:auto;bottom:12px;inset-inline-end:12px;inset-inline-start:12px;justify-content:flex-start}.fe-studio3d__tools button{padding:8px 11px;font-size:11px}.fe-studio3d__status{bottom:auto;top:38px}.fe-studio3d__field{flex:1 1 140px}.fe-studio3d__field select{flex:1}}
+@media(max-width:760px){.fe-studio3d{min-height:520px}.fe-studio3d__stage{min-height:380px}.fe-studio3d__hud{display:none}.fe-studio3d__tools{top:10px;inset-inline-end:10px;inset-inline-start:10px;justify-content:center;gap:6px}.fe-studio3d__tools button{padding:7px 10px;font-size:11px}.fe-studio3d__status{bottom:12px;inset-inline-start:12px}.fe-studio3d__bar{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;padding:12px}.fe-studio3d__field{flex-direction:column;align-items:stretch;gap:5px}.fe-studio3d__field select{width:100%;padding:9px 10px}}

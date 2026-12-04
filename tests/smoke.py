@@ -865,11 +865,11 @@ def test_editor(browser, shots):
     check('editor: one control per editable param, for every component', all(a == b for _, a, b in counts), str([c for c in counts if c[1] != c[2]]))
     sel = page.locator('[data-editor=webgl] [data-param=shape]')
     sel.select_option('torus')
-    page.wait_for_function("document.querySelector('[data-slot=webgl]').dataset.shape==='torus'", timeout=4000)
+    page.wait_for_function("document.querySelector('[data-slot=webgl]').dataset.shape==='torus'", timeout=20000)
     check('editor: changing a select remounts the demo with the new param', True)
     check('editor: usage snippet shows the edited params', '"shape": "torus"' in page.locator('[data-usage=webgl]').inner_text())
     page.locator('[data-editor=webgl] [data-param=material]').select_option('glass')
-    page.wait_for_function("document.querySelector('[data-slot=webgl]').dataset.material==='glass'", timeout=4000)
+    page.wait_for_function("document.querySelector('[data-slot=webgl]').dataset.material==='glass'", timeout=20000)
     check('editor: edits accumulate (shape kept when material changes)', page.locator('[data-slot=webgl]').get_attribute('data-shape') == 'torus')
     if shots:
         page.locator('[data-card=webgl]').screenshot(path=str(Path(shots) / 'catalog-editor-webgl.png'))

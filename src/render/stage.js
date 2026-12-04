@@ -14,7 +14,6 @@ import { BokehPass } from '../../vendor/three/addons/postprocessing/BokehPass.js
 import { SMAAPass } from '../../vendor/three/addons/postprocessing/SMAAPass.js';
 import { FXAAPass } from '../../vendor/three/addons/postprocessing/FXAAPass.js';
 import { ShaderPass } from '../../vendor/three/addons/postprocessing/ShaderPass.js';
-import { VignetteShader } from '../../vendor/three/addons/shaders/VignetteShader.js';
 import { CopyShader } from '../../vendor/three/addons/shaders/CopyShader.js';
 import { HorizontalBlurShader } from '../../vendor/three/addons/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from '../../vendor/three/addons/shaders/VerticalBlurShader.js';
@@ -135,8 +134,16 @@ function buildProduct(shape, seg) {
 }
 
 // infinity cove: a floor that curves up into a back wall
+// Multiplicative vignette: never goes below (1 - strength), unlike three's VignetteShader whose
+// mix() towards (1 - darkness) turns negative at wide-aspect corners and clips to a hard black disc.
+const SOFT_VIGNETTE = {
+  uniforms: { tDiffuse: { value: null }, strength: { value: 0.3 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; uniform float strength; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); vec2 d = vUv - 0.5; float v = smoothstep(0.25, 0.75, length(d) * 1.1); gl_FragColor = vec4(c.rgb * (1.0 - strength * v), c.a); }',
+};
+
 function makeCove(color) {
-  const W = 40, R = 3.5, floorFront = 14, wall = 14, segU = 1, segV = 80;
+  const W = 160, R = 3.5, floorFront = 40, wall = 50, segU = 1, segV = 120;
   const len = floorFront + (Math.PI / 2) * R + wall;
   const g = new THREE.PlaneGeometry(W, len, segU, segV);
   const pos = g.attributes.position;
@@ -303,7 +310,7 @@ export function createStage(container, opts) {
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.dampingFactor = 0.075; controls.enablePan = false; controls.maxPolarAngle = Math.PI * 0.495; controls.rotateSpeed = 0.7; controls.zoomSpeed = 0.8;
   const key = new THREE.DirectionalLight('#ffffff', 2); key.castShadow = true;
-  Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3.4, bottom: -2.2, near: 0.5, far: 26 });
+  Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3.4, bottom: -2.2, near: 0.5, far: 60 });
   key.shadow.bias = -0.0002; key.shadow.normalBias = 0.02; key.shadow.radius = 14; key.shadow.blurSamples = 20; if ('intensity' in key.shadow) key.shadow.intensity = 0.72;
   scene.add(key, key.target); key.target.position.set(0, 0.9, 0);
   const keyBase = new THREE.Vector3();
@@ -411,7 +418,7 @@ export function createStage(container, opts) {
     if (T.dof && state.dofOn) { bokeh = new BokehPass(scene, camera, { focus: state.fit, aperture: 0.0018, maxblur: 0.006 }); composer.addPass(bokeh); passes.dof = bokeh; }
     if (T.bloom && state.bloomOn) { const b = new UnrealBloomPass(new THREE.Vector2(state.w, state.h), 0.07, 0.25, 1.2); composer.addPass(b); passes.bloom = b; }
     composer.addPass(passes.output = new OutputPass());
-    if (state.vignetteOn) { const v = new ShaderPass(VignetteShader); v.uniforms.offset.value = 0.95; v.uniforms.darkness.value = 1.1; composer.addPass(v); passes.vignette = v; }
+    if (state.vignetteOn) { const v = new ShaderPass(SOFT_VIGNETTE); v.uniforms.strength.value = 0.32; composer.addPass(v); passes.vignette = v; }
     if (T.aa === 'smaa') composer.addPass(passes.aa = new SMAAPass());
     else if (T.aa === 'fxaa') composer.addPass(passes.aa = new FXAAPass());
     renderer.transmissionResolutionScale = T.transmission;
