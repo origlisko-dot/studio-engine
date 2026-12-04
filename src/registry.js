@@ -8,10 +8,14 @@ import * as material from './components/material.js';
 import * as type from './components/type.js';
 import * as scroll from './components/scroll.js';
 import * as field from './components/field.js';
+import * as spotlight from './components/spotlight.js';
+import * as compare from './components/compare.js';
+import * as marquee from './components/marquee.js';
+import * as counter from './components/counter.js';
 
 /** @type {{meta: import('./core.js').ComponentMeta, mount: (el: HTMLElement, params?: Object) => import('./core.js').ComponentHandle}[]} */
-export const components = [webgl, magnet, morph, material, type, scroll, field];
+export const components = [webgl, magnet, morph, material, type, scroll, field, spotlight, compare, marquee, counter];
 
 export const byKey = Object.fromEntries(components.map((c) => [c.meta.key, c]));
 export const byId = Object.fromEntries(components.map((c) => [c.meta.id, c]));
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';

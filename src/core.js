@@ -12,6 +12,7 @@
  * @property {string[]} [values]  Allowed values when kind is 'enum'.
  * @property {number} [min]       Lower clamp for kind 'number'.
  * @property {number} [max]       Upper clamp for kind 'number'.
+ * @property {number} [step]      Suggested UI step for kind 'number' (catalog editor).
  */
 
 /**
@@ -113,6 +114,53 @@ export function fitCanvas(canvas, maxDpr = 1.5) {
   return [r.width, r.height, d];
 }
 
+// ---------- Visibility ----------
+/**
+ * Calls onChange(visible) whenever "element intersects the viewport AND the tab is
+ * visible" changes. Calls it once immediately with the current best guess (true).
+ * @param {Element} el
+ * @param {(visible:boolean, why:'offscreen'|'hidden'|null)=>void} onChange
+ * @param {ReturnType<typeof createScope>} scope
+ * @param {IntersectionObserverInit} [ioOptions]
+ */
+export function watchVisibility(el, onChange, scope, ioOptions) {
+  let intersecting = true, last = null;
+  const emit = () => {
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    const v = intersecting && !hidden && !scope.disposed;
+    const key = v ? 'v' : hidden ? 'h' : 'o';
+    if (key === last) return;
+    last = key;
+    onChange(v, v ? null : hidden ? 'hidden' : 'offscreen');
+  };
+  if (typeof IntersectionObserver === 'function') {
+    const io = new IntersectionObserver((entries) => {
+      const e = entries[entries.length - 1];
+      if (e) { intersecting = e.isIntersecting; emit(); }
+    }, ioOptions);
+    io.observe(el);
+    scope.add(() => io.disconnect());
+  }
+  scope.on(document, 'visibilitychange', emit);
+  emit();
+}
+
+/** Run cb once, the first time el is at least `ratio` visible (immediately if IntersectionObserver is missing). */
+export function onceVisible(el, cb, scope, ratio = 0.35) {
+  if (typeof IntersectionObserver !== 'function') { cb(); return; }
+  const io = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting && e.intersectionRatio >= ratio)) { io.disconnect(); cb(); }
+  }, { threshold: [0, ratio, 1] });
+  io.observe(el);
+  scope.add(() => io.disconnect());
+}
+
+/** True when the primary input cannot hover (touch screens). */
+export const coarsePointer = () => typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
+
+/** Document/ancestor direction of an element: 'rtl' | 'ltr'. */
+export const dirOf = (el) => (getComputedStyle(el).direction === 'rtl' ? 'rtl' : 'ltr');
+
 // ---------- Visibility-gated render loop ----------
 /**
  * A requestAnimationFrame loop that only runs while the element is on screen AND
@@ -126,17 +174,13 @@ export function fitCanvas(canvas, maxDpr = 1.5) {
  * @param {ReturnType<typeof createScope>} scope
  */
 export function createRenderLoop(el, { draw, animating, minInterval = 0 }, scope) {
-  let raf = 0, intersecting = true, frames = 0, last = 0, lastDrawn = -1e9, needsFrame = true;
-  const docHidden = () => typeof document !== 'undefined' && document.hidden;
-  const canRun = () => intersecting && !docHidden() && !scope.disposed;
+  let raf = 0, visible = true, why = null, frames = 0, last = 0, lastDrawn = -1e9, needsFrame = true;
   const setState = (s) => { el.dataset.feState = s; };
-  const pausedState = () => (docHidden() ? 'paused-hidden' : 'paused-offscreen');
-
   function cancel() { if (raf) { cancelAnimationFrame(raf); raf = 0; } }
-  function schedule() { if (!raf && canRun()) raf = requestAnimationFrame(frame); }
+  function schedule() { if (!raf && visible && !scope.disposed) raf = requestAnimationFrame(frame); }
   function frame(t) {
     raf = 0;
-    if (!canRun()) return;
+    if (!visible || scope.disposed) return;
     const live = animating();
     if (live && minInterval && !needsFrame && t - lastDrawn < minInterval) { schedule(); return; }
     needsFrame = false;
@@ -147,28 +191,19 @@ export function createRenderLoop(el, { draw, animating, minInterval = 0 }, scope
     el.dataset.feFrames = String(frames);
     if (animating()) { setState('running'); schedule(); } else setState('static');
   }
-  function sync() {
-    if (!canRun()) { cancel(); last = 0; setState(pausedState()); return; }
-    needsFrame = true;
-    schedule();
-  }
-
-  if (typeof IntersectionObserver === 'function') {
-    const io = new IntersectionObserver((entries) => {
-      const e = entries[entries.length - 1];
-      if (e && e.isIntersecting !== intersecting) { intersecting = e.isIntersecting; sync(); }
-    });
-    io.observe(el);
-    scope.add(() => io.disconnect());
-  }
-  scope.on(document, 'visibilitychange', sync);
   scope.add(() => { cancel(); delete el.dataset.feState; delete el.dataset.feFrames; });
-  sync();
+  watchVisibility(el, (v, w) => {
+    visible = v; why = w;
+    if (!v) { cancel(); last = 0; setState(w === 'hidden' ? 'paused-hidden' : 'paused-offscreen'); return; }
+    needsFrame = true; schedule();
+  }, scope);
 
   return {
     /** Ask for one redraw (e.g. after a drag while paused/static). */
     invalidate() { needsFrame = true; schedule(); },
     get frames() { return frames; },
+    get visible() { return visible; },
+    get pausedBecause() { return why; },
   };
 }
 
@@ -190,14 +225,18 @@ export function createComponent(el, meta, params, setup) {
   const p = resolveParams(meta, params);
   const scope = createScope();
   mounted.set(el, meta.id);
+  const keepData = new Set(Object.keys(el.dataset));
+  const keepClass = new Set(el.classList);
+  const keepStyle = el.getAttribute('style');
   el.classList.add('fe', meta.rootClass);
   el.dataset.fe = meta.key;
   function destroy() {
     if (scope.disposed) return;
     scope.dispose();
     el.replaceChildren();
-    el.classList.remove('fe', meta.rootClass);
-    delete el.dataset.fe; delete el.dataset.renderer;
+    [...el.classList].forEach((c) => { if (!keepClass.has(c)) el.classList.remove(c); });
+    Object.keys(el.dataset).forEach((k) => { if (!keepData.has(k)) delete el.dataset[k]; });
+    if (keepStyle === null) el.removeAttribute('style'); else el.setAttribute('style', keepStyle);
     mounted.delete(el);
   }
   let extras;

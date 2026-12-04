@@ -1,6 +1,6 @@
-# FORM / Studio Engine v0.2
+# FORM / Studio Engine v0.3
 
-A no-dependency, local-first starter for a premium interactive website studio. FORM is a temporary working name, not a trademark clearance. The seven components are original procedural demonstrations, not production client websites.
+A no-dependency, local-first starter for a premium interactive website studio. FORM is a temporary working name, not a trademark clearance. The eleven components are original procedural demonstrations, not production client websites.
 
 ## הפעלה ראשונה (ללא ידע בתכנות)
 מאז גרסה 0.2 הקוד מחולק למודולים (`src/`), ודפדפנים **לא טוענים מודולים בפתיחת קובץ ישירות** (`file://`). לכן צריך שרת מקומי קטן. הוא מגיע עם Python (ב-Mac וב-Linux בדרך כלל כבר מותקן; ב-Windows יש להתקין מ-python.org). לא צריך להתקין שום דבר נוסף:
@@ -33,10 +33,10 @@ git push -u origin main
 אין לשתף API keys או סיסמאות. אפשר להריץ את המעבדה על המחשב ללא עלות. המאגר הפרטי נוצר ב-GitHub; לא בוצע פרסום מסחרי.
 
 ## Project contents
-- `index.html`: the interaction lab (seven live components, global controls, LTR/RTL toggle).
-- `catalog.html`: component catalog: params, usage, live demo, Copy ID, Destroy/Mount per component.
+- `index.html`: the interaction lab (eleven live components, global controls, LTR/RTL and theme toggles).
+- `catalog.html`: component catalog: params, usage, live params editor, live demo, Copy ID, Destroy/Mount and Reset per component.
 - `src/core.js`: shared runtime (param validation, cleanup scope, global motion preference, visibility-gated render loop).
-- `src/components/*.js`: the seven no-dependency ES modules (`webgl`, `magnet`, `morph`, `material`, `type`, `scroll`, `field`), each exporting `meta` (documented params) and `mount(el, params) -> { destroy() }`.
+- `src/components/*.js`: the eleven no-dependency ES modules (`webgl`, `magnet`, `morph`, `material`, `type`, `scroll`, `field`, `spotlight`, `compare`, `marquee`, `counter`), each exporting `meta` (documented params) and `mount(el, params) -> { destroy() }`.
 - `src/registry.js`: the component list used by the lab, the catalog and the tests.
 - `src/i18n.js`, `src/controls.js`, `src/lab.js`, `src/catalog.js`: page code (English/Hebrew strings, palette/speed/reduced-motion/direction controls).
 - `src/styles/components.css` (component styles) and `src/styles/lab.css` (page chrome).
@@ -64,4 +64,8 @@ Using a component elsewhere:
 Use Python 3 with Playwright and a Chromium: `pip install playwright` then `playwright install chromium`, and run `python3 tests/smoke.py`. The test starts its own local server on a free port (no setup needed), uses software WebGL (SwiftShader) where available, and prints every check. Set `CHROMIUM_PATH` to use an installed Chrome/Chromium, `REQUIRE_WEBGL=1` to fail when a real WebGL context cannot be created, `SCREENSHOT_DIR=/some/folder` to save screenshots. No test deploys anything or contacts external services.
 
 ## Status / limitations
-v0.2 turns the single-file lab into separate components with documented params, cleanup, fallbacks, offscreen pausing and RTL/Hebrew support; see `docs/verification.md` for exactly what was and was not verified (Chromium-based desktop browsers only; no real-GPU, mobile-device, Safari/Firefox or screen-reader testing). It is not an autonomous multi-agent system. There is no backend, payment integration, user database, commercial hosting, or live client connection. 3D is a procedural illustrative object, not a photorealistic verified product asset. Hebrew strings are demo copy that has not been proofread by a native speaker. No third-party assets, fonts, CDN or libraries are included. Verify brand names and asset permissions before commercial use. Gate 2 (client site) has not been started: it needs real client assets and an art-direction decision.
+v0.3 has 11 components (new: spotlight, before/after compare, marquee, counter), upgraded params for all seven earlier ones, a live params editor in `catalog.html`, and a dark/light theme toggle. "Resume rotation" no longer turns off reduced motion globally. See `docs/components.md` for each component and `docs/verification.md` for exactly what was and was not verified (Chromium-based desktop browsers only; no real-GPU, mobile-device, Safari/Firefox or screen-reader testing).
+
+בעברית: גרסה 0.3 כוללת 11 רכיבים, עורך פרמטרים חי בקטלוג ומצב בהיר/כהה. הטקסטים בעברית הם טקסט הדגמה שלא עבר הגהה.
+
+It is not an autonomous multi-agent system. There is no backend, payment integration, user database, commercial hosting, or live client connection. 3D is a procedural illustrative object, not a photorealistic verified product asset. Counter figures in the demos are labelled samples, not real metrics. Hebrew strings are demo copy that has not been proofread by a native speaker. No third-party assets, fonts, CDN or libraries are included. Gate 2 (client site) has not been started: it needs real client assets and an art-direction decision.

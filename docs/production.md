@@ -1,7 +1,8 @@
 # Production roadmap
 
-## Gate 1: studio lab (v0.1 → v0.2)
+## Gate 1: studio lab (v0.1 → v0.3)
 - v0.2 (branch `v0.2-components`): components extracted into modules with params, cleanup, fallback, visibility pausing, catalog page and RTL/Hebrew. See docs/decisions.md and docs/verification.md.
+- v0.3 (branch `v0.3-upgrades`): four new components, upgraded params for the original seven, catalog live editor, dark/light theme, D-007 reduced-motion fix. Still Gate 1; Gate 2 not started.
 - Seven working demonstrations, local preview, fallback, basic browser tests, and role contracts.
 - Keep cost at zero for local development; commercial hosting and client assets are separately approved.
 

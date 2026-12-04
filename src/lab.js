@@ -20,7 +20,7 @@ function mountAll(lang) {
 }
 
 // Components are rebuilt on language change so their strings and direction-aware layout refresh.
-page = initControls({ onDir: (lang) => { if (handles.size) mountAll(lang); } });
+page = initControls({ onDir: (lang) => { if (handles.size) mountAll(lang); }, onTheme: () => { if (handles.size) mountAll(page.lang()); } });
 mountAll(page.lang());
 window.studioLab = { handles, remount: () => mountAll(page.lang()) }; // for tests / console debugging
 document.documentElement.dataset.ready = 'true';

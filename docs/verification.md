@@ -2,6 +2,35 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.3 (branch `v0.3-upgrades`)
+
+Run on the development box (Linux, Python 3.13.5, Playwright 1.65.3) on 4 Dec 2026, local `http.server` on a free port:
+
+| Browser / condition | Result |
+|---|---|
+| Playwright Chromium headless shell 159.0.8154.6 | **272/272 checks passed** in 3 separate runs (component code identical in all three; the spotlight test was tightened after the first two, see the loaded row) |
+| Google Chrome 156.0.8078.47 (`CHROMIUM_PATH=/usr/bin/google-chrome`) | **272/272 checks passed** (run before the spotlight test change) |
+| Headless shell 159 with 6 busy CPU loops in the background | **272/272 passed** after one fix: the first loaded run failed the spotlight "returns to centre" check because the test moved the mouse to a point that was not reliably outside the element; the test now scrolls the element into view and leaves to a point just outside it |
+
+While developing v0.3 the suite found real bugs that were fixed: `destroy()` left data attributes/classes on the host (fixed by D-017), and the marquee grew to a huge width inside the mobile catalog because its fill loop measured its own growing width (fixed with `contain: inline-size`). Three other first-run failures were test-baseline problems (lab components finishing their own animations during a lifecycle measurement; zoom already at its maximum before the pinch check) and were fixed in the test, not hidden: lifecycle checks now destroy the lab's components first and assert that this leaves zero RAF/observers/timers.
+
+Mutation check: removing the marquee's `ro.disconnect()` made two checks fail (lifecycle baseline and the all-lab teardown), so leak detection still works for the new components.
+
+What the 272 checks add over v0.2 (see `tests/smoke.py`):
+- Lab and catalog at 1440×1000 and 390×844, LTR and RTL, with all 11 components: no overflow, nothing outside its tile, no console errors or failed requests.
+- D-007 fix: "Resume rotation" under reduced motion rotates the view (`data-override`) while `html.reduced` stays on; reduced motion on again clears it.
+- Dark/light theme toggle and `?theme=light`.
+- Features: WebGL shapes/materials, keyboard and ctrl+wheel zoom, simulated two-pointer pinch, double-click reset; magnet pull params; morph states and cycling; material presets with glare; all five type effects (and reduced-motion final text); scroll orientation, progress bar and dots; field modes and adaptive bounds; spotlight easing and return; compare drag/keyboard/RTL mapping and image-error fallback; marquee pause button, hover pause, offscreen pause and reduced-motion static list; counter count-up, final values, locale formatting, replay.
+- Catalog editor: controls generated for every param, live remount, usage snippet reflects overrides, invalid JSON flagged and not applied, Reset.
+- Lifecycle for all 11 components (plus WebGL variants) returns listeners/RAF/IO/RO/timers to baseline; destroy restores the host's attributes.
+
+## Not verified (v0.3)
+- `autoQuality` actually lowering WebGL resolution (never triggered under SwiftShader in tests).
+- Field adaptive *widening*: observed only sometimes (one run went 6 → 8, others stayed at 6); the test only asserts the bounds.
+- Real touch and pinch on phones/tablets (pinch was simulated with synthetic pointer events), `vibrate` on devices.
+- Real GPU performance, Safari/Firefox/mobile browsers, screen readers, native-speaker Hebrew proofreading — same as v0.2.
+- GitHub Actions result for this branch: see the PR checks.
+
 ## v0.2 (branch `v0.2-components`)
 
 Run on the development box (Linux 6.12, Python 3.13.5, Playwright 1.65.3), served by a local `http.server` on a free port:
