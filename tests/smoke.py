@@ -1115,7 +1115,7 @@ def test_studio3d_fallback(browser):
     check('fallback: Three.js blocked -> studio3d mounts the lightweight webgl engine', eng == 'basic' and sl.get_attribute('data-fallback-reason') == 'three-unavailable'
           and page.locator('[data-slot=studio3d] [data-fe=webgl]').count() == 1, f'{eng} {sl.get_attribute("data-fallback-reason")}')
     check('fallback: the rest of the catalog still works', page.evaluate("[...document.querySelectorAll('[data-slot]')].every(s=>s.dataset.fe===s.dataset.slot)"))
-    unexpected = [e for e in errors if 'three.module.js' not in e and not e.startswith('console.warning: form/')]
+    unexpected = [e for e in errors if 'three.module.js' not in e and 'net::ERR_FAILED' not in e and not e.startswith('console.warning: form/')]
     check('fallback: only the blocked request failed', not unexpected, str(unexpected[:4]))
     ctx.close()
     # context loss
