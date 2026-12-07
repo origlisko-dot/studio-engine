@@ -1,4 +1,4 @@
-"""Studio Engine v0.4 browser tests.
+"""Studio Engine v0.4.1 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -166,6 +166,26 @@ def pixel_diff(page, loc, canvas_sel):
       const p = px(x), q = px(y); let n = 0;
       for (let k = 0; k < p.length; k += 4) if (Math.abs(p[k]-q[k]) + Math.abs(p[k+1]-q[k+1]) + Math.abs(p[k+2]-q[k+2]) > 24) n++;
       return n; }""", [a, b])
+
+
+def png_b64(locator):
+    return base64.b64encode(locator.screenshot()).decode()
+
+
+def image_delta(page, a, b):
+    """Compare two PNG screenshots. diff counts sampled pixels; sd is the luminance spread of the second image."""
+    return page.evaluate("""async ([a, b]) => {
+      const load = (s) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.src = 'data:image/png;base64,' + s; });
+      const [x, y] = await Promise.all([load(a), load(b)]);
+      const px = (i) => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; };
+      const p = px(x), q = px(y); const n = Math.min(p.length, q.length); let diff = 0, s = 0, s2 = 0, m = 0;
+      for (let k = 0; k < n; k += 16) {
+        const l = (q[k] + q[k + 1] + q[k + 2]) / 3; s += l; s2 += l * l; m++;
+        if (Math.abs(p[k] - q[k]) + Math.abs(p[k + 1] - q[k + 1]) + Math.abs(p[k + 2] - q[k + 2]) > 24) diff++;
+      }
+      const mean = s / m;
+      return { diff, sd: Math.sqrt(Math.max(0, s2 / m - mean * mean)), mean };
+    }""", [a, b])
 
 
 # ---------------------------------------------------------------- lab page
@@ -850,6 +870,135 @@ def test_features(browser):
     set_reduced(page, False)
     unmount_h(page)
 
+    # v0.4.1 review regressions (PR #1 and #2)
+    set_reduced(page, False)
+    host = mount_h(page, 'counter', {'duration': 5000, 'trigger': 'mount'})
+    page.wait_for_timeout(180)
+    mid = page.locator('#host-counter .fe-counter__num').first.inner_text()
+    check('counter: count-up is in progress before reduced motion', host.get_attribute('data-done') != 'true' and mid != '7', mid)
+    set_reduced(page, True)
+    now = page.locator('#host-counter .fe-counter__num').first.inner_text()
+    check('counter: reduced motion during count-up shows the final values immediately', host.get_attribute('data-done') == 'true' and now == '7' and page.evaluate('__fe.snap().raf') == 0, now)
+    page.wait_for_timeout(400)
+    check('counter: reduced motion stays on the final value instead of finishing the old duration', page.locator('#host-counter .fe-counter__num').first.inner_text() == '7')
+    set_reduced(page, False)
+    unmount_h(page)
+
+    set_reduced(page, True)
+    host = mount_h(page, 'marquee', {'items': ['Motion systems', 'Real-time 3D', 'Editorial type', 'Generative art', 'Scroll stories']}, width=220)
+    wrapped = page.evaluate("""() => {
+      const host = document.querySelector('#host-marquee');
+      const vp = host.querySelector('.fe-marquee__viewport');
+      const items = [...host.querySelectorAll('.fe-marquee__group:not([aria-hidden]) > li:not([aria-hidden])')].filter((li) => li.getBoundingClientRect().height > 0);
+      const hr = host.getBoundingClientRect();
+      const boxes = items.map((li) => li.getBoundingClientRect());
+      const inside = boxes.every((r) => r.left >= hr.left - 1 && r.right <= hr.right + 1);
+      return { inside, wrapped: new Set(boxes.map((r) => Math.round(r.top))).size > 1, n: items.length, overflow: vp.scrollWidth - vp.clientWidth };
+    }""")
+    check('marquee: reduced-motion list wraps inside a narrow viewport', wrapped['inside'] and wrapped['wrapped'] and wrapped['n'] >= 4 and wrapped['overflow'] <= 2, str(wrapped))
+    set_reduced(page, False)
+    unmount_h(page)
+
+    aria = page.evaluate("""async () => {
+      const reg = await import('/src/registry.js');
+      const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      const plain = document.createElement('div'); document.body.append(plain);
+      const a = reg.byKey.compare.mount(plain, {});
+      const plainDuring = plain.getAttribute('role');
+      a.destroy();
+      const plainAfter = { role: plain.getAttribute('role'), label: plain.getAttribute('aria-label') };
+      plain.remove();
+      const host = document.createElement('div');
+      host.setAttribute('role', 'region'); host.setAttribute('aria-label', 'Product details');
+      document.body.append(host);
+      const b = reg.byKey.compare.mount(host, { beforeSrc: gif, afterSrc: gif, alt: 'Compared product' });
+      const withImg = { role: host.getAttribute('role'), label: host.getAttribute('aria-label') };
+      b.destroy();
+      const afterImg = { role: host.getAttribute('role'), label: host.getAttribute('aria-label') };
+      const c = reg.byKey.compare.mount(host, {});
+      const procedural = { role: host.getAttribute('role'), label: host.getAttribute('aria-label') };
+      c.destroy();
+      const afterProc = { role: host.getAttribute('role'), label: host.getAttribute('aria-label') };
+      host.remove();
+      return { plainDuring, plainAfter, withImg, afterImg, procedural, afterProc };
+    }""")
+    check('compare: destroy restores a pre-existing role and aria-label',
+          aria['plainDuring'] == 'group' and aria['plainAfter'] == {'role': None, 'label': None}
+          and aria['withImg'] == {'role': 'region', 'label': 'Compared product'}
+          and aria['afterImg'] == {'role': 'region', 'label': 'Product details'}
+          and aria['procedural']['role'] == 'group' and aria['afterProc'] == {'role': 'region', 'label': 'Product details'}, str(aria))
+
+    host = mount_h(page, 'studio3d', {'engine': 'basic', 'zoom': 1.6, 'enableZoom': False, 'shape': 'capsule', 'turntable': False})
+    basic = page.locator('#host-studio3d [data-fe=webgl]')
+    z0 = basic.get_attribute('data-zoom')
+    page.locator('#host-studio3d .fe-webgl__view').focus()
+    page.keyboard.press('+')
+    z1 = basic.get_attribute('data-zoom')
+    check('studio3d: basic fallback keeps zoom and enableZoom', host.get_attribute('data-engine') == 'basic' and z0 == '1.60' and z1 == '1.60', f'{z0}->{z1} {host.get_attribute("data-engine")}')
+    unmount_h(page)
+
+    host = mount_h(page, 'webgl', {'engine': 'auto', 'lightAngle': 15, 'shape': 'capsule', 'autoRotate': False})
+    page.wait_for_timeout(300)
+    check('webgl engine:auto stays on the basic renderer when lightAngle is custom',
+          page.locator('#host-webgl [data-fe=studio3d]').count() == 0 and host.get_attribute('data-fallback-reason') == 'light-params'
+          and host.get_attribute('data-renderer') in ('webgl', 'software', 'none'),
+          f"{host.get_attribute('data-renderer')} {host.get_attribute('data-fallback-reason')}")
+    unmount_h(page)
+    host = mount_h(page, 'webgl', {'engine': 'auto', 'shape': 'capsule', 'autoRotate': False, 'autoQuality': False, 'zoom': 1, 'maxPixelRatio': 1, 'enableZoom': True})
+    eng = wait_engine(page, '#host-webgl [data-fe=studio3d]')
+    if eng != 'three':
+        check('webgl engine:auto forwards zoom, enableZoom, rotationSpeed and autoQuality', eng == 'basic', eng)
+        unmount_h(page)
+    else:
+        wait_state(page, '#host-webgl [data-fe=studio3d]', ['static'], 20000)
+        d1 = float(page.locator('#host-webgl [data-fe=studio3d]').get_attribute('data-distance'))
+        unmount_h(page)
+        host = mount_h(page, 'webgl', {'engine': 'auto', 'shape': 'capsule', 'autoRotate': True, 'rotationSpeed': 0, 'autoQuality': False, 'zoom': 1.6, 'enableZoom': False, 'maxPixelRatio': 1})
+        wait_engine(page, '#host-webgl [data-fe=studio3d]')
+        inner = page.locator('#host-webgl [data-fe=studio3d]')
+        wait_state(page, '#host-webgl [data-fe=studio3d]', ['static'], 20000)
+        d16 = float(inner.get_attribute('data-distance'))
+        f0 = int(inner.get_attribute('data-fe-frames') or 0)
+        page.wait_for_timeout(350)
+        f1 = int(inner.get_attribute('data-fe-frames') or 0)
+        inner.locator('canvas').focus()
+        before_z = inner.get_attribute('data-distance')
+        page.keyboard.press('+')
+        page.wait_for_timeout(200)
+        after_z = inner.get_attribute('data-distance')
+        check('webgl engine:auto forwards zoom, enableZoom, rotationSpeed and autoQuality',
+              d16 < d1 * 0.8 and d16 > d1 * 0.45 and inner.get_attribute('data-tier') == 'medium' and inner.get_attribute('data-quality-reason') is None
+              and inner.get_attribute('data-turntable') == '0' and inner.locator('.fe-studio3d__orbit').get_attribute('aria-pressed') == 'true'
+              and f1 == f0 and abs(float(after_z) - float(before_z)) < 0.03,
+              f'd1={d1} d16={d16} tier={inner.get_attribute("data-tier")} reason={inner.get_attribute("data-quality-reason")} speed={inner.get_attribute("data-turntable")} frames={f0}->{f1} zoom {before_z}->{after_z}')
+        unmount_h(page)
+
+    field = page.evaluate("""async () => {
+      const orig = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        if (type === '2d') return null;
+        return orig.call(this, type, ...args);
+      };
+      try {
+        const reg = await import('/src/registry.js');
+        const host = document.createElement('div'); host.className = 'keep-me'; document.body.append(host);
+        const hd = reg.byKey.field.mount(host, {});
+        const during = host.classList.contains('fe-field--fallback');
+        hd.destroy();
+        const after = host.className;
+        HTMLCanvasElement.prototype.getContext = orig;
+        const again = reg.byKey.field.mount(host, { height: 120 });
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const canvas = host.querySelector('canvas');
+        const vis = getComputedStyle(canvas).visibility;
+        const cls = host.className;
+        again.destroy(); host.remove();
+        return { during, after, vis, cls };
+      } finally { HTMLCanvasElement.prototype.getContext = orig; }
+    }""")
+    check('field: fe-field--fallback does not survive destroy and a later canvas stays visible',
+          field['during'] is True and field['after'] == 'keep-me' and 'fe-field--fallback' not in (field['cls'] or '') and field['vis'] == 'visible', str(field))
+
     unexpected = [e for e in errors if not e.startswith('console.warning: form/')]
     check('features: no uncaught exceptions, console errors or failed requests', not unexpected, str(unexpected[:6]))
     ctx.close()
@@ -1011,6 +1160,11 @@ def test_studio3d(browser):
     snap = page.evaluate("""async () => { const b = await __handle.snapshot({ scale: 2 }); const bm = await createImageBitmap(b);
       const r = document.querySelector('#host-studio3d .fe-studio3d__stage').getBoundingClientRect(); return { type: b.type, size: b.size, w: bm.width, h: bm.height, cw: Math.round(r.width) }; }""")
     check('studio3d: snapshot() returns a 2x PNG', snap['type'] == 'image/png' and snap['size'] > 20000 and abs(snap['w'] - snap['cw'] * 2) <= 2, str(snap))
+    # snapshot() rebuilds the canvas and restarts a converged final render. Leave that mode before
+    # Export PNG: the button would otherwise supersample up to 24 frames at 2× on the main thread,
+    # and a slow CI runner has exceeded the 90s click timeout while that raced the accumulation loop.
+    page.locator('#host-studio3d .fe-studio3d__final').click()
+    wait_state(page, '#host-studio3d', ['static'], 20000)
     with page.expect_download(timeout=90000) as dl:
         page.locator('#host-studio3d .fe-studio3d__export').click(timeout=90000)
     check('studio3d: Export PNG downloads a file', dl.value.suggested_filename.endswith('.png'), dl.value.suggested_filename)
@@ -1071,13 +1225,109 @@ def test_studio3d(browser):
           and page.locator('#host-studio3d .fe-studio3d__final').inner_text() == 'Final render'
           and page.evaluate("getComputedStyle(document.querySelector('#host-studio3d .fe-studio3d__bar')).direction") == 'rtl')
     page.evaluate(DESTROY_JS)
+    # v0.4.1 review regressions (PR #3)
+    s3(page, {'turntable': False, 'samples': 4, 'finalRender': True, 'quality': 'low', 'shape': 'sphere', 'camera': 'front', 'lighting': 'softbox'}, w=640, h=400)
+    try:
+        page.wait_for_function("document.querySelector('#host-studio3d').dataset.accum>='4' && document.querySelector('#host-studio3d').dataset.feState==='static'", timeout=60000)
+    except Exception:
+        pass
+    canvas = page.locator('#host-studio3d canvas')
+    before_png = png_b64(canvas)
+    changed = page.evaluate("""() => {
+      const sel = document.querySelector('#host-studio3d [data-control=lighting]');
+      const rev = __handle.info().sceneRev;
+      sel.value = 'sunset';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      const info = __handle.info();
+      return { samples: info.samples, rev: info.sceneRev, prev: rev, lighting: document.querySelector('#host-studio3d').dataset.lighting };
+    }""")
+    frames_after(page, '#host-studio3d', int(s3_attr(page, 'data-fe-frames') or 0), 15000)
+    page.wait_for_timeout(60)
+    light_delta = image_delta(page, before_png, png_b64(canvas))
+    check('studio3d: lighting change resets a converged final render',
+          changed['samples'] == 0 and changed['rev'] > changed['prev'] and changed['lighting'] == 'sunset' and light_delta['diff'] > 200,
+          f'{changed} {light_delta}')
+    b64 = base64.b64encode(make_cube_glb()).decode()
+    model_reset = page.evaluate("""async (b) => {
+      const rev = __handle.info().sceneRev;
+      const u = Uint8Array.from(atob(b), c => c.charCodeAt(0));
+      await __handle.loadModel(u.buffer, 'cube.glb');
+      const info = __handle.info();
+      return { samples: info.samples, rev: info.sceneRev, prev: rev, model: document.querySelector('#host-studio3d').dataset.model };
+    }""", b64)
+    check('studio3d: loading a model resets a converged final render',
+          model_reset['samples'] == 0 and model_reset['rev'] > model_reset['prev'] and model_reset['model'] == 'cube.glb', str(model_reset))
+    page.locator('#host-studio3d .fe-studio3d__final').click()
+    wait_state(page, '#host-studio3d', ['static'], 15000)
+    d0 = page.evaluate('__handle.info().distance')
+    page.locator('#host-studio3d canvas').focus()
+    page.keyboard.press('+')
+    d1 = page.evaluate('__handle.info().distance')
+    page.keyboard.press('-')
+    page.keyboard.press('-')
+    d2 = page.evaluate('__handle.info().distance')
+    check('studio3d: + zooms in and - zooms out', d1 < d0 * 0.97 and d2 > d0 * 1.03, f'{d0} -> {d1} -> {d2}')
+    f0 = int(s3_attr(page, 'data-fe-frames') or 0)
+    page.evaluate('__handle.snapshot({ scale: 1 })')
+    f1 = frames_after(page, '#host-studio3d', f0, 20000)
+    shot = png_b64(canvas)
+    snap_stats = image_delta(page, shot, shot)
+    check('studio3d: snapshot() redraws the on-screen canvas', f1 > f0 and snap_stats['sd'] > 8, f'frames {f0}->{f1} {snap_stats}')
+    page.evaluate(DESTROY_JS)
+    s3(page, {'turntable': False, 'quality': 'low', 'shape': 'sphere', 'camera': 'front', 'zoom': 1}, w=640, h=400)
+    wait_state(page, '#host-studio3d', ['static'], 20000)
+    z1 = page.evaluate('__handle.info().distance')
+    page.evaluate(DESTROY_JS)
+    s3(page, {'turntable': False, 'quality': 'low', 'shape': 'sphere', 'camera': 'front', 'zoom': 1.6}, w=640, h=400)
+    wait_state(page, '#host-studio3d', ['static'], 20000)
+    z16 = page.evaluate('__handle.info().distance')
+    check('studio3d: zoom param moves the camera closer', z16 < z1 * 0.8 and z16 > z1 * 0.45, f'{z1} -> {z16}')
+    page.evaluate(DESTROY_JS)
+    fit = page.evaluate("""async () => {
+      const THREE = await import('/vendor/three/three.module.js');
+      const m = await import('/src/render/stage.js');
+      const d = document.createElement('div'); d.style.cssText = 'width:800px;height:420px'; document.body.append(d);
+      const st = m.createStage(d, {});
+      st.setMaxDpr(1); st.resize(800, 420, true); st.setTier('low'); st.setBackground('#222222');
+      st.setShape('sphere'); st.setMaterial('clay', '#c47a5a'); st.setLighting('softbox'); st.setCamera('front', false);
+      // Place the camera directly (OrbitControls damps rotateLeft over many frames, which would move the azimuth during resize).
+      const target = st.controls.target;
+      const offset = st.camera.position.clone().sub(target);
+      const len = offset.length() / 1.12, yaw = 0.45, c = Math.cos(yaw), s = Math.sin(yaw);
+      const dir = offset.normalize();
+      st.camera.position.copy(target).add(new THREE.Vector3(dir.x * c + dir.z * s, dir.y, -dir.x * s + dir.z * c).multiplyScalar(len));
+      st.controls.update(); st.frame(16);
+      const measure = () => {
+        let mesh = null;
+        st.scene.traverse((o) => { if (o.geometry && o.geometry.type === 'SphereGeometry') mesh = o; });
+        mesh.updateWorldMatrix(true, false);
+        mesh.geometry.computeBoundingSphere();
+        const sph = mesh.geometry.boundingSphere.clone().applyMatrix4(mesh.matrixWorld);
+        const cam = st.camera; cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+        const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).normalize();
+        const edge = sph.center.clone().addScaledVector(right, sph.radius).project(cam);
+        const offset = cam.position.clone().sub(st.controls.target);
+        const vfov = THREE.MathUtils.degToRad(cam.fov);
+        const hfov = 2 * Math.atan(Math.tan(vfov / 2) * cam.aspect);
+        const fitted = (sph.radius / Math.sin(Math.min(vfov, hfov) / 2)) * 1.16;
+        return { edge: edge.x, az: Math.atan2(offset.x, offset.z), ratio: offset.length() / fitted };
+      };
+      const wide = measure();
+      st.resize(200, 600, true); st.frame(16);
+      const narrow = measure();
+      st.dispose(); d.remove();
+      return { wide, narrow };
+    }""")
+    check('studio3d: resize keeps the product inside the frame and preserves orbit and zoom',
+          abs(fit['narrow']['edge']) <= 1.02 and abs(fit['narrow']['az'] - fit['wide']['az']) < 0.03 and abs(fit['narrow']['ratio'] - fit['wide']['ratio']) < 0.06,
+          str(fit))
     # GPU resources: stage.dispose() leaves 0 geometries / 0 textures, and 20 mount/destroy cycles never exhaust WebGL contexts
     # Counted at the GL level: every texture/buffer created after the renderer initialised must be deleted by dispose().
     # (renderer.info.memory is reported too but is only a counter; Three's own 4 state textures and the shared
     # full-screen-quad geometry belong to the context and go with forceContextLoss.)
     left = page.evaluate("""async () => {
-      const P = WebGL2RenderingContext.prototype, live = { t: new Set(), b: new Set() }, orig = {};
-      for (const [c, d, k] of [['createTexture', 'deleteTexture', 't'], ['createBuffer', 'deleteBuffer', 'b']]) {
+      const P = WebGL2RenderingContext.prototype, live = { t: new Set(), b: new Set(), f: new Set() }, orig = {};
+      for (const [c, d, k] of [['createTexture', 'deleteTexture', 't'], ['createBuffer', 'deleteBuffer', 'b'], ['createFramebuffer', 'deleteFramebuffer', 'f']]) {
         orig[c] = P[c]; orig[d] = P[d];
         P[c] = function () { const o = orig[c].call(this); live[k].add(o); return o; };
         P[d] = function (o) { live[k].delete(o); return orig[d].call(this, o); };
@@ -1087,14 +1337,19 @@ def test_studio3d(browser):
         const st = m.createStage(d, {}); const base = { t: new Set(live.t), b: new Set(live.b) };
         st.setMaxDpr(1); st.setBackground('#2b2d2c'); st.setTone('aces', 1); st.setEffects({ ao: true, bloom: true, dof: true, vignette: true, contact: true }); st.resize(400, 300, true); st.setTier('high'); st.setMaterial('glass', ''); st.setLighting('sunset'); st.setShape('bottle'); st.setCamera('threequarter', false); st.setFinal(false, 16);
         for (let i = 0; i < 4; i++) st.frame(16);
+        const mark = { f: live.f.size, t: live.t.size };
+        for (const name of ['softbox', 'threepoint', 'room', 'sunset']) st.setLighting(name);
+        st.frame(16);
+        const fbGrown = live.f.size - mark.f, texGrown = live.t.size - mark.t;
         st.setMaterial('carpaint', ''); st.setShape('cylinder'); st.setLighting('rim'); st.setTier('ultra'); st.frame(16);
         const peak = { t: live.t.size, b: live.b.size };
         const counter = st.dispose(); d.remove();
-        return { peak, texLeft: [...live.t].filter((o) => !base.t.has(o)).length, bufLeft: [...live.b].filter((o) => !base.b.has(o)).length, counter };
+        return { peak, texLeft: [...live.t].filter((o) => !base.t.has(o)).length, bufLeft: [...live.b].filter((o) => !base.b.has(o)).length, counter, fbGrown, texGrown };
       } finally { for (const k of Object.keys(orig)) P[k] = orig[k]; } }""")
     print('INFO studio3d dispose:', left)
     check('studio3d: dispose() deletes every GL texture it created (GL-level count)', left['peak']['t'] > 10 and left['texLeft'] == 0, str(left))
     check('studio3d: dispose() deletes the GL buffers of every geometry it built (shared quad excepted, at most 3 buffers)', left['peak']['b'] > 10 and left['bufLeft'] <= 3, str(left))
+    check('studio3d: repeated lighting changes do not leak PMREM framebuffers', left['fbGrown'] <= 8 and left['texGrown'] <= 2, str(left))
     errs0 = len(errors)
     for i in range(20):
         s3(page, {'turntable': False, 'quality': 'low'}, w=320, h=420)

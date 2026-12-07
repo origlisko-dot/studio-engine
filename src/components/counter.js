@@ -28,8 +28,8 @@ export const meta = {
   rootClass: 'fe-counter',
   technology: 'requestAnimationFrame + Intl.NumberFormat, tabular figures',
   interaction: 'Counts up once when scrolled into view; optional replay button',
-  fallback: 'Final values are in the HTML for screen readers from the start; reduced motion shows them immediately',
-  cleanup: 'RAF, IntersectionObserver, replay listener, DOM',
+  fallback: 'Final values are in the HTML for screen readers from the start; reduced motion shows them immediately, including when it is turned on mid-count',
+  cleanup: 'RAF, IntersectionObserver, replay listener, motion subscription, DOM',
   limitation: 'Default figures are samples, labelled as such; pass real data before using it on a site',
   params: [
     { name: 'items', kind: 'array', type: 'CounterItem[]', default: [
@@ -80,6 +80,8 @@ export function mount(el, params) {
       if (motion.reduced) { finish(); return; }
       const t0 = performance.now(), ease = EASE[p.easing];
       const step = (t) => {
+        if (scope.disposed) { raf = 0; return; }
+        if (motion.reduced) { raf = 0; finish(); return; }
         const k = Math.min(1, (t - t0) / p.duration), e = ease(k);
         nums.forEach((n, j) => { n.textContent = text(items[j], items[j].value * e, j); });
         if (k < 1) raf = requestAnimationFrame(step); else { raf = 0; finish(); }
@@ -91,8 +93,14 @@ export function mount(el, params) {
       scope.on(btn, 'click', play);
       el.append(btn);
     }
-    if (p.trigger === 'mount') play(); else onceVisible(el, play, scope);
+    scope.add(motion.subscribe((reduced) => {
+      if (!reduced) return;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      finish();
+    }));
     scope.add(() => { if (raf) cancelAnimationFrame(raf); raf = 0; });
+    if (p.trigger === 'mount') play(); else onceVisible(el, play, scope);
     return { play };
   });
 }

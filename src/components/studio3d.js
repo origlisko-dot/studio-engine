@@ -15,6 +15,8 @@ import { mount as mountBasic } from './webgl.js';
  * @property {string} color            Hex colour overriding the material's base colour ('' = preset colour).
  * @property {string} lighting         'softbox' | 'threepoint' | 'rim' | 'sunset' | 'room'.
  * @property {string} camera           'threequarter' | 'front' | 'hero' | 'high' | 'close'.
+ * @property {boolean} enableZoom      Allow zoom by scroll, pinch and +/- keys.
+ * @property {number} zoom             Initial zoom (0.6–1.8). 1 matches the camera preset.
  * @property {string} toneMapping      'agx' | 'aces' | 'neutral'.
  * @property {number} exposure         Tone-mapping exposure.
  * @property {string} quality          'auto' | 'low' | 'medium' | 'high' | 'ultra'.
@@ -76,6 +78,8 @@ export const meta = {
     { name: 'color', kind: 'string', type: 'string', default: '', description: "Hex colour (#rrggbb) for the material. Empty = the preset's colour." },
     { name: 'lighting', kind: 'enum', type: LIGHTINGS.map((s) => `'${s}'`).join(' | '), values: LIGHTINGS, default: 'softbox', description: 'Procedural studio light rig used as the environment (reflections and lighting) plus a shadow-casting key light.' },
     { name: 'camera', kind: 'enum', type: CAMERAS.map((s) => `'${s}'`).join(' | '), values: CAMERAS, default: 'threequarter', description: 'Camera preset; changing it eases the camera there.' },
+    { name: 'enableZoom', kind: 'boolean', type: 'boolean', default: true, description: 'Allow zoom by scroll, pinch and the +/− keys. The 0 key resets to the camera preset at `zoom`.' },
+    { name: 'zoom', kind: 'number', type: 'number', default: 1, min: 0.6, max: 1.8, step: 0.05, description: 'Initial zoom. 1 matches the camera preset; higher values move the camera closer.' },
     { name: 'toneMapping', kind: 'enum', type: "'agx' | 'aces' | 'neutral'", values: ['agx', 'aces', 'neutral'], default: 'aces', description: 'Filmic tone mapping curve.' },
     { name: 'exposure', kind: 'number', type: 'number', default: 1, min: 0.3, max: 2.5, step: 0.05, description: 'Tone-mapping exposure.' },
     { name: 'quality', kind: 'enum', type: QUALITY.map((s) => `'${s}'`).join(' | '), values: QUALITY, default: 'auto', description: "Render tier. 'auto' picks medium or high from the device and steps down when frames are slow; ultra is never picked automatically." },
@@ -116,6 +120,7 @@ export function mount(el, params) {
     const cur = { material: p.material, lighting: p.lighting, camera: p.camera };
     el.dataset.engine = 'loading';
     el.dataset.shape = p.shape; el.dataset.material = p.material; el.dataset.lighting = p.lighting; el.dataset.camera = p.camera;
+    el.dataset.zoom = String(p.zoom); el.dataset.enableZoom = String(p.enableZoom);
 
     const stageBox = h('div', { class: 'fe-studio3d__stage' });
     const poster = h('div', { class: 'fe-studio3d__poster', role: 'status' }, h('span', {}, ui.loading));
@@ -147,7 +152,11 @@ export function mount(el, params) {
       el.dataset.override = String(userOverride);
       finalBtn.setAttribute('aria-pressed', String(finalOn));
       finalBtn.textContent = finalOn ? ui.finalOn : ui.final;
-      if (stage) stage.setTurntable(turning() ? p.turntableSpeed : 0);
+      if (stage) {
+        const speed = turning() ? p.turntableSpeed : 0;
+        stage.setTurntable(speed);
+        el.dataset.turntable = String(speed);
+      }
     }
     // Errors and load results stay readable for a few seconds; render progress never overwrites them.
     let holdUntil = 0;
@@ -161,7 +170,7 @@ export function mount(el, params) {
       el.replaceChildren();
       const inner = h('div', { class: 'fe-studio3d__basic' });
       el.append(inner);
-      basic = mountBasic(inner, { engine: 'basic', label: p.label, shape: BASIC_SHAPE[p.shape], material: BASIC_MAT[cur.material], color: p.color, autoRotate: p.turntable, pauseLabel: ui.pause, resumeLabel: ui.resume });
+      basic = mountBasic(inner, { engine: 'basic', label: p.label, shape: BASIC_SHAPE[p.shape], material: BASIC_MAT[cur.material], color: p.color, zoom: p.zoom, enableZoom: p.enableZoom, autoRotate: p.turntable, pauseLabel: ui.pause, resumeLabel: ui.resume });
       el.dataset.engine = 'basic'; el.dataset.fallbackReason = reason;
       el.dataset.renderer = inner.dataset.renderer || 'basic';
     }
@@ -179,7 +188,7 @@ export function mount(el, params) {
     import('../render/stage.js').then((mod) => {
       if (!alive) return;
       try {
-        stage = mod.createStage(stageBox, { applyMaterialToModel: p.applyMaterialToModel });
+        stage = mod.createStage(stageBox, { applyMaterialToModel: p.applyMaterialToModel, enableZoom: p.enableZoom, zoom: p.zoom });
       } catch (e) { toBasic('webgl2-unavailable'); return; }
       const canvas = stage.canvas;
       canvas.tabIndex = 0; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', p.label);
@@ -224,9 +233,10 @@ export function mount(el, params) {
             else if (!completed && n % 4 === 0) say(fmt(ui.progress, { n, total: p.samples }));
           }
           el.dataset.dpr = String(stage.info().dpr);
+          el.dataset.distance = stage.distance.toFixed(3);
           stage._moving = moving;
         },
-        animating: () => !!stage && (stage._moving !== false || turning()),
+        animating: () => !!stage && (stage._moving !== false || (turning() && p.turntableSpeed > 0)),
       }, scope);
 
       if (typeof ResizeObserver === 'function') {
@@ -276,8 +286,10 @@ export function mount(el, params) {
       const c = stage.controls, step = 0.12;
       if (e.key === 'ArrowLeft') c.rotateLeft(-step); else if (e.key === 'ArrowRight') c.rotateLeft(step);
       else if (e.key === 'ArrowUp') c.rotateUp(step); else if (e.key === 'ArrowDown') c.rotateUp(-step);
-      else if (e.key === '+' || e.key === '=') c.dollyIn(1.1); else if (e.key === '-' || e.key === '_') c.dollyOut(1.1);
-      else if (e.key === '0') stage.setCamera(cur.camera, !reducedNow());
+      // dollyIn multiplies camera distance by the factor, so + has to dolly out to move closer.
+      else if (p.enableZoom && (e.key === '+' || e.key === '=')) c.dollyOut(1.1);
+      else if (p.enableZoom && (e.key === '-' || e.key === '_')) c.dollyIn(1.1);
+      else if (p.enableZoom && e.key === '0') stage.setCamera(cur.camera, !reducedNow());
       else return;
       e.preventDefault(); completed = false; loop && loop.invalidate();
     });
@@ -315,7 +327,11 @@ export function mount(el, params) {
     function api() {
       return {
         /** @returns {Promise<Blob|null>} PNG of the current view at `scale`× resolution. */
-        snapshot: (o) => (stage ? stage.snapshot(o) : Promise.resolve(null)),
+        snapshot: async (o) => {
+          if (!stage) return null;
+          try { return await stage.snapshot(o); }
+          finally { if (loop) loop.invalidate(); }
+        },
         /** Load a GLB from an ArrayBuffer (e.g. from your own uploader). */
         loadModel: (buf, name = 'model.glb') => loadBuffer(buf, name),
         info: () => (stage ? { engine: 'three', ...stage.info() } : { engine: el.dataset.engine }),

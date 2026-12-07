@@ -157,8 +157,8 @@
 .fe-marquee__sep{color:var(--fe-accent);font-size:20px!important}
 .fe-marquee__toggle{flex:none;background:transparent;border:1px solid var(--fe-line);border-radius:30px;padding:7px 12px;font-size:12px}
 .fe-marquee.is-static .fe-marquee__viewport{-webkit-mask-image:none;mask-image:none}
-.fe-marquee.is-static .fe-marquee__track{animation:none;width:auto;flex-wrap:wrap}
-.fe-marquee.is-static .fe-marquee__group{flex-wrap:wrap;gap:10px 22px}
+.fe-marquee.is-static .fe-marquee__track{animation:none;width:100%;max-width:100%;flex-wrap:wrap}
+.fe-marquee.is-static .fe-marquee__group{flex:1 1 auto;width:100%;max-width:100%;min-width:0;flex-wrap:wrap;gap:10px 22px}
 .fe-marquee.is-static .fe-marquee__group[aria-hidden],.fe-marquee.is-static .fe-marquee__group li[aria-hidden]:not(.fe-marquee__sep){display:none}
 .fe-marquee.is-static .fe-marquee__group li{font-size:20px;white-space:normal}
 @keyframes fe-marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}

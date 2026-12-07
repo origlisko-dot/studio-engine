@@ -19,4 +19,4 @@ export const components = [studio3d, webgl, magnet, morph, material, type, scrol
 
 export const byKey = Object.fromEntries(components.map((c) => [c.meta.key, c]));
 export const byId = Object.fromEntries(components.map((c) => [c.meta.id, c]));
-export const VERSION = '0.4.0';
+export const VERSION = '0.4.1';

@@ -306,6 +306,7 @@ const CAM = {
  * @returns stage API (see bottom of function). Throws if WebGL 2 is unavailable.
  */
 export function createStage(container, opts) {
+  opts = opts || {};
   const canvas = document.createElement('canvas');
   canvas.className = 'fe-studio3d__view';
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
@@ -318,6 +319,7 @@ export function createStage(container, opts) {
   const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 120);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.dampingFactor = 0.075; controls.enablePan = false; controls.maxPolarAngle = Math.PI * 0.495; controls.rotateSpeed = 0.7; controls.zoomSpeed = 0.8;
+  controls.enableZoom = opts.enableZoom !== false;
   const key = new THREE.DirectionalLight('#ffffff', 2); key.castShadow = true;
   Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3.4, bottom: -2.2, near: 0.5, far: 60 });
   key.shadow.bias = -0.0002; key.shadow.normalBias = 0.02; key.shadow.radius = 14; key.shadow.blurSamples = 20; if ('intensity' in key.shadow) key.shadow.intensity = 0.72;
@@ -325,10 +327,16 @@ export function createStage(container, opts) {
   const keyBase = new THREE.Vector3();
   const product = new THREE.Group(); scene.add(product);
   const contact = createContactShadow(renderer); scene.add(contact.group);
-  let cove = null, envTex = null, parts = [], model = null, tier = 'high', composer = null, accum = null, passes = {}, bokeh = null, gtao = null;
+  let cove = null, envTex = null, envTarget = null, parts = [], model = null, tier = 'high', composer = null, accum = null, passes = {}, bokeh = null, gtao = null;
   const texCache = new Map();
   const tex = (k) => { if (!texCache.has(k)) texCache.set(k, texFactory[k]()); return texCache.get(k); };
-  const state = { shape: null, material: null, color: '', lighting: null, cameraName: 'threequarter', turntable: 0, contactDirty: true, finalOn: false, samples: 64, dofOn: false, aoOn: true, bloomOn: true, vignetteOn: true, contactOn: true, exposure: 1, tone: 'agx', w: 1, h: 1, dpr: 1, maxDpr: 2, tween: null, fit: 2.6, rot: 0 };
+  const state = { shape: null, material: null, color: '', lighting: null, cameraName: 'threequarter', turntable: 0, contactDirty: true, finalOn: false, samples: 64, dofOn: false, aoOn: true, bloomOn: true, vignetteOn: true, contactOn: true, exposure: 1, tone: 'agx', w: 1, h: 1, dpr: 1, maxDpr: 2, tween: null, fit: 2.6, rot: 0, zoom: (typeof opts.zoom === 'number' && opts.zoom > 0) ? opts.zoom : 1, sceneRev: 0 };
+  // A converged final render must not keep showing the previous picture after the scene changes.
+  function invalidateScene() {
+    state.sceneRev += 1;
+    state.dirty = true;
+    if (accum) accum.reset();
+  }
   const owned = new Set(); // materials created here (disposed on change)
 
   function setBackground(hex) {
@@ -366,7 +374,9 @@ export function createStage(container, opts) {
     const c = CAM[name] || CAM.threequarter;
     const target = state.center.clone(); target.y += c.ty * (state.fit / 2.6);
     const dir = new THREE.Vector3(...c.dir).normalize();
-    return { pos: target.clone().add(dir.multiplyScalar(state.fit * c.scale)), target };
+    const span = state.fit * c.scale / state.zoom;
+    const dist = THREE.MathUtils.clamp(span, controls.minDistance, controls.maxDistance);
+    return { pos: target.clone().add(dir.multiplyScalar(dist)), target };
   }
   function setCamera(name, animate) {
     state.cameraName = name;
@@ -380,7 +390,7 @@ export function createStage(container, opts) {
     if (model) { disposeTree(model); product.remove(model); model = null; }
     const built = buildProduct(shape, TIERS[tier].seg);
     parts = built.parts; parts.forEach((p) => product.add(p.mesh));
-    applyMaterials(); frameObject(); state.contactDirty = true;
+    applyMaterials(); frameObject(); state.contactDirty = true; invalidateScene();
   }
   function setModel(gltfScene, name) {
     parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); }); parts = [];
@@ -395,22 +405,32 @@ export function createStage(container, opts) {
     model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material && o.material.anisotropy > 0 && !o.geometry.attributes.uv && !o.geometry.attributes.tangent) o.material.anisotropy = 0; /* anisotropy without UVs/tangents has no valid tangent frame: NaN highlights */ tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } });
     product.add(model);
     if (opts.applyMaterialToModel) applyMaterials();
-    frameObject(); state.contactDirty = true; state.dirty = true; if (accum) accum.reset();
+    frameObject(); state.contactDirty = true; invalidateScene();
     return { triangles: Math.round(tris) };
   }
   async function loadModel(buffer, name) {
     const gltf = await new GLTFLoader().parseAsync(buffer, '');
     return setModel(gltf.scene, name);
   }
+  function disposeEnv() {
+    scene.environment = null;
+    // fromScene() returns a WebGLCubeRenderTarget. Disposing only its texture leaves the
+    // framebuffer and attachments allocated (Three ignores dispose on a render-target texture).
+    if (envTarget) envTarget.dispose();
+    envTarget = null;
+    envTex = null;
+  }
   function setLighting(name) {
     state.lighting = name;
     const def = LIGHT[name] || LIGHT.softbox;
-    if (envTex) envTex.dispose();
-    if (def.room) { const r = new RoomEnvironment(); envTex = pmrem.fromScene(r, 0.03).texture; disposeTree(r); }
-    else { const s = envScene(def); envTex = pmrem.fromScene(s, 0.025).texture; disposeTree(s); }
+    disposeEnv();
+    if (def.room) { const r = new RoomEnvironment(); envTarget = pmrem.fromScene(r, 0.03); disposeTree(r); }
+    else { const s = envScene(def); envTarget = pmrem.fromScene(s, 0.025); disposeTree(s); }
+    envTex = envTarget.texture;
     scene.environment = envTex; scene.environmentIntensity = def.env;
     keyBase.set(...def.key.pos); key.position.copy(keyBase); key.intensity = def.key.i; key.color.set(def.key.color);
     state.contactDirty = true;
+    invalidateScene();
   }
   function buildComposer() {
     if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
@@ -450,14 +470,36 @@ export function createStage(container, opts) {
     resize(state.w, state.h, true);
     if (state.shape && state.shape !== 'model') setShape(state.shape);
   }
+  // Keep the orbit direction and the user's zoom (distance / fit) when the aspect ratio changes the fit.
+  function refitCamera(ratio) {
+    const place = (pos, target) => {
+      const offset = pos.clone().sub(target);
+      const len = offset.length();
+      const dist = THREE.MathUtils.clamp((len || state.fit) * ratio, controls.minDistance, controls.maxDistance);
+      if (len < 1e-8) offset.set(0, 0.2, 1);
+      offset.setLength(dist);
+      pos.copy(target).add(offset);
+    };
+    place(camera.position, controls.target);
+    if (state.tween) {
+      place(state.tween.fromP, state.tween.fromT);
+      place(state.tween.to.pos, state.tween.to.target);
+    }
+    controls.update();
+  }
   function resize(w, h, force) {
     const dpr = Math.min(window.devicePixelRatio || 1, state.maxDpr, TIERS[tier].dpr);
     if (!force && w === state.w && h === state.h && dpr === state.dpr) return false;
+    const prevFit = state.center ? state.fit : 0;
     state.w = Math.max(1, w); state.h = Math.max(1, h); state.dpr = dpr;
     renderer.setPixelRatio(dpr); renderer.setSize(state.w, state.h, false);
     camera.aspect = state.w / state.h; camera.updateProjectionMatrix();
     buildComposer();
-    if (state.center) { frameObject(); }
+    if (state.center) frameObject();
+    if (prevFit > 0) {
+      const ratio = state.fit / prevFit;
+      if (Math.abs(ratio - 1) > 1e-3) refitCamera(ratio);
+    }
     return true;
   }
   function setTone(name, exposure) {
@@ -513,7 +555,7 @@ export function createStage(container, opts) {
     if (model) disposeTree(model);
     if (cove) { cove.geometry.dispose(); cove.material.dispose(); }
     texCache.forEach((t) => t.dispose()); texCache.clear();
-    if (envTex) envTex.dispose();
+    disposeEnv();
     pmrem.dispose();
     if (key.shadow.map) key.shadow.map.dispose();
     renderer.renderLists.dispose();
@@ -527,7 +569,7 @@ export function createStage(container, opts) {
   return {
     canvas, renderer, scene, camera, controls,
     setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose,
-    setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); state.dirty = true; },
+    setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     setFinal(on, samples) { state.finalOn = on; state.samples = samples; if (accum) { accum.active = on; accum.reset(); } state.dirty = true; },
     setTurntable(speed) { state.turntable = speed; },
@@ -536,10 +578,12 @@ export function createStage(container, opts) {
     get tier() { return tier; },
     get frameMs() { return lastFrameMs; },
     get samples() { return accum ? accum.count : 0; },
+    get distance() { return camera.position.distanceTo(controls.target); },
+    get sceneRev() { return state.sceneRev; },
     info() {
       if (gpuName === null) { try { const gl = renderer.getContext(); const ext = gl.getExtension('WEBGL_debug_renderer_info'); gpuName = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); } catch { gpuName = ''; } }
       let tris = 0; product.traverse((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
-      return { tier, dpr: state.dpr, triangles: Math.round(tris), passes: composer ? composer.passes.map((p) => p.constructor.name) : [], samples: accum ? accum.count : 0, toneMapping: state.tone, revision: THREE.REVISION, programs: renderer.info.programs ? renderer.info.programs.length : 0, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, gpu: gpuName };
+      return { tier, dpr: state.dpr, triangles: Math.round(tris), passes: composer ? composer.passes.map((p) => p.constructor.name) : [], samples: accum ? accum.count : 0, toneMapping: state.tone, revision: THREE.REVISION, programs: renderer.info.programs ? renderer.info.programs.length : 0, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, gpu: gpuName, distance: camera.position.distanceTo(controls.target), sceneRev: state.sceneRev };
     },
   };
 }

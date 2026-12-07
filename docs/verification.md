@@ -2,6 +2,27 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.4.1 (review fixes for PRs #1–#3)
+
+Run on the development box (Linux, Python 3.12, Playwright 1.65.3, Chromium headless shell 159.0.8154.6 with SwiftShader WebGL 2) on 7 Dec 2026:
+
+| Run | Result |
+|---|---|
+| Full suite (`python3 tests/smoke.py`) | **338/338 checks passed** |
+
+The 16 checks added on top of the v0.4 suite:
+- Counter: a count-up that is already running jumps to the final values when reduced motion is turned on, and stays there.
+- Marquee: under reduced motion, a narrow viewport wraps every item inside the host (nothing clipped).
+- Compare: `destroy()` restores a host `role` and `aria-label`, including when images were supplied and when the component itself set `role="group"`.
+- Field: with Canvas 2D forced to return null, `fe-field--fallback` is gone after `destroy()`, and a second mount on that host draws a visible canvas. This was already true on `main` because D-017 snapshots classes; the check locks it.
+- `form/webgl` `engine:'auto'` forwards `zoom`, `enableZoom`, `rotationSpeed` and `autoQuality`. A custom `lightAngle` stays on the lightweight renderer (`data-fallback-reason="light-params"`).
+- studio3d `engine:'basic'` keeps `zoom: 1.6` on the lightweight view, and `+` does not change it when `enableZoom` is false. The same `toBasic()` path is what context loss and a missing WebGL 2 context use.
+- studio3d: a converged final render resets its sample count when the lighting changes, and the canvas pixels change; loading a GLB also resets the count (that model reset was already on `main`). `+` moves the camera closer and `-` moves it farther. `snapshot()` causes another frame and the on-screen canvas is not a flat image. `zoom: 1.6` is closer than `zoom: 1`. Resizing from 800×420 to 200×600 keeps the sphere inside NDC x of −1..1 and keeps the orbit direction and distance/fit ratio. Four lighting changes do not grow the live framebuffer or texture count (`fbGrown` 0, `texGrown` 0); `dispose()` still leaves no GL textures.
+
+## Not verified (v0.4.1)
+- Same limits as v0.4: no real GPU, no Safari/Firefox, no physical devices. The resize and zoom checks are geometric (camera distance and projected bounds), not a visual review on hardware.
+- GitHub Actions: the push run of `d0e037e` failed the Export PNG click at 90s. `snapshot()` restarts a converged final render, and the button then supersamples again on the main thread. The pull-request run of the same commit passed. The test now turns final render off and waits until the loop is static before that click. A later workflow result is the one that counts.
+
 ## v0.4 (branch `v0.4-render`)
 
 Run on the development box (Linux, Python 3.13, Playwright, Chromium headless shell 159 with SwiftShader WebGL 2) on 4 Dec 2026:

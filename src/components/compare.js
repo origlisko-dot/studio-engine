@@ -23,7 +23,7 @@ export const meta = {
   technology: 'CSS clip-path + native <input type="range">',
   interaction: 'Drag or click anywhere, or use arrow keys / Home / End when focused; RTL puts "before" on the right',
   fallback: 'Images that fail to load are replaced by the built-in procedural panels; the range input works without pointer events',
-  cleanup: 'Input and image error listeners, DOM',
+  cleanup: 'Input and image error listeners, DOM; restores the host role and aria-label',
   limitation: 'The built-in panels are illustrative (wireframe vs. render), not real project images',
   params: [
     { name: 'beforeSrc', kind: 'string', type: 'string', default: '', description: "Image URL for the before side. Empty = built-in wireframe panel." },
@@ -62,6 +62,8 @@ export function mount(el, params) {
     const range = h('input', { class: 'fe-compare__range', type: 'range', min: '0', max: '100', step: '1', value: String(p.start), 'aria-label': p.handleLabel });
     const labels = [h('span', { class: 'fe-compare__label is-before' }, p.beforeLabel), h('span', { class: 'fe-compare__label is-after' }, p.afterLabel)];
     el.style.height = p.height + 'px';
+    const prevRole = el.getAttribute('role');
+    const prevLabel = el.getAttribute('aria-label');
     if (!p.beforeSrc && !p.afterSrc) el.setAttribute('role', 'group');
     el.setAttribute('aria-label', p.alt);
     el.append(after, before, handle, ...labels, range);
@@ -73,8 +75,10 @@ export function mount(el, params) {
       el.dataset.value = String(Math.round(value));
     };
     scope.on(range, 'input', () => { set(Number(range.value)); if (p.onChange) p.onChange(value); });
-    scope.add(() => el.removeAttribute('role'));
-    scope.add(() => el.removeAttribute('aria-label'));
+    scope.add(() => {
+      if (prevRole === null) el.removeAttribute('role'); else el.setAttribute('role', prevRole);
+      if (prevLabel === null) el.removeAttribute('aria-label'); else el.setAttribute('aria-label', prevLabel);
+    });
     set(value);
     return { value: () => value };
   });

@@ -61,7 +61,7 @@ export const meta = {
     { name: 'rotationSpeed', kind: 'number', type: 'number', default: 0.00055, min: 0, max: 0.01, step: 0.00005, description: 'Auto-rotation speed in radians per millisecond.' },
     { name: 'maxPixelRatio', kind: 'number', type: 'number', default: 1.5, min: 1, max: 3, step: 0.25, description: 'Cap for devicePixelRatio, i.e. the render resolution budget.' },
     { name: 'autoQuality', kind: 'boolean', type: 'boolean', default: true, description: 'Lower the resolution cap (down to 1x) when frames are consistently slow.' },
-    { name: 'engine', kind: 'enum', type: "'auto' | 'basic'", values: ['auto', 'basic'], default: 'auto', description: "'auto' uses the form/studio3d renderer (vendored Three.js, physically based) when available and falls back to this lightweight renderer; 'basic' always uses the lightweight renderer." },
+    { name: 'engine', kind: 'enum', type: "'auto' | 'basic'", values: ['auto', 'basic'], default: 'auto', description: "'auto' uses form/studio3d when available and translates enableZoom, zoom, rotationSpeed, autoRotate, autoQuality and maxPixelRatio. A non-default lightAngle or lightIntensity stays on this renderer (data-fallback-reason=light-params), which is what implements them. 'basic' always uses this renderer." },
     { name: 'forceRenderer', kind: 'enum', type: "'auto' | 'webgl' | 'software' | 'none'", values: ['auto', 'webgl', 'software', 'none'], default: 'auto', description: "'auto' tries WebGL then software. 'webgl' disables the software fallback; 'none' shows only the text fallback. Mainly for tests." },
   ],
 };
@@ -226,21 +226,34 @@ function initSoftware(canvas, cfg) {
  */
 const STUDIO_MAT = { satin: 'satin', metal: 'metal', glass: 'glass', clay: 'clay' };
 
+function paramDefault(name) {
+  const spec = meta.params.find((s) => s.name === name);
+  return spec ? spec.default : undefined;
+}
+
 export function mount(el, params) {
   return createComponent(el, meta, params, ({ el, p, scope }) => {
-    if (p.engine === 'auto' && p.forceRenderer === 'auto') {
+    const lightIsDefault = p.lightAngle === paramDefault('lightAngle') && p.lightIntensity === paramDefault('lightIntensity');
+    if (p.engine === 'auto' && p.forceRenderer === 'auto' && lightIsDefault) {
       // Hand over to the flagship renderer; it falls back to engine:'basic' (this file) by itself.
+      // Zoom, turntable speed and adaptive quality are translated so callers of this component keep those params.
       el.dataset.shape = p.shape; el.dataset.material = p.material; el.dataset.engine = 'studio3d';
       const inner = h('div', { class: 'fe-webgl__studio' });
       el.append(inner);
       let handle = null;
       import('./studio3d.js').then((m) => {
         if (scope.disposed) return;
-        handle = m.mount(inner, { label: p.label, shape: p.shape, material: STUDIO_MAT[p.material], color: p.color, turntable: p.autoRotate, maxPixelRatio: p.maxPixelRatio, controls: false, ui: { pause: p.pauseLabel, resume: p.resumeLabel } });
-      }).catch(() => { if (!scope.disposed) { el.dataset.engine = 'basic'; handle = mount(inner, { ...params, engine: 'basic' }); } });
+        handle = m.mount(inner, {
+          label: p.label, shape: p.shape, material: STUDIO_MAT[p.material] || 'satin', color: p.color,
+          turntable: p.autoRotate, turntableSpeed: p.rotationSpeed, maxPixelRatio: p.maxPixelRatio,
+          quality: p.autoQuality ? 'auto' : 'medium', enableZoom: p.enableZoom, zoom: p.zoom, controls: false,
+          ui: { pause: p.pauseLabel, resume: p.resumeLabel },
+        });
+      }).catch(() => { if (!scope.disposed) { el.dataset.engine = 'basic'; el.dataset.fallbackReason = 'three-unavailable'; handle = mount(inner, { ...params, engine: 'basic' }); } });
       scope.add(() => { if (handle) handle.destroy(); });
       return {};
     }
+    if (p.engine === 'auto' && p.forceRenderer === 'auto') el.dataset.fallbackReason = 'light-params';
     const view3 = { angle: .4, tilt: .14, zoom: p.zoom };
     let spin = p.autoRotate, userOverride = false, dragging = false, lastX = 0, lastY = 0, renderer = null, dprCap = p.maxPixelRatio;
     const pointers = new Map();
