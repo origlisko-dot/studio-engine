@@ -21,7 +21,7 @@ The 16 checks added on top of the v0.4 suite:
 
 ## Not verified (v0.4.1)
 - Same limits as v0.4: no real GPU, no Safari/Firefox, no physical devices. The resize and zoom checks are geometric (camera distance and projected bounds), not a visual review on hardware.
-- GitHub Actions result for this branch: see the pull request checks.
+- GitHub Actions: the push run of `d0e037e` failed the Export PNG click at 90s. `snapshot()` restarts a converged final render, and the button then supersamples again on the main thread. The pull-request run of the same commit passed. The test now turns final render off and waits until the loop is static before that click. A later workflow result is the one that counts.
 
 ## v0.4 (branch `v0.4-render`)
 

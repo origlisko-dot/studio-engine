@@ -1160,6 +1160,11 @@ def test_studio3d(browser):
     snap = page.evaluate("""async () => { const b = await __handle.snapshot({ scale: 2 }); const bm = await createImageBitmap(b);
       const r = document.querySelector('#host-studio3d .fe-studio3d__stage').getBoundingClientRect(); return { type: b.type, size: b.size, w: bm.width, h: bm.height, cw: Math.round(r.width) }; }""")
     check('studio3d: snapshot() returns a 2x PNG', snap['type'] == 'image/png' and snap['size'] > 20000 and abs(snap['w'] - snap['cw'] * 2) <= 2, str(snap))
+    # snapshot() rebuilds the canvas and restarts a converged final render. Leave that mode before
+    # Export PNG: the button would otherwise supersample up to 24 frames at 2× on the main thread,
+    # and a slow CI runner has exceeded the 90s click timeout while that raced the accumulation loop.
+    page.locator('#host-studio3d .fe-studio3d__final').click()
+    wait_state(page, '#host-studio3d', ['static'], 20000)
     with page.expect_download(timeout=90000) as dl:
         page.locator('#host-studio3d .fe-studio3d__export').click(timeout=90000)
     check('studio3d: Export PNG downloads a file', dl.value.suggested_filename.endswith('.png'), dl.value.suggested_filename)
