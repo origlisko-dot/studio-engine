@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.4
+# FORM / Studio Engine v0.4.1
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The twelve components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` uses Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -74,6 +74,8 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.4.1 is a fix release on top of v0.4. It answers the review comments on the merged PRs #1–#3: reduced motion stops a count-up that is already running, the static marquee wraps in a narrow column, compare and the field fallback restore the host on `destroy()`, and the studio renderer resets a finished final render when the scene changes, frees the PMREM target on a lighting change, zooms in on `+`, refits the camera after a resize, and redraws after `snapshot()`. `form/webgl` with `engine:'auto'` keeps `zoom`, `enableZoom`, `rotationSpeed` and `autoQuality`; a custom key-light angle or intensity stays on the lightweight renderer. See `docs/decisions.md` (D-023) and `docs/verification.md`.
+
 v0.4 adds `form/studio3d`, a Three.js studio renderer, and makes it the lab's hero. It has 11 physically based material presets (transmission glass, clearcoat car paint with flakes, anisotropic brushed metal, sheen fabric, iridescence and more), 5 procedural lighting rigs, soft VSM shadows plus a contact shadow, ACES/AgX tone mapping, GTAO, bloom, depth of field, SMAA/FXAA and a vignette. It also has camera presets with damped orbit, a turntable, a progressive "final render", 2× PNG export, GLB loading by drag-and-drop or `modelSrc`, and low/medium/high/ultra quality tiers with a DPR cap. The final render is supersampling with a jittered area-like key light, not path tracing (D-020); real path-traced renders come from the Blender script. The Three.js bundle is about 2.6 MB unminified and loads only when studio3d mounts.
 
 v0.3 notes:
