@@ -8,14 +8,15 @@ Run on the development box (Linux, Python 3.12, Playwright 1.65.3, Chromium head
 
 | Run | Result |
 |---|---|
-| Full suite (`python3 tests/smoke.py`) | **337/337 checks passed** |
+| Full suite (`python3 tests/smoke.py`) | **338/338 checks passed** |
 
-The 15 checks added on top of the v0.4 suite:
+The 16 checks added on top of the v0.4 suite:
 - Counter: a count-up that is already running jumps to the final values when reduced motion is turned on, and stays there.
 - Marquee: under reduced motion, a narrow viewport wraps every item inside the host (nothing clipped).
 - Compare: `destroy()` restores a host `role` and `aria-label`, including when images were supplied and when the component itself set `role="group"`.
 - Field: with Canvas 2D forced to return null, `fe-field--fallback` is gone after `destroy()`, and a second mount on that host draws a visible canvas. This was already true on `main` because D-017 snapshots classes; the check locks it.
 - `form/webgl` `engine:'auto'` forwards `zoom`, `enableZoom`, `rotationSpeed` and `autoQuality`. A custom `lightAngle` stays on the lightweight renderer (`data-fallback-reason="light-params"`).
+- studio3d `engine:'basic'` keeps `zoom: 1.6` on the lightweight view, and `+` does not change it when `enableZoom` is false. The same `toBasic()` path is what context loss and a missing WebGL 2 context use.
 - studio3d: a converged final render resets its sample count when the lighting changes, and the canvas pixels change; loading a GLB also resets the count (that model reset was already on `main`). `+` moves the camera closer and `-` moves it farther. `snapshot()` causes another frame and the on-screen canvas is not a flat image. `zoom: 1.6` is closer than `zoom: 1`. Resizing from 800×420 to 200×600 keeps the sphere inside NDC x of −1..1 and keeps the orbit direction and distance/fit ratio. Four lighting changes do not grow the live framebuffer or texture count (`fbGrown` 0, `texGrown` 0); `dispose()` still leaves no GL textures.
 
 ## Not verified (v0.4.1)

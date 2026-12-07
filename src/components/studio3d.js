@@ -170,7 +170,7 @@ export function mount(el, params) {
       el.replaceChildren();
       const inner = h('div', { class: 'fe-studio3d__basic' });
       el.append(inner);
-      basic = mountBasic(inner, { engine: 'basic', label: p.label, shape: BASIC_SHAPE[p.shape], material: BASIC_MAT[cur.material], color: p.color, autoRotate: p.turntable, pauseLabel: ui.pause, resumeLabel: ui.resume });
+      basic = mountBasic(inner, { engine: 'basic', label: p.label, shape: BASIC_SHAPE[p.shape], material: BASIC_MAT[cur.material], color: p.color, zoom: p.zoom, enableZoom: p.enableZoom, autoRotate: p.turntable, pauseLabel: ui.pause, resumeLabel: ui.resume });
       el.dataset.engine = 'basic'; el.dataset.fallbackReason = reason;
       el.dataset.renderer = inner.dataset.renderer || 'basic';
     }

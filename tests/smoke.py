@@ -928,6 +928,15 @@ def test_features(browser):
           and aria['afterImg'] == {'role': 'region', 'label': 'Product details'}
           and aria['procedural']['role'] == 'group' and aria['afterProc'] == {'role': 'region', 'label': 'Product details'}, str(aria))
 
+    host = mount_h(page, 'studio3d', {'engine': 'basic', 'zoom': 1.6, 'enableZoom': False, 'shape': 'capsule', 'turntable': False})
+    basic = page.locator('#host-studio3d [data-fe=webgl]')
+    z0 = basic.get_attribute('data-zoom')
+    page.locator('#host-studio3d .fe-webgl__view').focus()
+    page.keyboard.press('+')
+    z1 = basic.get_attribute('data-zoom')
+    check('studio3d: basic fallback keeps zoom and enableZoom', host.get_attribute('data-engine') == 'basic' and z0 == '1.60' and z1 == '1.60', f'{z0}->{z1} {host.get_attribute("data-engine")}')
+    unmount_h(page)
+
     host = mount_h(page, 'webgl', {'engine': 'auto', 'lightAngle': 15, 'shape': 'capsule', 'autoRotate': False})
     page.wait_for_timeout(300)
     check('webgl engine:auto stays on the basic renderer when lightAngle is custom',
