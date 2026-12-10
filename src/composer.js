@@ -1,0 +1,271 @@
+// The page composer (composer.html): pick sections, reorder, edit copy (English / Hebrew)
+// and component params, preview live, and export a standalone static site as a ZIP.
+import { registry } from './composer/registry-lite.js';
+import { SECTION_TYPES, SECTION_ORDER } from './composer/sections.js';
+import { renderSection, copyOf } from './composer/render.js';
+import { DEMO_TEMPLATE } from './composer/template.js';
+import { exportZip } from './composer/export.js';
+import { initControls } from './controls.js';
+import { t } from './i18n.js';
+import { h } from './core.js';
+
+const STORE = 'studio-composer:v1';
+const clone = (o) => JSON.parse(JSON.stringify(o));
+let page;
+const L = () => page.lang();
+const T = (k) => t(L(), k);
+
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(STORE) || 'null'); if (s && Array.isArray(s.sections)) return s; } catch { /* ignore */ }
+  return clone(DEMO_TEMPLATE);
+}
+let site = load();
+let selected = site.sections[1] ? site.sections[1].uid : (site.sections[0] && site.sections[0].uid);
+let editLang = site.lang || 'en';
+const parts = new Map(); // uid -> renderSection() result
+let saveTimer = 0;
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(site)); } catch { /* quota / private mode */ } }, 200); }
+
+const $ = (id) => document.getElementById(id);
+const preview = () => $('cx-site');
+const uid = () => 's' + Math.random().toString(36).slice(2, 8);
+const secLabel = (s) => { const d = SECTION_TYPES[s.type]; return d ? (L() === 'he' ? d.labelHe : d.label) : s.type; };
+const secTitle = (s) => { const c = copyOf(s, site.lang); return c.heading || c.brand || c.text || c.label || c.button || ''; };
+
+// ------------------------------------------------------------------ preview
+function applySiteLook() {
+  const root = preview();
+  root.lang = site.lang; root.dir = site.lang === 'he' ? 'rtl' : 'ltr';
+  root.dataset.theme = site.theme === 'light' ? 'light' : 'dark';
+  root.style.setProperty('--fe-accent', site.accent || '#d8fc83');
+}
+function mountPart(sec, before) {
+  const part = renderSection(sec, site.lang);
+  parts.set(sec.uid, part);
+  preview().insertBefore(part.el, before || null);
+  part.el.addEventListener('click', () => { if (selected !== sec.uid) select(sec.uid, false); }, true);
+  return part;
+}
+function rebuildPreview() {
+  parts.forEach((p) => p.destroy()); parts.clear();
+  preview().replaceChildren();
+  applySiteLook();
+  for (const s of site.sections) mountPart(s);
+  markSelected();
+}
+function refreshSection(u) {
+  const sec = site.sections.find((s) => s.uid === u); const old = parts.get(u);
+  if (!sec) return;
+  const scroller = $('cx-preview'), top = scroller.scrollTop;
+  const next = old ? old.el.nextSibling : null;
+  if (old) old.destroy();
+  mountPart(sec, next);
+  scroller.scrollTop = top;
+  markSelected();
+}
+function reorderPreview() { for (const s of site.sections) { const p = parts.get(s.uid); if (p) preview().append(p.el); } }
+function markSelected() { parts.forEach((p, u) => p.el.toggleAttribute('data-selected', u === selected)); }
+
+// ------------------------------------------------------------------ section list
+function renderList() {
+  const ol = $('cx-sections'); ol.replaceChildren();
+  site.sections.forEach((s, i) => {
+    const li = h('li', { class: 'cx-item', 'data-sec-uid': s.uid, draggable: 'true', 'aria-current': s.uid === selected ? 'true' : false });
+    const pick = h('button', { type: 'button', class: 'cx-pick', 'data-act': 'select', 'aria-pressed': String(s.uid === selected) },
+      h('span', { class: 'cx-idx' }, String(i + 1).padStart(2, '0')), h('b', {}, secLabel(s)), h('small', { dir: 'auto' }, secTitle(s)));
+    const up = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'up', 'aria-label': `${T('cx.up')}: ${secLabel(s)}`, disabled: i === 0 }, '↑');
+    const down = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'down', 'aria-label': `${T('cx.down')}: ${secLabel(s)}`, disabled: i === site.sections.length - 1 }, '↓');
+    const del = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'remove', 'aria-label': `${T('cx.remove')}: ${secLabel(s)}` }, '✕');
+    li.append(pick, h('span', { class: 'cx-tools' }, up, down, del));
+    ol.append(li);
+  });
+}
+function move(u, d) {
+  const i = site.sections.findIndex((s) => s.uid === u), j = i + d;
+  if (i < 0 || j < 0 || j >= site.sections.length) return;
+  const [s] = site.sections.splice(i, 1); site.sections.splice(j, 0, s);
+  renderList(); reorderPreview(); save();
+  const btn = document.querySelector(`[data-sec-uid="${u}"] [data-act="${d < 0 ? 'up' : 'down'}"]`);
+  (btn && !btn.disabled ? btn : document.querySelector(`[data-sec-uid="${u}"] [data-act=select]`)).focus();
+  page.report(`${T('cx.moved')} ${j + 1}`);
+}
+function remove(u) {
+  const i = site.sections.findIndex((s) => s.uid === u); if (i < 0) return;
+  const [s] = site.sections.splice(i, 1);
+  const p = parts.get(u); if (p) p.destroy(); parts.delete(u);
+  if (selected === u) selected = site.sections[Math.min(i, site.sections.length - 1)]?.uid || null;
+  renderList(); renderEditor(); save(); markSelected();
+  page.report(`${T('cx.removed')}: ${secLabel(s)}`);
+}
+function add(type) {
+  const def = SECTION_TYPES[type]; if (!def) return;
+  const tpl = DEMO_TEMPLATE.sections.find((s) => s.type === type);
+  const sec = tpl ? { ...clone(tpl), uid: uid() } : { uid: uid(), type, params: {}, copy: { en: {}, he: {} } };
+  const at = Math.max(0, site.sections.findIndex((s) => s.uid === selected) + 1) || site.sections.length;
+  site.sections.splice(at, 0, sec);
+  const before = site.sections[at + 1] ? parts.get(site.sections[at + 1].uid)?.el : null;
+  mountPart(sec, before);
+  select(sec.uid, true); save();
+  page.report(`${T('cx.added')}: ${secLabel(sec)}`);
+}
+function select(u, scroll) {
+  selected = u; renderList(); renderEditor(); markSelected();
+  const p = parts.get(u);
+  if (scroll && p) p.el.scrollIntoView({ block: 'start', behavior: 'auto' });
+}
+
+// drag and drop (pointer users; the arrow buttons are the keyboard path)
+let dragUid = null;
+function wireList() {
+  const ol = $('cx-sections');
+  ol.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    const u = b.closest('[data-sec-uid]').dataset.secUid;
+    const a = b.dataset.act;
+    if (a === 'select') select(u, true); else if (a === 'up') move(u, -1); else if (a === 'down') move(u, 1); else if (a === 'remove') remove(u);
+  });
+  ol.addEventListener('dragstart', (e) => { const li = e.target.closest('[data-sec-uid]'); if (!li) return; dragUid = li.dataset.secUid; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragUid); li.classList.add('is-drag'); });
+  ol.addEventListener('dragend', () => { dragUid = null; ol.querySelectorAll('.is-drag,.is-over').forEach((n) => n.classList.remove('is-drag', 'is-over')); });
+  ol.addEventListener('dragover', (e) => { if (!dragUid) return; e.preventDefault(); const li = e.target.closest('[data-sec-uid]'); ol.querySelectorAll('.is-over').forEach((n) => n.classList.remove('is-over')); if (li) li.classList.add('is-over'); });
+  ol.addEventListener('drop', (e) => {
+    e.preventDefault(); const li = e.target.closest('[data-sec-uid]'); if (!dragUid || !li) return;
+    const from = site.sections.findIndex((s) => s.uid === dragUid), to = site.sections.findIndex((s) => s.uid === li.dataset.secUid);
+    if (from < 0 || to < 0 || from === to) return;
+    const [s] = site.sections.splice(from, 1); site.sections.splice(to, 0, s);
+    renderList(); reorderPreview(); save();
+  });
+}
+
+// ------------------------------------------------------------------ editor
+const editTimers = new Map();
+function changed(u, immediate) {
+  save();
+  clearTimeout(editTimers.get(u));
+  if (immediate) refreshSection(u); else editTimers.set(u, setTimeout(() => { refreshSection(u); renderListTitles(); }, 260));
+}
+function renderListTitles() {
+  for (const s of site.sections) { const sm = document.querySelector(`[data-sec-uid="${s.uid}"] small`); if (sm) sm.textContent = secTitle(s); }
+}
+
+function field(label, ctrl, id) { return h('div', { class: 'cx-field' }, h('label', { for: id }, label), ctrl); }
+
+function copyEditor(sec) {
+  const def = SECTION_TYPES[sec.type];
+  const box = h('div', { class: 'cx-group' });
+  const tabs = h('div', { class: 'cx-tabs', role: 'group', 'aria-label': T('cx.copyLang') },
+    ...['en', 'he'].map((l) => { const b = h('button', { type: 'button', 'data-edit-lang': l, 'aria-pressed': String(editLang === l) }, l === 'en' ? 'English' : 'עברית'); b.addEventListener('click', () => { editLang = l; renderEditor(); }); return b; }));
+  box.append(h('div', { class: 'cx-grouphead' }, h('h3', {}, T('cx.copy')), tabs));
+  sec.copy = sec.copy || {}; sec.copy[editLang] = sec.copy[editLang] || {};
+  const cur = sec.copy[editLang];
+  for (const f of def.copy) {
+    const id = `cx-${sec.uid}-${f.name}-${editLang}`;
+    let ctrl;
+    if (f.kind === 'json') {
+      const err = h('span', { class: 'cx-err', hidden: true }, T('cx.badjson'));
+      const ta = h('textarea', { id, rows: '6', spellcheck: 'false', dir: editLang === 'he' ? 'rtl' : 'ltr', 'data-copy': f.name, 'data-lang': editLang });
+      const v = cur[f.name];
+      ta.value = v === undefined ? '' : JSON.stringify(v, null, 1);
+      if (v === undefined || (Array.isArray(v) && !v.length)) ta.placeholder = editLang === 'en' ? T('cx.defaultJson') : T('cx.fallbackEn');
+      ta.addEventListener('input', () => {
+        if (!ta.value.trim()) { delete cur[f.name]; err.hidden = true; ta.removeAttribute('aria-invalid'); changed(sec.uid); return; }
+        try { const val = JSON.parse(ta.value); if (!Array.isArray(val)) throw new Error('array expected'); cur[f.name] = val; err.hidden = true; ta.removeAttribute('aria-invalid'); changed(sec.uid); }
+        catch { err.hidden = false; ta.setAttribute('aria-invalid', 'true'); }
+      });
+      ctrl = h('span', { class: 'cx-json' }, ta, err);
+    } else {
+      ctrl = h(f.kind === 'textarea' ? 'textarea' : 'input', { id, dir: editLang === 'he' ? 'rtl' : 'ltr', 'data-copy': f.name, 'data-lang': editLang, ...(f.kind === 'textarea' ? { rows: '3' } : { type: 'text' }) });
+      ctrl.value = typeof cur[f.name] === 'string' ? cur[f.name] : '';
+      if (editLang === 'he') { const en = sec.copy.en && sec.copy.en[f.name]; if (typeof en === 'string' && en) ctrl.placeholder = en; }
+      ctrl.addEventListener('input', () => { cur[f.name] = ctrl.value; changed(sec.uid); });
+    }
+    box.append(field(f.label, ctrl, id));
+  }
+  return box;
+}
+
+function paramsEditor(sec) {
+  const def = SECTION_TYPES[sec.type];
+  if (!def.component) return null;
+  const meta = registry[def.component];
+  if (!meta) return null;
+  const box = h('div', { class: 'cx-group' }, h('div', { class: 'cx-grouphead' }, h('h3', {}, T('cx.params')), h('code', {}, meta.id)));
+  sec.params = sec.params || {};
+  const effective = { ...Object.fromEntries(meta.params.map((s) => [s.name, s.default])), ...def.toParams(copyOf(sec, site.lang), sec.params, site.lang) };
+  for (const s of meta.params) {
+    if (s.kind === 'function' || def.copyParams.includes(s.name) || s.kind === 'array' || s.kind === 'object') continue;
+    const id = `cx-p-${sec.uid}-${s.name}`;
+    const v = effective[s.name];
+    let ctrl;
+    const set = (val, now) => { sec.params[s.name] = val; changed(sec.uid, now); };
+    if (s.kind === 'boolean') { ctrl = h('input', { id, type: 'checkbox', 'data-param': s.name }); ctrl.checked = !!v; ctrl.addEventListener('change', () => set(ctrl.checked, true)); }
+    else if (s.kind === 'enum') { ctrl = h('select', { id, 'data-param': s.name }, ...s.values.map((x) => h('option', { value: x }, x))); ctrl.value = v; ctrl.addEventListener('change', () => set(ctrl.value, true)); }
+    else if (s.kind === 'number') {
+      const step = s.step ?? ((s.max - s.min) / 100);
+      const out = h('output', { for: id }, String(v));
+      const r = h('input', { id, type: 'range', min: String(s.min), max: String(s.max), step: String(step), value: String(v), 'data-param': s.name });
+      r.addEventListener('input', () => { out.textContent = r.value; set(Number(r.value), false); });
+      ctrl = h('span', { class: 'cx-num' }, r, out);
+    } else { ctrl = h('input', { id, type: 'text', value: String(v ?? ''), dir: 'ltr', 'data-param': s.name }); ctrl.addEventListener('input', () => set(ctrl.value, false)); }
+    const f = field(s.name, ctrl, id); f.title = s.description; box.append(f);
+  }
+  const reset = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-reset-params': '' }, T('cx.resetParams'));
+  reset.addEventListener('click', () => { const tpl = DEMO_TEMPLATE.sections.find((x) => x.type === sec.type); sec.params = tpl ? clone(tpl.params) : {}; renderEditor(); changed(sec.uid, true); });
+  box.append(reset);
+  return box;
+}
+
+function renderEditor() {
+  const box = $('cx-editor'); box.replaceChildren();
+  const sec = site.sections.find((s) => s.uid === selected);
+  if (!sec) { box.append(h('p', { class: 'cx-muted' }, T('cx.none'))); return; }
+  box.append(h('h2', { class: 'cx-edtitle' }, secLabel(sec)), copyEditor(sec));
+  const pe = paramsEditor(sec); if (pe) box.append(pe);
+}
+
+// ------------------------------------------------------------------ site settings + export
+function wireSettings() {
+  const lang = $('cx-lang'), theme = $('cx-theme'), accent = $('cx-accent');
+  lang.value = site.lang; theme.value = site.theme; accent.value = site.accent;
+  lang.addEventListener('change', () => { site.lang = lang.value; editLang = site.lang; save(); rebuildPreview(); renderList(); renderEditor(); });
+  theme.addEventListener('change', () => { site.theme = theme.value; save(); rebuildPreview(); });
+  accent.addEventListener('input', () => { site.accent = accent.value; save(); applySiteLook(); });
+  $('cx-add').addEventListener('click', () => add($('cx-add-type').value));
+  $('cx-reset').addEventListener('click', () => {
+    if (!confirm(T('cx.resetConfirm'))) return;
+    site = clone(DEMO_TEMPLATE); selected = site.sections[1].uid; editLang = site.lang;
+    lang.value = site.lang; theme.value = site.theme; accent.value = site.accent;
+    save(); rebuildPreview(); renderList(); renderEditor(); page.report(T('cx.resetDone'));
+  });
+  for (const b of document.querySelectorAll('[data-device]')) b.addEventListener('click', () => {
+    document.querySelectorAll('[data-device]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    $('cx-frame').dataset.device = b.dataset.device;
+  });
+  $('cx-export').addEventListener('click', async () => {
+    const btn = $('cx-export'); btn.disabled = true; page.report(T('cx.exporting'));
+    try {
+      const { files, zip } = await exportZip(site, { lang: site.lang });
+      const blob = new Blob([zip], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = h('a', { href: url, download: 'studio-site.zip' }); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      const list = $('cx-files'); list.replaceChildren(...files.map((f) => h('li', {}, h('code', {}, f.name), h('span', {}, ` ${((typeof f.data === 'string' ? new TextEncoder().encode(f.data).length : f.data.length) / 1024).toFixed(1)} KB`))));
+      $('cx-filesbox').hidden = false;
+      $('cx-filesum').textContent = `${files.length} ${T('cx.files')} · ${(zip.length / 1024 / 1024).toFixed(2)} MB`;
+      window.studioComposer.lastExport = { names: files.map((f) => f.name), bytes: zip.length };
+      page.report(`${T('cx.exported')} (${files.length} ${T('cx.files')}, ${(zip.length / 1024 / 1024).toFixed(2)} MB)`);
+    } catch (e) { console.error(e); page.report(`${T('cx.exportFailed')}: ${e.message}`); }
+    finally { btn.disabled = false; }
+  });
+  $('cx-json').addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(site, null, 2)], { type: 'application/json' }));
+    const a = h('a', { href: url, download: 'site.json' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+  });
+}
+function fillAddTypes() {
+  const sel = $('cx-add-type'); const v = sel.value; sel.replaceChildren(...SECTION_ORDER.map((k) => h('option', { value: k }, L() === 'he' ? SECTION_TYPES[k].labelHe : SECTION_TYPES[k].label))); if (v) sel.value = v;
+}
+
+page = initControls({ onDir: () => { fillAddTypes(); renderList(); renderEditor(); }, onTheme: () => {} });
+fillAddTypes(); wireSettings(); wireList(); renderList(); renderEditor(); rebuildPreview();
+window.studioComposer = { get site() { return site; }, parts, select, add, move, remove, rebuildPreview, exportZip: () => exportZip(site, { lang: site.lang }) };
+document.documentElement.dataset.ready = 'true';

@@ -206,7 +206,9 @@ export function mount(el, params) {
       let vh = 0;
       function layout() {
         const sc = scrollParent(el);
-        const nvh = sc ? sc.clientHeight : window.innerHeight;
+        // A scroller can't usefully be taller than the window; the cap also stops a feedback loop
+        // when the scroller's height depends on its content (this section sizes itself from it).
+        const nvh = Math.max(240, Math.min(sc ? sc.clientHeight : window.innerHeight, window.innerHeight));
         if (nvh === vh) return false;
         vh = nvh;
         el.style.setProperty('--fe-story-vh', vh + 'px');
@@ -291,7 +293,7 @@ export function mount(el, params) {
     function goTo(i) {
       i = Math.max(0, Math.min(N - 1, i));
       const sc = scrollParent(el);
-      const r = el.getBoundingClientRect(), vh = sc ? sc.clientHeight : window.innerHeight;
+      const r = el.getBoundingClientRect(), vh = Math.min(sc ? sc.clientHeight : window.innerHeight, window.innerHeight);
       const range = Math.max(0, r.height - vh), frac = N > 1 ? i / (N - 1) : 0;
       const top0 = sc ? sc.getBoundingClientRect().top : 0;
       const delta = r.top - top0 + range * frac;

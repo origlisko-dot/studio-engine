@@ -1,0 +1,91 @@
+// Section types for the page composer and exported sites. Each type says which component
+// it mounts (if any), which fields are per-language copy, and how copy + params become the
+// component's params. Text that a visitor reads lives in `copy[lang]`; everything else in `params`.
+
+const STUDIO_UI_HE = {
+  hud: 'גררו לסיבוב · גלגלת או צביטה לזום', loading: 'טוען את מנוע הרינדור…', fallback: 'מוצג הרנדרר הקל',
+  pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', load: 'טעינת glb',
+  drop: 'גררו לכאן קובץ glb', badFile: 'לא ניתן לקרוא את הקובץ כמודל glb.', loaded: 'המודל נטען',
+  progress: 'רינדור סופי {n}/{total}', done: 'הרינדור הסופי הושלם ({total} דגימות)',
+};
+const STORY_UI_HE = { loading: 'טוען את סיפור התלת-ממד…', nav: 'פרקים', chapter: 'פרק {n}', still: 'תמונת פרק {n}: {title}', rendering: 'מרנדר תמונות לפרקים…' };
+
+/**
+ * @typedef {Object} CopyField
+ * @property {string} name
+ * @property {'text'|'textarea'|'json'} kind
+ * @property {string} label
+ */
+/**
+ * @typedef {Object} SectionType
+ * @property {string} type
+ * @property {string} label           English name in the composer.
+ * @property {string} labelHe
+ * @property {string|null} component  Registry key of the component it mounts.
+ * @property {CopyField[]} copy
+ * @property {string[]} copyParams    Component params filled from copy (hidden from the params editor).
+ * @property {(copy:Object, params:Object, lang:string)=>Object} toParams
+ */
+
+/** @type {Record<string, SectionType>} */
+export const SECTION_TYPES = {
+  header: {
+    type: 'header', label: 'Header', labelHe: 'כותרת עליונה', component: null,
+    copy: [{ name: 'brand', kind: 'text', label: 'Brand' }, { name: 'note', kind: 'text', label: 'Note' }],
+    copyParams: [], toParams: () => ({}),
+  },
+  hero3d: {
+    type: 'hero3d', label: 'Hero 3D', labelHe: 'פתיח תלת-ממד', component: 'studio3d',
+    copy: [{ name: 'eyebrow', kind: 'text', label: 'Eyebrow' }, { name: 'heading', kind: 'text', label: 'Heading' }, { name: 'body', kind: 'textarea', label: 'Body' }],
+    copyParams: ['label', 'ui'],
+    toParams: (c, p, lang) => ({ controls: false, allowDrop: false, ...p, label: c.heading || '3D product view', ...(lang === 'he' ? { ui: STUDIO_UI_HE } : {}) }),
+  },
+  story: {
+    type: 'story', label: '3D scroll story', labelHe: 'סיפור גלילה בתלת-ממד', component: 'story3d',
+    copy: [{ name: 'heading', kind: 'text', label: 'Heading (optional)' }, { name: 'sampleLabel', kind: 'text', label: 'Sample badge' }, { name: 'chapters', kind: 'json', label: 'Chapters (JSON)' }],
+    copyParams: ['chapters', 'sampleLabel', 'ui', 'label'],
+    toParams: (c, p, lang) => ({ ...p, ...(Array.isArray(c.chapters) && c.chapters.length ? { chapters: c.chapters } : {}), sampleLabel: c.sampleLabel || '', label: c.heading || '3D product story', ...(lang === 'he' ? { ui: STORY_UI_HE } : {}) }),
+  },
+  statement: {
+    type: 'statement', label: 'Kinetic statement', labelHe: 'משפט בתנועה', component: 'type',
+    copy: [{ name: 'text', kind: 'text', label: 'Statement' }, { name: 'body', kind: 'textarea', label: 'Body' }, { name: 'replayLabel', kind: 'text', label: 'Replay button' }],
+    copyParams: ['text', 'replayLabel'],
+    toParams: (c, p) => ({ autoplay: true, ...p, text: c.text || ' ', replayLabel: c.replayLabel || 'Replay' }),
+  },
+  features: {
+    type: 'features', label: 'Feature grid', labelHe: 'רשת יתרונות', component: null,
+    copy: [{ name: 'heading', kind: 'text', label: 'Heading' }, { name: 'items', kind: 'json', label: 'Items (JSON: [{title, body}])' }],
+    copyParams: [], toParams: () => ({}),
+  },
+  compare: {
+    type: 'compare', label: 'Before / after', labelHe: 'לפני / אחרי', component: 'compare',
+    copy: [{ name: 'heading', kind: 'text', label: 'Heading' }, { name: 'body', kind: 'textarea', label: 'Body' }, { name: 'beforeLabel', kind: 'text', label: 'Before label' }, { name: 'afterLabel', kind: 'text', label: 'After label' }, { name: 'alt', kind: 'text', label: 'Image description' }, { name: 'handleLabel', kind: 'text', label: 'Slider label' }],
+    copyParams: ['beforeLabel', 'afterLabel', 'alt', 'handleLabel'],
+    toParams: (c, p) => ({ height: 340, ...p, beforeLabel: c.beforeLabel || '', afterLabel: c.afterLabel || '', alt: c.alt || '', handleLabel: c.handleLabel || 'Comparison position' }),
+  },
+  counter: {
+    type: 'counter', label: 'Figures', labelHe: 'מספרים', component: 'counter',
+    copy: [{ name: 'heading', kind: 'text', label: 'Heading' }, { name: 'items', kind: 'json', label: 'Figures (JSON)' }, { name: 'note', kind: 'text', label: 'Note (say which figures are samples)' }, { name: 'replayLabel', kind: 'text', label: 'Replay button' }],
+    copyParams: ['items', 'note', 'replayLabel'],
+    toParams: (c, p, lang) => ({ ...p, ...(Array.isArray(c.items) ? { items: c.items.slice(0, 6) } : {}), note: c.note || '', replayLabel: c.replayLabel || 'Replay', locale: p.locale || (lang === 'he' ? 'he-IL' : 'en-US') }),
+  },
+  marquee: {
+    type: 'marquee', label: 'Marquee', labelHe: 'סרט רץ', component: 'marquee',
+    copy: [{ name: 'label', kind: 'text', label: 'Accessible label' }, { name: 'items', kind: 'json', label: 'Items (JSON array of strings)' }, { name: 'pauseLabel', kind: 'text', label: 'Pause button' }, { name: 'playLabel', kind: 'text', label: 'Play button' }],
+    copyParams: ['label', 'items', 'pauseLabel', 'playLabel'],
+    toParams: (c, p) => ({ ...p, label: c.label || 'Marquee', ...(Array.isArray(c.items) && c.items.length ? { items: c.items.map(String) } : {}), pauseLabel: c.pauseLabel || 'Pause', playLabel: c.playLabel || 'Play' }),
+  },
+  cta: {
+    type: 'cta', label: 'Call to action', labelHe: 'קריאה לפעולה', component: 'magnet',
+    copy: [{ name: 'heading', kind: 'text', label: 'Heading' }, { name: 'body', kind: 'textarea', label: 'Body' }, { name: 'button', kind: 'text', label: 'Button' }, { name: 'href', kind: 'text', label: 'Link (URL or #anchor; empty = none)' }],
+    copyParams: ['label', 'onActivate'],
+    toParams: (c, p) => ({ ...p, label: c.button || 'Get in touch', onActivate: () => { const href = (c.href || '').trim(); if (href && /^(https?:|mailto:|tel:|#|\/|\.)/i.test(href)) window.location.assign(href); } }),
+  },
+  footer: {
+    type: 'footer', label: 'Footer', labelHe: 'כותרת תחתונה', component: null,
+    copy: [{ name: 'text', kind: 'textarea', label: 'Text' }],
+    copyParams: [], toParams: () => ({}),
+  },
+};
+
+export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'story', 'features', 'compare', 'counter', 'marquee', 'cta', 'footer'];

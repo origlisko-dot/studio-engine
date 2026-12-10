@@ -5,6 +5,13 @@ export const LANGS = { ltr: 'en', rtl: 'he' };
 
 const ui = {
   en: {
+    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.5', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
+    'cx.sections': 'Sections', 'cx.addType': 'Section type', 'cx.add': 'Add section', 'cx.export': 'Export site (.zip)', 'cx.json': 'Download site.json', 'cx.reset': 'Reset to template',
+    'cx.exportNote': 'The ZIP is a static folder: unzip it and serve it with any static server (python3 -m http.server). Nothing is uploaded or deployed.',
+    'cx.preview': 'Live preview', 'cx.width': 'Preview width', 'cx.desktop': 'Desktop', 'cx.mobile': 'Mobile', 'cx.up': 'Move up', 'cx.down': 'Move down', 'cx.remove': 'Remove',
+    'cx.moved': 'Section moved to position', 'cx.removed': 'Removed', 'cx.added': 'Added', 'cx.copy': 'Copy', 'cx.copyLang': 'Copy language', 'cx.params': 'Component params', 'cx.resetParams': 'Reset params',
+    'cx.badjson': 'Invalid JSON — the preview keeps the last valid value', 'cx.defaultJson': 'Empty = the component\'s sample content', 'cx.fallbackEn': 'Empty = use the English value', 'cx.none': 'Select a section to edit it.',
+    'cx.resetConfirm': 'Replace the current page with the demo template?', 'cx.resetDone': 'Template restored', 'cx.exporting': 'Building the ZIP…', 'cx.exported': 'Site exported', 'cx.exportFailed': 'Export failed', 'cx.files': 'files',
     'doc.title': 'FORM / Studio Engine — Motion Lab',
     'catalog.title': 'FORM / Studio Engine — Component catalog',
     'nav.lab': 'Lab', 'nav.catalog': 'Catalog', 'nav.composer': 'Composer',
@@ -51,6 +58,13 @@ const ui = {
     'cat.destroy': 'Destroy', 'cat.mount': 'Mount', 'cat.mounted': 'mounted', 'cat.destroyed': 'destroyed',
   },
   he: {
+    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.5', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
+    'cx.sections': 'מקטעים', 'cx.addType': 'סוג מקטע', 'cx.add': 'הוספת מקטע', 'cx.export': 'ייצוא אתר (zip)', 'cx.json': 'הורדת site.json', 'cx.reset': 'חזרה לתבנית',
+    'cx.exportNote': 'קובץ ה-ZIP הוא תיקייה סטטית: חלצו אותה והריצו עם כל שרת סטטי (python3 -m http.server). שום דבר לא מועלה או נפרס.',
+    'cx.preview': 'תצוגה חיה', 'cx.width': 'רוחב תצוגה', 'cx.desktop': 'מחשב', 'cx.mobile': 'נייד', 'cx.up': 'הזזה למעלה', 'cx.down': 'הזזה למטה', 'cx.remove': 'הסרה',
+    'cx.moved': 'המקטע הוזז למיקום', 'cx.removed': 'הוסר', 'cx.added': 'נוסף', 'cx.copy': 'טקסט', 'cx.copyLang': 'שפת הטקסט', 'cx.params': 'פרמטרים של הרכיב', 'cx.resetParams': 'איפוס פרמטרים',
+    'cx.badjson': 'JSON לא תקין — התצוגה שומרת את הערך התקין האחרון', 'cx.defaultJson': 'ריק = תוכן הדוגמה של הרכיב', 'cx.fallbackEn': 'ריק = הערך באנגלית', 'cx.none': 'בחרו מקטע לעריכה.',
+    'cx.resetConfirm': 'להחליף את העמוד הנוכחי בתבנית ההדגמה?', 'cx.resetDone': 'התבנית שוחזרה', 'cx.exporting': 'בונה את קובץ ה-ZIP…', 'cx.exported': 'האתר יוצא', 'cx.exportFailed': 'הייצוא נכשל', 'cx.files': 'קבצים',
     'doc.title': 'FORM / Studio Engine — מעבדת תנועה',
     'catalog.title': 'FORM / Studio Engine — קטלוג רכיבים',
     'nav.lab': 'מעבדה', 'nav.catalog': 'קטלוג', 'nav.composer': 'בונה עמודים',

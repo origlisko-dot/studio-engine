@@ -1,0 +1,58 @@
+/* Styles for composed / exported sites (src/composer/render.js). Mobile first. */
+.cx-site{--cx-bg:#111312;--cx-ink:#f3f1ea;--cx-muted:color-mix(in srgb,var(--cx-ink) 62%,transparent);--cx-line:color-mix(in srgb,var(--cx-ink) 14%,transparent);--fe-accent:#d8fc83;--fe-speed:.45s;
+  background:var(--cx-bg);color:var(--cx-ink);font:400 16px/1.55 "Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;min-height:100%;overflow-x:clip}
+.cx-site[data-theme=light]{--cx-bg:#f2f0ea;--cx-ink:#141513}
+.cx-site *{box-sizing:border-box}
+html:has(> body > .cx-site),body:has(> .cx-site){margin:0;background:#111312}
+.cx-banner{margin:0;padding:12px 16px;background:#3a2a12;color:#ffe2b8;font:13px/1.5 system-ui,sans-serif}
+.cx-sec{position:relative;border-top:1px solid var(--cx-line)}
+.cx-inner{width:min(1180px,100%);margin:0 auto;padding:56px 20px}
+.cx-eyebrow{display:block;font:500 11px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--fe-accent);margin-bottom:14px}
+.cx-h{font:600 clamp(30px,7.4vw,76px)/1.0 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.03em;margin:0 0 16px;text-wrap:balance}
+h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
+.cx-body{font-size:clamp(15px,2.2vw,19px);color:var(--cx-muted);max-width:38rem;margin:0;text-wrap:pretty}
+.cx-head{margin-bottom:32px}
+.cx-slot{position:relative;min-width:0}
+/* header */
+.cx-sec--header{border-top:0;position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--cx-bg) 78%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--cx-line)}
+.cx-sec--header .cx-inner{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 20px}
+.cx-brand{font:700 14px/1 ui-monospace,Menlo,monospace;letter-spacing:.14em}
+.cx-note{font:11px/1.3 ui-monospace,Menlo,monospace;color:var(--cx-muted);letter-spacing:.06em}
+.cx-lang{margin-inline-start:auto;font:500 13px/1 inherit;color:inherit;background:none;border:1px solid var(--cx-line);border-radius:999px;padding:9px 14px;cursor:pointer}
+.cx-lang:hover{border-color:var(--fe-accent)}
+.cx-lang:focus-visible,.cx-site button:focus-visible{outline:2px solid var(--fe-accent);outline-offset:2px}
+/* hero */
+.cx-sec--hero3d{border-top:0}
+.cx-sec--hero3d .cx-inner{padding-top:40px;padding-bottom:28px}
+.cx-sec--hero3d .cx-slot{border-radius:22px;overflow:hidden;box-shadow:0 40px 80px -40px #000c}
+.cx-sec--hero3d .fe-studio3d{min-height:min(70vh,640px)}
+/* statement */
+.cx-sec--statement .cx-inner{padding-top:72px;padding-bottom:72px}
+.cx-sec--statement .fe-type{min-height:0;padding:0;place-items:start;background:none}
+.cx-sec--statement .cx-body{margin-top:18px}
+/* story is full-bleed */
+.cx-sec--story .cx-inner{padding-bottom:0}
+.cx-sec--story .cx-inner:not(:has(.cx-head)){display:none}
+/* features */
+.cx-features{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.cx-features li{border:1px solid var(--cx-line);border-radius:18px;padding:22px;background:color-mix(in srgb,var(--cx-ink) 3%,transparent)}
+.cx-features h3{font:600 20px/1.2 inherit;margin:14px 0 8px;letter-spacing:-.01em}
+.cx-features p{margin:0;color:var(--cx-muted);font-size:15px}
+.cx-num{font:500 11px/1 ui-monospace,Menlo,monospace;color:var(--fe-accent);letter-spacing:.14em}
+/* compare / counter / marquee / cta */
+.cx-sec--compare .cx-slot{border-radius:18px;overflow:hidden}
+.cx-sec--marquee .cx-inner{padding-top:28px;padding-bottom:28px}
+.cx-sec--cta .cx-inner{display:grid;gap:28px;padding-top:88px;padding-bottom:88px}
+.cx-sec--cta .fe-magnet{min-height:180px;border-radius:22px}
+.cx-sec--footer .cx-inner{padding-top:28px;padding-bottom:40px;font-size:13px;color:var(--cx-muted)}
+.cx-sec--footer p{margin:0}
+@media (min-width:860px){
+  .cx-inner{padding:96px 40px}
+  .cx-sec--header .cx-inner{padding:16px 40px}
+  .cx-sec--hero3d .cx-inner{padding-top:72px}
+  .cx-features{grid-template-columns:repeat(3,1fr);gap:18px}
+  .cx-sec--compare .cx-inner,.cx-sec--counter .cx-inner{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:48px;align-items:center}
+  .cx-sec--compare .cx-head,.cx-sec--counter .cx-head{margin:0}
+  .cx-sec--cta .cx-inner{grid-template-columns:1.2fr 1fr;align-items:center}
+}
+@media (prefers-reduced-motion:reduce){.cx-site *{scroll-behavior:auto!important}}
