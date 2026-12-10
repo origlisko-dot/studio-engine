@@ -9,6 +9,8 @@
 import { createComponent, createRenderLoop, createScope, motion, coarsePointer, h } from '../core.js';
 import { createTimeline, linkScroll, scrollParent } from '../core/timeline.js';
 
+const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|basic render/i; // same list as studio3d
+
 /**
  * @typedef {Object} Story3dChapter
  * @property {string} [eyebrow]   Small label above the title.
@@ -68,7 +70,7 @@ export const meta = {
     { name: 'color', kind: 'string', type: 'string', default: '', description: "Hex colour (#rrggbb) for the materials. Empty = each preset's colour." },
     { name: 'chapterLength', kind: 'number', type: 'number', default: 1, min: 0.5, max: 3, step: 0.1, description: 'Scroll distance per chapter, in viewport heights.' },
     { name: 'smoothing', kind: 'number', type: 'number', default: 0.14, min: 0, max: 0.6, step: 0.02, description: 'Camera inertia in seconds (0 = locked to the scrollbar).' },
-    { name: 'quality', kind: 'enum', type: "'auto' | 'low' | 'medium' | 'high'", values: ['auto', 'low', 'medium', 'high'], default: 'auto', description: 'Render tier. auto = medium on touch / narrow screens, high otherwise, stepping down after sustained slow frames.' },
+    { name: 'quality', kind: 'enum', type: "'auto' | 'low' | 'medium' | 'high'", values: ['auto', 'low', 'medium', 'high'], default: 'auto', description: 'Render tier. auto = low on software GL (SwiftShader, llvmpipe), medium on touch / narrow screens, high otherwise, stepping down after sustained slow frames.' },
     { name: 'maxPixelRatio', kind: 'number', type: 'number', default: 1.75, min: 0.5, max: 3, step: 0.25, description: 'Cap for devicePixelRatio.' },
     { name: 'showRail', kind: 'boolean', type: 'boolean', default: true, description: 'Show chapter dots that scroll to each chapter.' },
     { name: 'sampleLabel', kind: 'string', type: 'string', default: 'Sample copy', description: "Badge on the stage. Keep it while the chapters hold sample text; '' hides it." },
@@ -170,7 +172,7 @@ export function mount(el, params) {
         el.dataset.engine = 'three';
         const w = Math.min(800, Math.max(320, Math.round(el.getBoundingClientRect().width) || 640)), hh = Math.round(w * 0.62);
         st.setBackground(bgOf()); st.setTone('agx', 1); st.setEffects({ ao: true, bloom: true, dof: false, vignette: true, contact: true });
-        st.resize(w, hh, true); st.setTier('medium'); st.setShape(p.shape);
+        st.resize(w, hh, true); st.setTier(SOFTWARE_GL.test(st.info().gpu) ? 'low' : 'medium'); st.setShape(p.shape);
         for (let i = 0; i < N && !s.disposed && st; i++) {
           const c = chapters[i];
           st.setMaterial(c.material, p.color); st.setLighting(c.lighting); st.setExplode(c.explode);
@@ -278,6 +280,9 @@ export function mount(el, params) {
         stage.setEffects({ ao: true, bloom: true, dof: false, vignette: true, contact: true });
         const b = stageBox.getBoundingClientRect();
         stage.resize(Math.round(b.width) || 640, Math.round(b.height) || 480, true);
+        // Software GL (SwiftShader, llvmpipe, …) cannot scrub high-tier post-processing: on CI it blocked
+        // the page for 30 s+ per frame. Same rule as studio3d: auto starts at low there.
+        if (p.quality === 'auto' && SOFTWARE_GL.test(stage.info().gpu)) { tier = 'low'; el.dataset.qualityReason = 'software-gl'; }
         stage.setTier(tier); el.dataset.tier = tier;
         stage.setShape(p.shape);
         const t = link.progress * Math.max(0, N - 1);
