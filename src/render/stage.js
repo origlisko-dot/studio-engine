@@ -128,6 +128,12 @@ function buildProduct(shape, seg) {
   } else {
     const m = add(new THREE.SphereGeometry(0.9, seg, Math.round(seg / 2)), 'body'); m.position.y = 0.9;
   }
+  // Exploded-view offsets (world units, +y up, optional x) per part, in build order.
+  const EXPLODE = {
+    cylinder: [[0, 0.22], [0, 0], [0, 0.62], [0, 0.82], [0, 1.12], [0, 0.98], [0.32, 1.12], [0, 1.5], [0, 1.32]],
+    bottle: [[0, 0], [0, 0.04], [0, 0.72]],
+  }[shape] || [];
+  parts.forEach((p, i) => { p.base = p.mesh.position.clone(); p.explode = EXPLODE[i] || [0, 0]; });
   const group = new THREE.Group();
   parts.forEach((p) => group.add(p.mesh));
   return { group, parts };
@@ -321,7 +327,7 @@ export function createStage(container, opts) {
   controls.enableDamping = true; controls.dampingFactor = 0.075; controls.enablePan = false; controls.maxPolarAngle = Math.PI * 0.495; controls.rotateSpeed = 0.7; controls.zoomSpeed = 0.8;
   controls.enableZoom = opts.enableZoom !== false;
   const key = new THREE.DirectionalLight('#ffffff', 2); key.castShadow = true;
-  Object.assign(key.shadow.camera, { left: -3, right: 3, top: 3.4, bottom: -2.2, near: 0.5, far: 60 });
+  Object.assign(key.shadow.camera, { left: -3, right: 3, top: 4.4, bottom: -2.2, near: 0.5, far: 60 });
   key.shadow.bias = -0.0002; key.shadow.normalBias = 0.02; key.shadow.radius = 14; key.shadow.blurSamples = 20; if ('intensity' in key.shadow) key.shadow.intensity = 0.72;
   scene.add(key, key.target); key.target.position.set(0, 0.9, 0);
   const keyBase = new THREE.Vector3();
@@ -384,13 +390,46 @@ export function createStage(container, opts) {
     if (!animate) { camera.position.copy(to.pos); controls.target.copy(to.target); controls.update(); state.tween = null; return; }
     state.tween = { t0: performance.now(), dur: 900, fromP: camera.position.clone(), fromT: controls.target.clone(), to };
   }
+  /** Exploded view, 0 = assembled … 1 = fully apart. Only shapes with several parts move. */
+  function setExplode(t) {
+    t = Math.max(0, Math.min(1.5, Number(t) || 0));
+    if (t === state.explode) return;
+    state.explode = t;
+    for (const p of parts) { if (!p.base) continue; p.mesh.position.set(p.base.x + p.explode[0] * t, p.base.y + p.explode[1] * t, p.base.z); }
+    state.contactDirty = true; invalidateScene();
+  }
+  /**
+   * Place the camera by spherical coordinates around the product (no tween, for scrubbing).
+   * az: radians around Y (0 = front), el: elevation radians, dist: multiple of the framing
+   * distance, ty: target height offset (fraction of the framing size).
+   */
+  function setOrbit({ az = 0.6, el = 0.25, dist = 1, ty = 0, sx = 0, sy = 0 } = {}) {
+    if (!state.center) return;
+    const target = state.center.clone(); target.y += ty * (state.fit / 2.6) * 2;
+    const r = state.fit * dist / state.zoom;
+    camera.position.set(target.x + Math.sin(az) * Math.cos(el) * r, target.y + Math.sin(el) * r, target.z + Math.cos(az) * Math.cos(el) * r);
+    // sx / sy: slide the product across the frame (fractions of the half-frame; +sx = right, +sy = up)
+    // by panning camera and target together, so copy can sit beside or under it.
+    if (sx || sy) {
+      const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * r, halfW = halfH * camera.aspect;
+      const fwd = target.clone().sub(camera.position).normalize();
+      const right = new THREE.Vector3().crossVectors(fwd, camera.up).normalize();
+      const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+      const delta = right.multiplyScalar(-sx * halfW).addScaledVector(up, -sy * halfH);
+      camera.position.add(delta); target.add(delta);
+    }
+    controls.target.copy(target); state.tween = null; controls.update();
+    state.dirty = true;
+  }
   function setShape(shape) {
     state.shape = shape;
     parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); });
     if (model) { disposeTree(model); product.remove(model); model = null; }
     const built = buildProduct(shape, TIERS[tier].seg);
     parts = built.parts; parts.forEach((p) => product.add(p.mesh));
-    applyMaterials(); frameObject(); state.contactDirty = true; invalidateScene();
+    applyMaterials(); frameObject(); // frame the assembled product so exploding never re-zooms
+    const ex = state.explode || 0; state.explode = -1; setExplode(ex);
+    state.contactDirty = true; invalidateScene();
   }
   function setModel(gltfScene, name) {
     parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); }); parts = [];
@@ -420,12 +459,20 @@ export function createStage(container, opts) {
     envTarget = null;
     envTex = null;
   }
+  // With opts.cacheEnv the PMREM target per preset is kept until dispose(), so switching
+  // presets back and forth (scroll stories) does not rebuild the environment each time.
+  const envCache = new Map();
   function setLighting(name) {
     state.lighting = name;
     const def = LIGHT[name] || LIGHT.softbox;
-    disposeEnv();
-    if (def.room) { const r = new RoomEnvironment(); envTarget = pmrem.fromScene(r, 0.03); disposeTree(r); }
-    else { const s = envScene(def); envTarget = pmrem.fromScene(s, 0.025); disposeTree(s); }
+    const cached = opts.cacheEnv ? envCache.get(name) : null;
+    if (cached) { scene.environment = null; envTarget = cached; }
+    else {
+      if (!opts.cacheEnv) disposeEnv(); else scene.environment = null;
+      if (def.room) { const r = new RoomEnvironment(); envTarget = pmrem.fromScene(r, 0.03); disposeTree(r); }
+      else { const s = envScene(def); envTarget = pmrem.fromScene(s, 0.025); disposeTree(s); }
+      if (opts.cacheEnv) envCache.set(name, envTarget);
+    }
     envTex = envTarget.texture;
     scene.environment = envTex; scene.environmentIntensity = def.env;
     keyBase.set(...def.key.pos); key.position.copy(keyBase); key.intensity = def.key.i; key.color.set(def.key.color);
@@ -516,8 +563,14 @@ export function createStage(container, opts) {
   }
   let lastFrameMs = 0;
   /** Render one frame. Returns true while something is still moving / converging. */
+  // OrbitControls damping is per frame, so at 2–5 fps (software GL, weak phones) an orbit glided
+  // for tens of seconds. Scale the factor by real frame time so it settles in the same wall time
+  // as at 60 fps. A gap over 250 ms means the loop was idle, so that frame counts as one 60 fps frame.
+  const DAMP = 0.075; let lastNow = 0;
   function frame(dt) {
     const now = performance.now();
+    const real = lastNow && now - lastNow <= 250 ? now - lastNow : 1000 / 60; lastNow = now;
+    controls.dampingFactor = Math.min(0.9, 1 - Math.pow(1 - DAMP, Math.max(1, real / (1000 / 60))));
     let moved = stepTween(now);
     if (controls.update(dt / 1000)) moved = true;
     if (state.turntable) { product.rotation.y += state.turntable * dt; state.contactDirty = true; moved = true; }
@@ -533,14 +586,20 @@ export function createStage(container, opts) {
     lastFrameMs = performance.now() - t0;
     return moved || (state.finalOn && accum.count < state.samples);
   }
-  async function snapshot({ scale = 2, samples = 0 } = {}) {
+  // yieldBetween: give the main thread back between accumulation samples (only safe on a stage
+  // without its own render loop, e.g. story3d's offscreen still renderer) so a slow GPU does not
+  // block input for the whole still.
+  async function snapshot({ scale = 2, samples = 0, yieldBetween = false } = {}) {
     const prev = state.dpr, maxDim = renderer.capabilities.maxTextureSize || 4096;
     const target = Math.max(0.5, Math.min(prev * scale, 4096 / state.w, 4096 / state.h, maxDim / Math.max(state.w, state.h)));
     renderer.setPixelRatio(target); renderer.setSize(state.w, state.h, false); state.dpr = target; buildComposer();
     const n = Math.max(1, samples || (state.finalOn ? Math.min(state.samples, 32) : 1));
     accum.active = n > 1 || state.finalOn; accum.reset();
     if (state.contactOn) contact.render(scene, [cove, key]);
-    for (let i = 0; i < n; i++) composer.render(0);
+    for (let i = 0; i < n; i++) {
+      if (yieldBetween && i > 0) await new Promise((r) => setTimeout(r, 0));
+      composer.render(0);
+    }
     const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
     state.dpr = prev; resize(state.w, state.h, true); accum.active = state.finalOn; state.dirty = true;
     return blob;
@@ -555,7 +614,7 @@ export function createStage(container, opts) {
     if (model) disposeTree(model);
     if (cove) { cove.geometry.dispose(); cove.material.dispose(); }
     texCache.forEach((t) => t.dispose()); texCache.clear();
-    disposeEnv();
+    if (opts.cacheEnv) { scene.environment = null; envCache.forEach((t) => t.dispose()); envCache.clear(); envTarget = null; envTex = null; } else disposeEnv();
     pmrem.dispose();
     if (key.shadow.map) key.shadow.map.dispose();
     renderer.renderLists.dispose();
@@ -568,7 +627,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose,
+    setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     setFinal(on, samples) { state.finalOn = on; state.samples = samples; if (accum) { accum.active = on; accum.reset(); } state.dirty = true; },

@@ -1,0 +1,265 @@
+{
+  "synthetic": true,
+  "note": "Headless Chromium + SwiftShader (CPU WebGL) on one machine; not real-device or field data.",
+  "machine": {
+    "platform": "Linux-6.12.113+-x86_64-with-glibc2.41",
+    "cpus": 8,
+    "python": "3.13.5"
+  },
+  "date": "2026-12-10 17:00 IST",
+  "runs": [
+    {
+      "page": "index.html",
+      "viewport": "1440x900",
+      "ready_ms": 186,
+      "first_3d_frame_ms": 4225,
+      "dcl": 151,
+      "load": 155,
+      "kb": 2752,
+      "scroll": {
+        "samples": 16,
+        "median_ms": 100,
+        "p95_ms": 466.7,
+        "max_ms": 3283.2,
+        "fps_median": 10.0,
+        "story": {
+          "tier": "high",
+          "reason": null,
+          "frames": 18
+        }
+      },
+      "long_tasks": {
+        "count": 4,
+        "total_ms": 908,
+        "max_ms": 462
+      },
+      "run": 1
+    },
+    {
+      "page": "index.html",
+      "viewport": "390x844",
+      "ready_ms": 106,
+      "first_3d_frame_ms": 724,
+      "dcl": 82,
+      "load": 83,
+      "kb": 2752,
+      "scroll": {
+        "samples": 35,
+        "median_ms": 16.7,
+        "p95_ms": 450,
+        "max_ms": 583.4,
+        "fps_median": 59.9,
+        "story": {
+          "tier": "medium",
+          "reason": null,
+          "frames": 51
+        }
+      },
+      "long_tasks": {
+        "count": 7,
+        "total_ms": 3635,
+        "max_ms": 693
+      },
+      "run": 1
+    },
+    {
+      "page": "catalog.html",
+      "viewport": "1440x900",
+      "ready_ms": 134,
+      "first_3d_frame_ms": null,
+      "dcl": 105,
+      "load": 107,
+      "kb": 2754,
+      "long_tasks": {
+        "count": 4,
+        "total_ms": 710,
+        "max_ms": 472
+      },
+      "run": 1
+    },
+    {
+      "page": "composer.html",
+      "viewport": "1440x900",
+      "ready_ms": 101,
+      "first_3d_frame_ms": 3210,
+      "dcl": 39,
+      "load": 60,
+      "kb": 2804,
+      "long_tasks": {
+        "count": 4,
+        "total_ms": 992,
+        "max_ms": 473
+      },
+      "run": 1
+    },
+    {
+      "page": "index.html",
+      "viewport": "1440x900",
+      "ready_ms": 80,
+      "first_3d_frame_ms": 748,
+      "dcl": 60,
+      "load": 62,
+      "kb": 2752,
+      "scroll": {
+        "samples": 26,
+        "median_ms": 16.7,
+        "p95_ms": 1466.6,
+        "max_ms": 4699.8,
+        "fps_median": 59.9,
+        "story": {
+          "tier": "high",
+          "reason": null,
+          "frames": 29
+        }
+      },
+      "long_tasks": {
+        "count": 2,
+        "total_ms": 5928,
+        "max_ms": 4703
+      },
+      "run": 2
+    },
+    {
+      "page": "index.html",
+      "viewport": "390x844",
+      "ready_ms": 85,
+      "first_3d_frame_ms": 655,
+      "dcl": 58,
+      "load": 60,
+      "kb": 2752,
+      "scroll": {
+        "samples": 42,
+        "median_ms": 16.7,
+        "p95_ms": 350,
+        "max_ms": 583.2,
+        "fps_median": 59.9,
+        "story": {
+          "tier": "medium",
+          "reason": null,
+          "frames": 43
+        }
+      },
+      "long_tasks": {
+        "count": 3,
+        "total_ms": 791,
+        "max_ms": 271
+      },
+      "run": 2
+    },
+    {
+      "page": "catalog.html",
+      "viewport": "1440x900",
+      "ready_ms": 119,
+      "first_3d_frame_ms": null,
+      "dcl": 88,
+      "load": 100,
+      "kb": 2754,
+      "long_tasks": {
+        "count": 4,
+        "total_ms": 749,
+        "max_ms": 535
+      },
+      "run": 2
+    },
+    {
+      "page": "composer.html",
+      "viewport": "1440x900",
+      "ready_ms": 90,
+      "first_3d_frame_ms": 3608,
+      "dcl": 40,
+      "load": 50,
+      "kb": 2804,
+      "long_tasks": {
+        "count": 4,
+        "total_ms": 984,
+        "max_ms": 448
+      },
+      "run": 2
+    },
+    {
+      "page": "index.html",
+      "viewport": "1440x900",
+      "ready_ms": 87,
+      "first_3d_frame_ms": 699,
+      "dcl": 64,
+      "load": 65,
+      "kb": 2752,
+      "scroll": {
+        "samples": 27,
+        "median_ms": 16.7,
+        "p95_ms": 1883.2,
+        "max_ms": 3699.8,
+        "fps_median": 59.9,
+        "story": {
+          "tier": "high",
+          "reason": null,
+          "frames": 32
+        }
+      },
+      "long_tasks": {
+        "count": 2,
+        "total_ms": 8851,
+        "max_ms": 5145
+      },
+      "run": 3
+    },
+    {
+      "page": "index.html",
+      "viewport": "390x844",
+      "ready_ms": 88,
+      "first_3d_frame_ms": 681,
+      "dcl": 63,
+      "load": 65,
+      "kb": 2752,
+      "scroll": {
+        "samples": 41,
+        "median_ms": 16.7,
+        "p95_ms": 516.7,
+        "max_ms": 1100,
+        "fps_median": 59.9,
+        "story": {
+          "tier": "medium",
+          "reason": null,
+          "frames": 43
+        }
+      },
+      "long_tasks": {
+        "count": 4,
+        "total_ms": 1655,
+        "max_ms": 664
+      },
+      "run": 3
+    },
+    {
+      "page": "catalog.html",
+      "viewport": "1440x900",
+      "ready_ms": 132,
+      "first_3d_frame_ms": null,
+      "dcl": 98,
+      "load": 109,
+      "kb": 2754,
+      "long_tasks": {
+        "count": 4,
+        "total_ms": 691,
+        "max_ms": 454
+      },
+      "run": 3
+    },
+    {
+      "page": "composer.html",
+      "viewport": "1440x900",
+      "ready_ms": 87,
+      "first_3d_frame_ms": 3415,
+      "dcl": 35,
+      "load": 44,
+      "kb": 2804,
+      "long_tasks": {
+        "count": 4,
+        "total_ms": 908,
+        "max_ms": 380
+      },
+      "run": 3
+    }
+  ],
+  "browser": "159.0.8154.6"
+}

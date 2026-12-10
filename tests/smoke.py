@@ -22,7 +22,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 # Registry order (catalog). The lab shows studio3d as its hero and leaves the lightweight webgl to the catalog.
-COMPONENT_KEYS = ['studio3d', 'webgl', 'magnet', 'morph', 'material', 'type', 'scroll', 'field', 'spotlight', 'compare', 'marquee', 'counter']
+COMPONENT_KEYS = ['studio3d', 'story3d', 'webgl', 'magnet', 'morph', 'material', 'type', 'scroll', 'field', 'spotlight', 'compare', 'marquee', 'counter']
 LAB_KEYS = [k for k in COMPONENT_KEYS if k != 'webgl']
 VIEWPORTS = [(1440, 1000), (390, 844)]
 results = []  # (name, passed, detail)
@@ -293,7 +293,7 @@ def test_lab(browser, w, h, shots):
         page.keyboard.press('ArrowRight'); page.keyboard.press('ArrowRight')
         f1 = frames_after(page, '[data-fe=studio3d]', f0)
         wait_state(page, '[data-fe=studio3d]', ['static'], 25000)  # damping settles slowly on CI's software GL
-        check(f'[{tag}] 3D orbits by keyboard (paused: frames advance on input, then the damped orbit settles)', f1 > f0 and page.locator('[data-fe=studio3d]').get_attribute('data-fe-state') == 'static', f'{f0}->{f1}')
+        check(f'[{tag}] 3D orbits by keyboard (paused: frames advance on input, then the damped orbit settles)', f1 > f0 and page.locator('[data-fe=studio3d]').get_attribute('data-fe-state') == 'static', f"{f0}->{f1} state={page.locator('[data-fe=studio3d]').get_attribute('data-fe-state')} frames={page.locator('[data-fe=studio3d]').get_attribute('data-fe-frames')}")
 
     # copy ID
     page.locator('[data-copy-id="form/studio3d"]').click()
@@ -426,7 +426,7 @@ def wait_state(page, sel, states, timeout=5000):
 def wait_engine(page, sel, timeout=20000):
     """studio3d loads Three.js lazily; wait until it settled on an engine (three / basic / error)."""
     try:
-        page.wait_for_function("(s)=>{const e=document.querySelector(s);return e&&['three','basic','error'].includes(e.dataset.engine)}", arg=sel, timeout=timeout)
+        page.wait_for_function("(s)=>{const e=document.querySelector(s);return e&&['three','basic','error','none','text'].includes(e.dataset.engine)}", arg=sel, timeout=timeout)
     except Exception:
         pass
     return page.locator(sel).get_attribute('data-engine')
@@ -481,6 +481,8 @@ def test_lifecycle(browser):
             page.locator('#host-marquee .fe-marquee__toggle').click()
         if key == 'webgl' and not (params and (params.get('forceRenderer') == 'none' or params.get('engine') == 'auto')):
             page.locator('#host-webgl .fe-webgl__view').hover()
+        if key == 'story3d':
+            wait_engine(page, '#host-story3d', 60000)
         if key == 'studio3d':
             wait_engine(page, '#host-studio3d')
             page.locator('#host-studio3d').hover()
@@ -492,7 +494,7 @@ def test_lifecycle(browser):
         after = page.evaluate('__fe.snap()')
         check(f'destroy() cleanup: {label}: DOM and classes removed (and destroy twice is safe)', left == {'children': 0, 'cls': '', 'data': 0}, str(left))
         check(f'destroy() cleanup: {label}: listeners/RAF/observers/timers back to baseline', after == before, f'before={before} during={during} after={after}')
-        if label in ('studio3d', 'studio3d/final+glass', 'webgl', 'field', 'scroll', 'magnet', 'spotlight', 'compare', 'marquee', 'counter', 'type/scramble', 'morph/cycle', 'counter/running'):
+        if label in ('studio3d', 'story3d', 'studio3d/final+glass', 'webgl', 'field', 'scroll', 'magnet', 'spotlight', 'compare', 'marquee', 'counter', 'type/scramble', 'morph/cycle', 'counter/running'):
             check(f'destroy() cleanup: {label}: instrumentation saw something to clean (mounted differs from baseline)', during != before, f'before={before} during={during}')
 
     # double mount on the same element is refused, params are validated not thrown
@@ -1401,6 +1403,397 @@ def test_studio3d_fallback(browser):
     ctx.close()
 
 
+# ---------------------------------------------------------------- v0.5: timeline engine
+def test_timeline(browser):
+    errors = []
+    ctx, page = new_page(browser, 1000, 700, errors)
+    open_page(page, 'catalog.html')
+    page.evaluate("window.studioCatalog.handles.forEach(h=>h.destroy())")
+    r = page.evaluate("""async () => {
+      const m = await import('/src/core/timeline.js');
+      const out = {};
+      out.bad = Object.entries(m.easings).filter(([k, f]) => Math.abs(f(0)) > 1e-6 || Math.abs(f(1) - 1) > 1e-6).map(([k]) => k);
+      out.names = Object.keys(m.easings).length;
+      let mx = 0; for (let i = 0; i <= 200; i++) mx = Math.max(mx, m.easings.springBouncy(i / 200)); out.over = mx;
+      let mx2 = 0; for (let i = 0; i <= 200; i++) mx2 = Math.max(mx2, m.spring({ stiffness: 100, damping: 40 })(i / 200)); out.overdamped = mx2;
+      out.bez = m.cubicBezier(0.42, 0, 0.58, 1)(0.5); out.bezEnds = [m.cubicBezier(0.16, 1, 0.3, 1)(0), m.cubicBezier(0.16, 1, 0.3, 1)(1)];
+      out.byArray = m.ease([0.42, 0, 0.58, 1])(0.25).toFixed(4) === m.cubicBezier(0.42, 0, 0.58, 1)(0.25).toFixed(4);
+      out.unknown = m.ease('nope')(0.3);
+      const tl = m.createTimeline().track('x', [{ t: 0, v: 0 }, { t: 2, v: 10 }]).track('arr', [{ t: 0, v: [0, 0] }, { t: 2, v: [2, 4], ease: 'linear' }]).track('s', [{ t: 0, v: 'a' }, { t: 1, v: 'b' }]).track('e', [{ t: 0, v: 0 }, { t: 1, v: 1, ease: 'inQuad' }]);
+      out.dur = tl.duration; out.s1 = tl.sample(1); out.end = tl.sample(9); out.start = tl.sample(-1); out.at = tl.at(0.25).x; out.e = tl.value('e', 0.5);
+      out.unsorted = m.createTimeline().track('y', [{ t: 2, v: 2 }, { t: 0, v: 0 }]).value('y', 1);
+      // time playback, completes and cleans up with its scope
+      const core = await import('/src/core.js');
+      const scope = core.createScope();
+      const seen = [];
+      const raf0 = __fe.snap().raf;
+      const done = await new Promise((res) => { const ctl = m.playTime(m.createTimeline({ duration: 0.25 }).track('v', [{ t: 0, v: 0 }, { t: 0.25, v: 1 }]), { onUpdate: (v) => seen.push(v.v), onComplete: () => res(true) }, scope); setTimeout(() => res(false), 3000); });
+      out.play = { done, first: seen[0], last: seen[seen.length - 1], n: seen.length };
+      const loopSeen = []; const ctl2 = m.playTime(m.createTimeline({ duration: 0.1 }).track('v', [{ t: 0, v: 0 }, { t: 0.1, v: 1 }]), { loop: true, onUpdate: (v) => loopSeen.push(v.v) }, scope);
+      await new Promise((r) => setTimeout(r, 400)); out.loopPlaying = ctl2.playing; out.loopFrames = loopSeen.length;
+      ctl2.seek(0.05); out.seek = loopSeen[loopSeen.length - 1];
+      scope.dispose(); await new Promise((r) => setTimeout(r, 60)); out.rafAfter = __fe.snap().raf - raf0; out.stopped = !ctl2.playing;
+      // scroll-linked playback in a marked scroller
+      const before = __fe.snap();
+      const box = document.createElement('div'); box.setAttribute('data-fe-scroller', ''); box.style.cssText = 'height:300px;overflow:auto'; document.body.append(box);
+      const sec = document.createElement('div'); sec.style.height = '1500px'; box.append(sec);
+      const s2 = core.createScope(); const got = [];
+      const link = m.linkScroll(m.createTimeline({ duration: 4 }).track('k', [{ t: 0, v: 0 }, { t: 4, v: 100 }]), sec, { smoothing: 0, onUpdate: (v, t, p) => got.push([v.k, t, p]) }, s2);
+      out.scroller = m.scrollParent(sec) === box;
+      out.p0 = link.progress;
+      box.scrollTop = 600; await new Promise((r) => setTimeout(r, 120));
+      out.pMid = link.progress; out.kMid = got[got.length - 1][0];
+      box.scrollTop = 99999; await new Promise((r) => setTimeout(r, 120)); out.pEnd = link.progress;
+      const sm = core.createScope(); box.scrollTop = 0; await new Promise((r) => setTimeout(r, 60));
+      const l2 = m.linkScroll(m.createTimeline({ duration: 1 }).track('k', [{ t: 0, v: 0 }, { t: 1, v: 1 }]), sec, { smoothing: 0.2, onUpdate: () => {} }, sm);
+      box.scrollTop = 1200; await new Promise((r) => setTimeout(r, 50)); out.catching = l2.catching && l2.progress < l2.target;
+      await new Promise((r) => setTimeout(r, 2500)); out.caught = !l2.catching && Math.abs(l2.progress - 1) < 1e-3;
+      s2.dispose(); sm.dispose(); box.remove(); await new Promise((r) => setTimeout(r, 60));
+      const after = __fe.snap(); out.leak = after.listeners - before.listeners; out.rafLeak = after.raf - before.raf;
+      return out; }""")
+    check('timeline: every named easing maps 0→0 and 1→1', not r['bad'] and r['names'] >= 25, str(r['bad']) + f" n={r['names']}")
+    check('timeline: bouncy spring overshoots, overdamped spring does not', r['over'] > 1.05 and r['overdamped'] <= 1.0001, f"{r['over']} {r['overdamped']}")
+    check('timeline: cubic-bezier matches CSS ease-in-out at 0.5 and accepts [x1,y1,x2,y2]; unknown easing = linear', abs(r['bez'] - 0.5) < 1e-4 and r['bezEnds'] == [0, 1] and r['byArray'] and abs(r['unknown'] - 0.3) < 1e-9, str(r['bez']))
+    check('timeline: numeric, array and held (string) tracks sample correctly; clamps outside the range', r['dur'] == 2 and r['s1'] == {'x': 5, 'arr': [1, 2], 's': 'b', 'e': 1} and r['end']['x'] == 10 and r['start']['x'] == 0 and r['at'] == 2.5 and abs(r['e'] - 0.25) < 1e-9, str(r['s1']))
+    check('timeline: keys are sorted by time', r['unsorted'] == 1)
+    check('timeline: time playback runs to the end and calls onComplete', r['play']['done'] and r['play']['first'] == 0 and r['play']['last'] == 1 and r['play']['n'] >= 3, str(r['play']))
+    check('timeline: looping playback keeps playing; seek() emits that time', r['loopPlaying'] and r['loopFrames'] > 5 and abs(r['seek'] - 0.5) < 1e-6, f"{r['loopFrames']} {r['seek']}")
+    check('timeline: disposing the scope stops playback (no RAF left)', r['stopped'] and r['rafAfter'] <= 0, str(r['rafAfter']))
+    check('timeline: scroll-linked progress follows a data-fe-scroller container (0 → 0.5 → 1)', r['scroller'] and r['p0'] == 0 and abs(r['pMid'] - 0.5) < 0.01 and abs(r['kMid'] - 50) < 1 and r['pEnd'] == 1, f"{r['pMid']} {r['kMid']} {r['pEnd']}")
+    check('timeline: smoothing makes the playhead chase the scroll, then settle', r['catching'] and r['caught'], f"{r['catching']} {r['caught']}")
+    check('timeline: linkScroll leaves no listeners or RAF after dispose', r['leak'] == 0 and r['rafLeak'] <= 0, f"{r['leak']} {r['rafLeak']}")
+    check('timeline: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
+
+# ---------------------------------------------------------------- v0.5: story3d
+STORY_JS = """async ([params, w, h, dir]) => {
+  document.querySelectorAll('.storyhost-wrap').forEach(n => n.remove());
+  const m = await import('/src/components/story3d.js');
+  const wrap = document.createElement('div'); wrap.className = 'storyhost-wrap'; wrap.setAttribute('data-fe-scroller', '');
+  wrap.style.cssText = `width:${w}px;height:${h}px;overflow:auto;margin:0 auto`;
+  if (dir) wrap.dir = dir;
+  const host = document.createElement('div'); host.id = 'story'; wrap.append(host); document.body.prepend(wrap);
+  window.__chapters = [];
+  window.__story = m.mount(host, { smoothing: 0, ...params, onChapter: (i) => window.__chapters.push(i) });
+  return true; }"""
+
+
+def story_engine(page, timeout=60000):
+    try:
+        page.wait_for_function("['three','none','text'].includes(document.querySelector('#story')?.dataset.engine)", timeout=timeout)
+    except Exception:
+        pass
+    return page.locator('#story').get_attribute('data-engine')
+
+
+def story_scroll(page, frac):
+    page.evaluate("(f)=>{const b=document.querySelector('.storyhost-wrap'); b.scrollTop=(b.scrollHeight-b.clientHeight)*f;}", frac)
+
+
+def test_story3d(browser):
+    errors = []
+    ctx, page = new_page(browser, 1280, 900, errors)
+    open_page(page, 'catalog.html')
+    page.evaluate("window.studioCatalog.handles.forEach(h=>h.destroy()); document.querySelector('main').style.display='none'")
+    before = page.evaluate('__fe.snap()')
+    page.evaluate(STORY_JS, [{}, 1100, 640, None])
+    eng = story_engine(page)
+    host = page.locator('#story')
+    check('story3d: Three.js stage running in scroll mode', eng == 'three' and host.get_attribute('data-mode') == 'scroll', f"{eng} {host.get_attribute('data-mode')}")
+    check('story3d: 5 sample chapters, starts at chapter 0, sample badge shown', host.get_attribute('data-chapters') == '5' and host.get_attribute('data-chapter') == '0' and page.locator('#story .fe-story3d__badge').text_content().strip() == 'Sample copy')
+    hh = page.evaluate("document.querySelector('#story').getBoundingClientRect().height")
+    check('story3d: scroll track = viewport × (1 + (N−1) × chapterLength)', abs(hh - 640 * 5) < 2, str(hh))
+    check('story3d: all chapter text is in the DOM (one article per chapter) and the stage has an accessible name', page.locator('#story .fe-story3d__card').count() == 5 and page.locator('#story .fe-story3d__stage').get_attribute('aria-label') == '3D product story')
+    wait_state(page, '#story', ['static'], 30000)
+    info0 = page.evaluate("window.__story.info().stage")
+    check('story3d: stage reports a tier, triangles and post passes', info0 and (info0['tier'] in ('medium', 'high') or (info0['tier'] == 'low' and host.get_attribute('data-quality-reason') == 'software-gl')) and info0['triangles'] > 10000 and len(info0['passes']) >= 2, str(info0 and {k: info0[k] for k in ('tier', 'triangles')}))
+    op = page.evaluate("[...document.querySelectorAll('#story .fe-story3d__card')].map(c=>+c.style.opacity)")
+    check('story3d: only the active chapter card is visible', op[0] > 0.99 and all(o < 0.01 for o in op[1:]), str(op))
+    story_scroll(page, 0.5)
+    try:
+        page.wait_for_function("document.querySelector('#story').dataset.chapter==='2'", timeout=20000)
+    except Exception:
+        pass
+    check('story3d: scrolling to the middle shows chapter 3 (index 2) and moves the progress bar', host.get_attribute('data-chapter') == '2' and abs(float(host.get_attribute('data-progress')) - 0.5) < 0.02, f"{host.get_attribute('data-chapter')} {host.get_attribute('data-progress')}")
+    d2 = page.evaluate("window.__story.info().stage.distance")
+    check('story3d: chapter 3 camera is further out (exploded view framing)', d2 > info0['distance'] * 1.3, f"{info0['distance']} -> {d2}")
+    tris_mid = page.evaluate("window.__story.info().stage.sceneRev")
+    story_scroll(page, 1)
+    try:
+        page.wait_for_function("document.querySelector('#story').dataset.chapter==='4'", timeout=20000)
+    except Exception:
+        pass
+    check('story3d: the end of the track is the last chapter; onChapter fired in order', host.get_attribute('data-chapter') == '4' and page.evaluate("window.__chapters")[-1] == 4 and page.evaluate("window.__chapters")[0] == 0, str(page.evaluate("window.__chapters")))
+    check('story3d: chapter changes rebuild the scene (lighting/material switches)', page.evaluate("window.__story.info().stage.sceneRev") > tris_mid)
+    # rail
+    dots = page.locator('#story .fe-story3d__dot')
+    check('story3d: one chapter dot per chapter, labelled, current one marked', dots.count() == 5 and 'Chapter 2' in (dots.nth(1).get_attribute('aria-label') or '') and dots.nth(4).get_attribute('aria-current') == 'step')
+    dots.nth(1).click()
+    try:
+        page.wait_for_function("document.querySelector('#story').dataset.chapter==='1'", timeout=20000)
+    except Exception:
+        pass
+    check('story3d: a chapter dot scrolls to its chapter', host.get_attribute('data-chapter') == '1', host.get_attribute('data-chapter'))
+    page.evaluate("window.__story.goTo(3)")
+    try:
+        page.wait_for_function("document.querySelector('#story').dataset.chapter==='3'", timeout=20000)
+    except Exception:
+        pass
+    check('story3d: goTo(i) API', host.get_attribute('data-chapter') == '3')
+    # offscreen pause: scroll the page so the frame leaves the viewport
+    page.evaluate("document.body.append(Object.assign(document.createElement('div'),{className:'spacer',style:'height:3000px'})); window.scrollTo(0, 2500)")
+    wait_state(page, '#story', ['paused-offscreen'], 8000)
+    f0 = int(host.get_attribute('data-fe-frames')); story_scroll(page, 0.1); page.wait_for_timeout(500)
+    check('story3d: pauses off screen (no frames even when its track scrolls)', host.get_attribute('data-fe-state') == 'paused-offscreen' and int(host.get_attribute('data-fe-frames')) == f0, f"{host.get_attribute('data-fe-state')} {f0}->{host.get_attribute('data-fe-frames')}")
+    page.evaluate("window.scrollTo(0,0); document.querySelectorAll('.spacer').forEach(e=>e.remove())")
+    wait_state(page, '#story', ['running', 'static'], 20000)  # IntersectionObserver callbacks arrive late on CI's software GL
+    check('story3d: resumes when back on screen', host.get_attribute('data-fe-state') in ('running', 'static'), host.get_attribute('data-fe-state'))
+    # destroy
+    page.evaluate("window.__story.destroy(); window.__story.destroy()")
+    page.wait_for_timeout(200)
+    left = page.evaluate("(()=>{const h=document.querySelector('#story'); return {children:h.children.length, cls:h.className, data:Object.keys(h.dataset).length, style:h.getAttribute('style'), canvases:document.querySelectorAll('canvas').length}})()")
+    page.evaluate("document.querySelectorAll('.storyhost-wrap').forEach(n=>n.remove())")
+    page.wait_for_timeout(150)
+    after = page.evaluate('__fe.snap()')
+    check('story3d: destroy() restores the host (DOM, classes, data, inline height) and removes the canvas', left == {'children': 0, 'cls': '', 'data': 0, 'style': None, 'canvases': 0}, str(left))
+    check('story3d: destroy() leaves listeners/RAF/observers/timers at baseline', after == before, f'{before} {after}')
+    # GPU: GL-level count (as for studio3d) — with cached environments every texture the stage created is deleted on dispose
+    gpu = page.evaluate("""async () => {
+      const P = WebGL2RenderingContext.prototype, live = { t: new Set(), b: new Set() }, orig = {};
+      for (const [c, d, k] of [['createTexture', 'deleteTexture', 't'], ['createBuffer', 'deleteBuffer', 'b']]) {
+        orig[c] = P[c]; orig[d] = P[d];
+        P[c] = function () { const o = orig[c].call(this); live[k].add(o); return o; };
+        P[d] = function (o) { live[k].delete(o); return orig[d].call(this, o); };
+      }
+      try {
+        const m = await import('/src/render/stage.js'); const box = document.createElement('div'); box.style.cssText = 'position:relative;width:400px;height:300px'; document.body.append(box);
+        const st = m.createStage(box, { cacheEnv: true }); const base = { t: new Set(live.t), b: new Set(live.b) };
+        st.setBackground('#222'); st.resize(400, 300, true); st.setTier('high'); st.setShape('cylinder'); st.setMaterial('carpaint', '');
+        for (const l of ['softbox', 'rim', 'sunset', 'softbox', 'rim']) { st.setLighting(l); st.setExplode(Math.random()); st.setOrbit({ az: 1, el: 0.2, dist: 1.2, sx: 0.3 }); st.frame(16); }
+        const peak = live.t.size; st.dispose(); box.remove();
+        return { peak, texLeft: [...live.t].filter((o) => !base.t.has(o)).length, bufLeft: [...live.b].filter((o) => !base.b.has(o)).length };
+      } finally { for (const k of Object.keys(orig)) P[k] = orig[k]; } }""")
+    check('story3d: stage with cached environments deletes every GL texture it created on dispose (GL-level count)', gpu['peak'] > 10 and gpu['texLeft'] == 0 and gpu['bufLeft'] <= 3, str(gpu))
+    # timeline az unwrap: shortest way round
+    az = page.evaluate("import('/src/components/story3d.js').then(m=>{const tl=m.chapterTimeline([{camera:{az:170},explode:0,ease:'linear'},{camera:{az:-170},explode:1,ease:'linear'}].map(c=>({...c, camera:{el:0,dist:1,ty:0,...c.camera}}))); return [tl.value('az',0.5), tl.value('explode',0.5)]})")
+    check('story3d: camera azimuth takes the short way between chapters (170° → −170° passes 180°)', abs(az[0] - 180) < 1e-6 and abs(az[1] - 0.5) < 1e-6, str(az))
+    check('story3d: no console errors or failed requests', not errors, str(errors[:5]))
+    ctx.close()
+
+    # reduced motion: stills
+    errors = []
+    ctx, page = new_page(browser, 1280, 900, errors)
+    open_page(page, 'catalog.html')
+    page.evaluate("window.studioCatalog.handles.forEach(h=>h.destroy())")
+    set_reduced(page, True)
+    page.evaluate(STORY_JS, [{}, 1000, 640, None])
+    try:
+        page.wait_for_function("document.querySelector('#story').dataset.stills==='5'", timeout=120000)
+    except Exception:
+        pass
+    host = page.locator('#story')
+    imgs = page.evaluate("[...document.querySelectorAll('#story .fe-story3d__still img')].map(i=>[i.naturalWidth>0, i.alt])")
+    check('story3d reduced: renders one still per chapter into a vertical list', host.get_attribute('data-mode') == 'stills' and len(imgs) == 5 and all(a for a, _ in imgs), str(imgs[:2]))
+    check('story3d reduced: stills have descriptive alt text', imgs and imgs[0][1].startswith('Still of chapter 1:'), imgs and imgs[0][1])
+    check('story3d reduced: the GPU context is released after the stills (no canvas left)', page.locator('#story canvas').count() == 0 and not host.get_attribute('style'))
+    set_reduced(page, False)
+    try:
+        page.wait_for_function("document.querySelector('#story').dataset.mode==='scroll'", timeout=10000)
+    except Exception:
+        pass
+    check('story3d: turning reduced motion off rebuilds the scroll mode', host.get_attribute('data-mode') == 'scroll')
+    page.evaluate("window.__story.destroy()")
+    page.evaluate(STORY_JS, [{'engine': 'text'}, 1000, 640, None])
+    check('story3d engine:"text": chapter list without WebGL', host.get_attribute('data-mode') == 'text' and page.locator('#story canvas').count() == 0 and page.locator('#story .fe-story3d__item').count() == 5)
+    page.evaluate("window.__story.destroy()")
+    check('story3d reduced/text: no console errors', not errors, str(errors[:5]))
+    ctx.close()
+
+    # Three.js unavailable → text list
+    errors = []
+    ctx, page = new_page(browser, 1100, 800, errors)
+    ctx.route('**/vendor/three/three.module.js', lambda r: r.abort())
+    open_page(page, 'catalog.html')
+    page.evaluate("window.studioCatalog.handles.forEach(h=>h.destroy())")
+    page.evaluate(STORY_JS, [{}, 900, 600, None])
+    story_engine(page)
+    host = page.locator('#story')
+    check('story3d fallback: Three.js failing to load gives the chapter list with a reason', host.get_attribute('data-mode') == 'text' and host.get_attribute('data-fallback-reason') == 'three-unavailable' and page.locator('#story .fe-story3d__item').count() == 5, f"{host.get_attribute('data-mode')} {host.get_attribute('data-fallback-reason')}")
+    ctx.close()
+
+    # RTL + Hebrew + mobile
+    errors = []
+    ctx, page = new_page(browser, 390, 844, errors)
+    open_page(page, 'catalog.html?dir=rtl')
+    page.evaluate("window.studioCatalog.handles.forEach(h=>h.destroy()); document.querySelector('main').style.display='none'")
+    he = page.evaluate("import('/src/i18n.js').then(m=>{const p=m.demoParams('story3d','he',()=>{}); return p})")
+    page.evaluate(STORY_JS, [he, 390, 700, 'rtl'])
+    story_engine(page)
+    wait_state(page, '#story', ['static'], 30000)
+    geo = page.evaluate("""(()=>{ const s=document.querySelector('#story'); const st=s.querySelector('.fe-story3d__stage').getBoundingClientRect(); const card=s.querySelector('.fe-story3d__card[data-active]').getBoundingClientRect(); const rail=s.querySelector('.fe-story3d__rail').getBoundingClientRect();
+      return {dir:getComputedStyle(s).direction, title:s.querySelector('.fe-story3d__card[data-active] h3').textContent, cardBottomHalf: card.top > st.top + st.height*0.45, railLeft: rail.left < st.left + st.width/2, origin:getComputedStyle(s.querySelector('.fe-story3d__progress i')).transformOrigin, overflow: document.documentElement.scrollWidth > innerWidth}; })()""")
+    check('story3d RTL: Hebrew copy, direction rtl, rail at the inline end (left)', geo['dir'] == 'rtl' and geo['title'] == 'אובייקט אחד, מכל זווית' and geo['railLeft'], str(geo))
+    check('story3d mobile: copy sits in the lower part of the stage, no horizontal overflow', geo['cardBottomHalf'] and not geo['overflow'], str(geo))
+    check('story3d RTL: progress bar grows from the right', geo['origin'].startswith('390') or geo['origin'].split(' ')[0] not in ('0px',), geo['origin'])
+    check('story3d RTL/mobile: no console errors', not errors, str(errors[:5]))
+    ctx.close()
+
+
+# ---------------------------------------------------------------- v0.5: composer + export
+def zip_relative_imports_ok(z, prefix):
+    names = set(z.namelist())
+    bad = []
+    for n in names:
+        if not n.endswith('.js'):
+            continue
+        src = z.read(n).decode('utf-8', 'replace')
+        is_render = n.endswith('src/composer/render.js')
+        specs = re.findall(r"""(?:^|[;\s])(?:import|export)\s[^'"`;]*?from\s*['"](\.[^'"]+)['"]""", src)
+        if not is_render:
+            specs += re.findall(r"""import\(\s*['"](\.[^'"]+)['"]\s*\)""", src)
+        for s in specs:
+            target = os.path.normpath(os.path.join(os.path.dirname(n), s)).replace(os.sep, '/')
+            if target not in names:
+                bad.append(f'{n} -> {s}')
+    return bad
+
+
+def test_composer(browser, shots):
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.removeItem('studio-composer:v1')")
+    open_page(page, 'composer.html')
+    secs = page.locator('#cx-site > .cx-sec')
+    check('composer: demo template renders 10 sections in the list and the preview', page.locator('#cx-sections > li').count() == 10 and secs.count() == 10)
+    page.wait_for_function("document.querySelectorAll('#cx-site .cx-slot').length === [...document.querySelectorAll('#cx-site .cx-slot')].filter(s=>s.dataset.fe).length", timeout=20000)
+    check('composer: every component section mounted its component', page.evaluate("[...document.querySelectorAll('#cx-site .cx-slot')].map(s=>s.dataset.fe).join(',')") == 'studio3d,type,story3d,compare,counter,marquee,magnet')
+    check('composer: template copy is labelled as sample copy', 'sample' in page.locator('#cx-site .cx-sec--header').inner_text().lower() and 'sample' in page.locator('#cx-site .cx-sec--counter').inner_text().lower())
+    order = lambda: page.evaluate("[...document.querySelectorAll('#cx-site > .cx-sec')].map(s=>s.dataset.type).join(',')")
+    o0 = order()
+    page.locator('#cx-sections > li').nth(2).locator('[data-act=down]').click()
+    o1 = order()
+    check('composer: ↓ moves a section in the list and in the live preview (without remounting)', o1.split(',')[2:4] == o0.split(',')[2:4][::-1] and page.locator('#cx-sections > li').nth(3).locator('b').inner_text() == 'Kinetic statement', o1)
+    check('composer: focus stays on the moved section\'s control', page.evaluate("document.activeElement.closest('[data-sec-uid]')?.querySelector('b').textContent") == 'Kinetic statement')
+    page.locator('#cx-sections > li').nth(3).locator('[data-act=up]').click()
+    check('composer: ↑ moves it back', order() == o0)
+    page.locator('#cx-sections > li').nth(7).locator('[data-act=remove]').click()
+    check('composer: remove deletes the section from list and preview', page.locator('#cx-sections > li').count() == 9 and 'marquee' not in order() and 'Removed' in page.locator('#status').inner_text())
+    page.locator('#cx-add-type').select_option('marquee'); page.locator('#cx-add').click()
+    check('composer: add inserts a section after the selected one and selects it', page.locator('#cx-sections > li').count() == 10 and 'marquee' in order() and page.locator('#cx-editor h2').inner_text() == 'Marquee')
+    # edit copy
+    print('INFO composer order after add:', order())
+    page.locator('#cx-sections > li').nth(order().split(',').index('hero3d')).locator('[data-act=select]').click()
+    inp = page.locator('#cx-editor [data-copy=heading][data-lang=en]')
+    page.evaluate("(()=>{const s=document.querySelector('#cx-site .cx-sec--hero3d [data-fe]'); if(s) s.dataset.testMark='1';})()")
+    inp.fill('Edited heading for the test')
+    page.wait_for_function("document.querySelector('#cx-site .cx-sec--hero3d h1')?.textContent==='Edited heading for the test'", timeout=20000)
+    check('composer: editing copy updates the live preview', page.locator('#cx-site .cx-sec--hero3d h1').inner_text() == 'Edited heading for the test')
+    check('composer: a heading edit patches the text in place (the 3D view is not remounted)', page.evaluate("document.querySelector('#cx-site .cx-sec--hero3d [data-fe]')?.dataset.testMark==='1'"))
+    # params
+    page.locator('#cx-editor [data-param=material]').select_option('glass')
+    page.wait_for_function("document.querySelector('#cx-site .cx-sec--hero3d .fe-studio3d')?.dataset.material==='glass'", timeout=8000)
+    check('composer: params editor (generated from meta.params) changes the component', page.locator('#cx-site .cx-sec--hero3d .fe-studio3d').get_attribute('data-material') == 'glass')
+    check('composer: copy-driven params are not duplicated in the params editor', page.locator('#cx-editor [data-param=label]').count() == 0 and page.locator('#cx-editor [data-param=onModelLoad]').count() == 0)
+    # bad JSON keeps the last valid value
+    page.locator('#cx-sections > li').nth(order().split(',').index('counter')).locator('[data-act=select]').click()
+    ta = page.locator('#cx-editor [data-copy=items][data-lang=en]')
+    ta.fill('[{"value": 1, "label": ')
+    check('composer: invalid JSON is flagged and not applied', ta.get_attribute('aria-invalid') == 'true' and page.locator('#cx-editor .cx-err').first.is_visible())
+    ta.fill('[{"value": 42, "label": "Test figure"}]')
+    page.wait_for_function("document.querySelector('#cx-site .cx-sec--counter')?.textContent.includes('Test figure')", timeout=6000)
+    check('composer: valid JSON is applied to the preview', 'Test figure' in page.locator('#cx-site .cx-sec--counter').inner_text())
+    # Hebrew / RTL page
+    page.locator('#cx-lang').select_option('he')
+    page.wait_for_timeout(400)
+    check('composer: Hebrew page language flips the preview to RTL with Hebrew copy', page.locator('#cx-site').get_attribute('dir') == 'rtl' and page.locator('#cx-site .cx-sec--hero3d h1').inner_text() == 'עמוד מוצר שמורכב מחלקים')
+    check('composer: the copy editor switches to the Hebrew fields (RTL inputs)', page.locator('#cx-editor [data-lang=he]').count() > 0 and page.locator('#cx-editor [data-lang=he]').first.get_attribute('dir') == 'rtl')
+    # persistence
+    open_page(page, 'composer.html')
+    check('composer: the page is saved locally and restored on reload', page.locator('#cx-lang').input_value() == 'he' and page.locator('#cx-sections > li').count() == 10)
+    # composer UI in Hebrew
+    page.locator('#dir').click(); page.wait_for_timeout(300)
+    check('composer: its own UI follows the RTL toggle', page.evaluate("document.documentElement.dir") == 'rtl' and page.locator('#cx-export').inner_text() == 'ייצוא אתר (zip)')
+    assert_geometry(page, 'composer RTL 1440')
+    if shots:
+        page.screenshot(path=str(Path(shots) / 'composer-1440-rtl.png'))
+    page.locator('#dir').click(); page.wait_for_timeout(300)
+    # export (Hebrew page)
+    with page.expect_download(timeout=90000) as dl:
+        page.locator('#cx-export').click()
+    data = Path(dl.value.path()).read_bytes()
+    z = zipfile.ZipFile(io.BytesIO(data))
+    names = z.namelist()
+    check('composer export: a valid ZIP (CRC verified) of a studio-site/ folder', z.testzip() is None and all(n.startswith('studio-site/') for n in names), str(names[:3]))
+    need = ['index.html', 'site.json', 'README.txt', 'src/composer/render.js', 'src/core.js', 'src/core/timeline.js', 'src/components/story3d.js', 'src/render/stage.js', 'vendor/three/LICENSE', 'vendor/three/three.module.js', 'src/styles/site.css']
+    check('composer export: contains the page, config, readme, runtime, used components, Three.js + LICENSE', all('studio-site/' + n in names for n in need), str([n for n in need if 'studio-site/' + n not in names]))
+    check('composer export: unused modules are left out (no lab/catalog/composer UI, no unused components)', not any(n.endswith(x) for n in names for x in ('src/lab.js', 'src/catalog.js', 'src/composer.js', 'components/field.js', 'components/spotlight.js', 'src/registry.js', 'src/composer/export.js')), str([n for n in names if 'field' in n or 'registry' in n]))
+    check('composer export: every relative import in the exported JS resolves inside the ZIP', not zip_relative_imports_ok(z, 'studio-site/'), str(zip_relative_imports_ok(z, 'studio-site/')[:4]))
+    idx = z.read('studio-site/index.html').decode()
+    check('composer export: index.html is Hebrew/RTL and embeds the site config', 'lang="he" dir="rtl"' in idx and 'id="site-data"' in idx and 'src="http' not in idx and "from 'http" not in idx)
+    # serve the extracted site and open it
+    tmp = tempfile.mkdtemp(prefix='studio-site-')
+    z.extractall(tmp)
+    site_root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(site_root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    serrors = []
+    sctx, sp = new_page(browser, 1440, 900, serrors)
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=15000)
+    try:
+        sp.wait_for_function("document.querySelector('.fe-studio3d')?.dataset.engine==='three' && document.querySelector('.fe-story3d')?.dataset.engine==='three'", timeout=60000)
+    except Exception:
+        pass
+    mounted = sp.evaluate("[...document.querySelectorAll('[data-fe]')].map(e=>e.dataset.fe).join(',')")
+    check('exported site: runs from a plain static server; all components mount (3D on Three.js)', sorted(mounted.split(',')) == sorted('studio3d,type,story3d,compare,counter,marquee,magnet'.split(',')) and sp.locator('.fe-studio3d').get_attribute('data-engine') == 'three', mounted)
+    check('exported site: Hebrew RTL page', sp.evaluate("document.documentElement.dir") == 'rtl' and sp.locator('h1').first.inner_text() == 'עמוד מוצר שמורכב מחלקים')
+    if shots:
+        sp.screenshot(path=str(Path(shots) / 'export-1440-he.png'))
+    sp.locator('.cx-lang').click(); sp.wait_for_timeout(500)
+    check('exported site: the language switch rebuilds it in English/LTR', sp.evaluate("document.documentElement.dir") == 'ltr' and sp.locator('h1').first.inner_text() == 'Edited heading for the test')
+    check('exported site: no console errors, no failed requests (fully offline-capable)', not serrors, str(serrors[:5]))
+    sctx.close()
+    # mobile export view
+    m_errors = []
+    mctx, mp = new_page(browser, 390, 844, m_errors)
+    mp.goto(url); mp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=15000)
+    mp.wait_for_timeout(1500)
+    check('exported site 390px: no horizontal overflow', not mp.evaluate("document.documentElement.scrollWidth > innerWidth"))
+    mctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    # export without 3D sections ships no Three.js
+    page.evaluate("(()=>{const c=window.studioComposer; for (const s of [...c.site.sections]) if (s.type==='hero3d'||s.type==='story') c.remove(s.uid);})()")
+    with page.expect_download(timeout=60000) as dl2:
+        page.locator('#cx-export').click()
+    z2 = zipfile.ZipFile(io.BytesIO(Path(dl2.value.path()).read_bytes()))
+    check('composer export: a page without 3D sections ships without Three.js', not any('vendor/three' in n or 'stage.js' in n for n in z2.namelist()) and not zip_relative_imports_ok(z2, 'studio-site/'), str(len(z2.namelist())))
+    page.locator('#cx-reset').click(); page.wait_for_timeout(400)
+    check('composer: reset restores the template', page.locator('#cx-sections > li').count() == 10 and page.locator('#cx-lang').input_value() == 'en')
+    check('composer: no console errors or failed requests', not errors, str(errors[:5]))
+    ctx.close()
+    # mobile composer
+    errors = []
+    ctx, page = new_page(browser, 390, 844, errors)
+    open_page(page, 'composer.html')
+    page.locator('[data-device=mobile]').click()
+    check('composer 390px: panel stacks above the preview, no horizontal overflow', not page.evaluate("document.documentElement.scrollWidth > innerWidth") and page.evaluate("document.querySelector('.cx-panel').getBoundingClientRect().bottom <= document.querySelector('.cx-stage').getBoundingClientRect().top + 1"))
+    if shots:
+        page.screenshot(path=str(Path(shots) / 'composer-390.png'), full_page=False)
+    check('composer 390px: no console errors', not errors, str(errors[:5]))
+    ctx.close()
+
+
 # ---------------------------------------------------------------- file:// banner
 def test_file_banner(browser):
     errors = []
@@ -1430,15 +1823,17 @@ def main():
             options['executable_path'] = os.environ['CHROMIUM_PATH']
         browser = p.chromium.launch(**options)
         print('Browser:', browser.version)
+        only = set(filter(None, os.environ.get('ONLY', '').split(',')))  # e.g. ONLY=story3d,composer for a quick subset
+        run = lambda name: not only or name in only
         for w, h in VIEWPORTS:
-            test_lab(browser, w, h, shots)
-            test_catalog(browser, w, h, shots)
-        test_lifecycle(browser)
-        test_features(browser)
-        test_editor(browser, shots)
-        test_studio3d(browser)
-        test_studio3d_fallback(browser)
-        test_file_banner(browser)
+            if run('lab'): test_lab(browser, w, h, shots)
+            if run('catalog'): test_catalog(browser, w, h, shots)
+        steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
+                 ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('banner', lambda: test_file_banner(browser))]
+        for name, fn in steps:
+            if run(name):
+                fn()
         browser.close()
     failed = [r for r in results if not r[1]]
     print(f'\n{len(results) - len(failed)}/{len(results)} checks passed')

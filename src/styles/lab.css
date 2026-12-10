@@ -102,3 +102,6 @@ h1 em{font-weight:400;font-style:normal;color:var(--accent)}
 .more[open] summary{margin-bottom:12px}
 @media(max-width:900px){.card .split{grid-template-columns:1fr}.card .split .demo{border-inline-end:0;border-bottom:1px solid var(--line)}.card .side{max-height:none}}
 .tile--short .slot>.fe{min-height:240px}
+.storybox{width:100%;height:min(78vh,720px);overflow:auto;overscroll-behavior:contain;border-radius:inherit;scrollbar-width:thin}
+.storybox:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.storybox>.slot{min-height:0}
