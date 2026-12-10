@@ -53,9 +53,10 @@ function rebuildPreview() {
   for (const s of site.sections) mountPart(s);
   markSelected();
 }
-function refreshSection(u) {
+function refreshSection(u, full) {
   const sec = site.sections.find((s) => s.uid === u); const old = parts.get(u);
   if (!sec) return;
+  if (!full && old && old.patchCopy && old.patchCopy(sec, site.lang)) { markSelected(); return; }
   const scroller = $('cx-preview'), top = scroller.scrollTop;
   const next = old ? old.el.nextSibling : null;
   if (old) old.destroy();

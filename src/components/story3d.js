@@ -283,13 +283,30 @@ export function mount(el, params) {
         const t = link.progress * Math.max(0, N - 1);
         active = -1; apply(tl.sample(t), t);
         let slow = 0, lastStep = 0;
+        // Idle warm-up: build the other chapters' lighting environments one at a time, never while
+        // the user is scrubbing, so entering a chapter does not stall on environment generation.
+        // (Material shader warm-up was tried and removed: on software GL a full renderer.compile() was a
+        // 5–7 s task that landed inside the first scroll; see docs/performance.md.)
+        const toWarm = [...new Set(chapters.map((c) => c.lighting))].map((l) => () => stage.warmLighting(l));
+        let warmT = 0;
+        const later = (ms) => { warmT = setTimeout(warm, ms); };
+        const warm = () => {
+          warmT = 0;
+          if (!stage || s.disposed || !toWarm.length) return;
+          if (link.catching || document.hidden) { later(500); return; }
+          toWarm.shift()(); later(250);
+        };
+        later(800); s.add(() => clearTimeout(warmT));
         loop = createRenderLoop(el, {
           draw: (now, dt) => {
             if (!stage) return;
             stage.frame(dt); poster.hidden = true;
             if (p.quality === 'auto' && link.catching) {
-              slow = stage.frameMs > 45 ? slow + 1 : Math.max(0, slow - 1);
-              if (slow > 20 && tier !== 'low' && now - lastStep > 3000) { tier = tier === 'high' ? 'medium' : 'low'; stage.setTier(tier); el.dataset.tier = tier; el.dataset.qualityReason = 'slow-frames'; slow = 0; lastStep = now; }
+              // Weighted by how slow: a 45–120 ms frame adds 1, a frame over 120 ms adds 4. Scroll stories
+              // draw few frames (only while catching up), so waiting for 20 slow frames never triggered.
+              const fm = stage.frameMs;
+              slow = fm > 120 ? slow + 4 : fm > 45 ? slow + 1 : Math.max(0, slow - 1);
+              if (slow >= 10 && tier !== 'low' && now - lastStep > 1500) { tier = tier === 'high' ? 'medium' : 'low'; stage.setTier(tier); el.dataset.tier = tier; el.dataset.qualityReason = 'slow-frames'; slow = 0; lastStep = now; }
             }
           },
           animating: () => !!link && link.catching,

@@ -293,7 +293,7 @@ def test_lab(browser, w, h, shots):
         page.keyboard.press('ArrowRight'); page.keyboard.press('ArrowRight')
         f1 = frames_after(page, '[data-fe=studio3d]', f0)
         wait_state(page, '[data-fe=studio3d]', ['static'], 25000)  # damping settles slowly on CI's software GL
-        check(f'[{tag}] 3D orbits by keyboard (paused: frames advance on input, then the damped orbit settles)', f1 > f0 and page.locator('[data-fe=studio3d]').get_attribute('data-fe-state') == 'static', f'{f0}->{f1}')
+        check(f'[{tag}] 3D orbits by keyboard (paused: frames advance on input, then the damped orbit settles)', f1 > f0 and page.locator('[data-fe=studio3d]').get_attribute('data-fe-state') == 'static', f"{f0}->{f1} state={page.locator('[data-fe=studio3d]').get_attribute('data-fe-state')} frames={page.locator('[data-fe=studio3d]').get_attribute('data-fe-frames')}")
 
     # copy ID
     page.locator('[data-copy-id="form/studio3d"]').click()
@@ -1688,9 +1688,11 @@ def test_composer(browser, shots):
     print('INFO composer order after add:', order())
     page.locator('#cx-sections > li').nth(order().split(',').index('hero3d')).locator('[data-act=select]').click()
     inp = page.locator('#cx-editor [data-copy=heading][data-lang=en]')
+    page.evaluate("(()=>{const s=document.querySelector('#cx-site .cx-sec--hero3d [data-fe]'); if(s) s.dataset.testMark='1';})()")
     inp.fill('Edited heading for the test')
-    page.wait_for_function("document.querySelector('#cx-site .cx-sec--hero3d h1')?.textContent==='Edited heading for the test'", timeout=5000)
+    page.wait_for_function("document.querySelector('#cx-site .cx-sec--hero3d h1')?.textContent==='Edited heading for the test'", timeout=20000)
     check('composer: editing copy updates the live preview', page.locator('#cx-site .cx-sec--hero3d h1').inner_text() == 'Edited heading for the test')
+    check('composer: a heading edit patches the text in place (the 3D view is not remounted)', page.evaluate("document.querySelector('#cx-site .cx-sec--hero3d [data-fe]')?.dataset.testMark==='1'"))
     # params
     page.locator('#cx-editor [data-param=material]').select_option('glass')
     page.wait_for_function("document.querySelector('#cx-site .cx-sec--hero3d .fe-studio3d')?.dataset.material==='glass'", timeout=8000)

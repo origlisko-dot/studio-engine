@@ -15,6 +15,9 @@ const LOADERS = {
   magnet: () => import('../components/magnet.js'),
 };
 
+// Section types whose copy is not only a heading block in front of the component.
+const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story']);
+
 const txt = (v) => (typeof v === 'string' ? v : '');
 
 /** Copy for a section in `lang`, falling back to English per field. */
@@ -43,7 +46,7 @@ export function renderSection(sec, lang, opts = {}) {
     if (c.body) box.append(h('p', { class: 'cx-body' }, txt(c.body)));
     return box.childNodes.length ? box : null;
   };
-  let slot = null;
+  let slot = null, headEl = null;
   switch (sec.type) {
     case 'header': {
       inner.append(h('b', { class: 'cx-brand' }, txt(c.brand)), c.note ? h('span', { class: 'cx-note' }, txt(c.note)) : '');
@@ -68,15 +71,37 @@ export function renderSection(sec, lang, opts = {}) {
       break;
     }
     default: {
-      const hd = head(); if (hd) inner.append(hd);
+      const hd = head(); if (hd) inner.append(hd); headEl = hd;
       slot = h('div', { class: 'cx-slot' }); inner.append(slot);
     }
   }
   let handle = null, dead = false;
+  let params = def.component ? def.toParams(c, sec.params || {}, lang) : null;
   const ready = !def.component ? Promise.resolve() : (LOADERS[def.component] ? LOADERS[def.component]() : Promise.reject(new Error('no loader')))
-    .then((mod) => { if (dead) return; handle = mod.mount(slot, def.toParams(c, sec.params || {}, lang)); })
+    .then((mod) => { if (dead) return; handle = mod.mount(slot, params); })
     .catch((e) => { if (!dead) { console.error(`composer: ${sec.type} failed`, e); slot.textContent = `${def.label} could not load.`; } });
-  return { el, ready, handle: () => handle, destroy() { dead = true; if (handle) { handle.destroy(); handle = null; } el.remove(); } };
+  /**
+   * Apply a copy edit without remounting the component when only the heading block (and the
+   * component's accessible label) changed. Remounting a 3D section creates a new WebGL context,
+   * which takes seconds on software GL, so typing a heading must not do it. Returns false when
+   * the edit needs a full remount (any other component parameter changed).
+   */
+  function patchCopy(nextSec, nextLang) {
+    if (dead || nextLang !== lang || !def.component || NO_PATCH.has(sec.type)) return false;
+    const nc = copyOf(nextSec, nextLang);
+    const np = def.toParams(nc, nextSec.params || {}, nextLang);
+    if (Object.values(np).some((v) => typeof v === 'function')) return false;
+    const strip = (o) => JSON.stringify({ ...o, label: undefined });
+    if (strip(np) !== strip(params)) return false;
+    Object.assign(c, nc); for (const k of Object.keys(c)) if (!(k in nc)) delete c[k];
+    const hd = head();
+    if (headEl && hd) headEl.replaceWith(hd); else if (headEl) headEl.remove(); else if (hd) inner.prepend(hd);
+    headEl = hd;
+    if (np.label !== params.label) slot.querySelectorAll('[aria-label]').forEach((n) => { if (n.getAttribute('aria-label') === params.label) n.setAttribute('aria-label', np.label); });
+    params = np;
+    return true;
+  }
+  return { el, ready, handle: () => handle, patchCopy, destroy() { dead = true; if (handle) { handle.destroy(); handle = null; } el.remove(); } };
 }
 
 /**

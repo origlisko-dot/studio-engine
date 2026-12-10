@@ -479,6 +479,17 @@ export function createStage(container, opts) {
     state.contactDirty = true;
     invalidateScene();
   }
+  // Build and cache a preset's environment without switching to it (cacheEnv only). Story
+  // components call this in idle time so the first scroll into a chapter does not stall on PMREM.
+  function warmLighting(name) {
+    if (!opts.cacheEnv || envCache.has(name) || !LIGHT[name]) return false;
+    const def = LIGHT[name];
+    let target;
+    if (def.room) { const r = new RoomEnvironment(); target = pmrem.fromScene(r, 0.03); disposeTree(r); }
+    else { const sc = envScene(def); target = pmrem.fromScene(sc, 0.025); disposeTree(sc); }
+    envCache.set(name, target);
+    return true;
+  }
   function buildComposer() {
     if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
     const T = TIERS[tier];
@@ -563,8 +574,14 @@ export function createStage(container, opts) {
   }
   let lastFrameMs = 0;
   /** Render one frame. Returns true while something is still moving / converging. */
+  // OrbitControls damping is per frame, so at 2–5 fps (software GL, weak phones) an orbit glided
+  // for tens of seconds. Scale the factor by real frame time so it settles in the same wall time
+  // as at 60 fps. A gap over 250 ms means the loop was idle, so that frame counts as one 60 fps frame.
+  const DAMP = 0.075; let lastNow = 0;
   function frame(dt) {
     const now = performance.now();
+    const real = lastNow && now - lastNow <= 250 ? now - lastNow : 1000 / 60; lastNow = now;
+    controls.dampingFactor = Math.min(0.9, 1 - Math.pow(1 - DAMP, Math.max(1, real / (1000 / 60))));
     let moved = stepTween(now);
     if (controls.update(dt / 1000)) moved = true;
     if (state.turntable) { product.rotation.y += state.turntable * dt; state.contactDirty = true; moved = true; }
@@ -615,7 +632,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose, setExplode, setOrbit,
+    setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose, setExplode, setOrbit, warmLighting,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     setFinal(on, samples) { state.finalOn = on; state.samples = samples; if (accum) { accum.active = on; accum.reset(); } state.dirty = true; },
