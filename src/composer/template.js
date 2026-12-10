@@ -52,3 +52,54 @@ export const DEMO_TEMPLATE = {
       he: { text: 'תבנית הדגמה שנבנתה עם Studio Engine. כל הטקסט בעמוד הוא לדוגמה.' } } },
   ],
 };
+
+// v0.6 (D-032): a darker "launch" template that uses the v0.6 materials and lighting (obsidian,
+// pearl, frosted; noir and gallery) plus the specs and quote sections. Also sample copy only:
+// the quote is labelled as a placeholder and the spec values are examples, not product data.
+export const LAUNCH_TEMPLATE = {
+  version: 1,
+  lang: 'en',
+  theme: 'dark',
+  accent: '#9cc4ff',
+  title: { en: 'Sample launch page — Studio Engine demo', he: 'עמוד השקה לדוגמה — הדגמת Studio Engine' },
+  sections: [
+    { uid: 'l1', type: 'header', params: {}, copy: {
+      en: { brand: 'SAMPLE / LAUNCH', note: 'Launch template · all copy is sample text' },
+      he: { brand: 'השקה / לדוגמה', note: 'תבנית השקה · כל הטקסטים לדוגמה' } } },
+    { uid: 'l2', type: 'hero3d', params: { shape: 'bottle', material: 'obsidian', lighting: 'noir', camera: 'hero', turntable: true }, copy: {
+      en: { eyebrow: 'Sample launch', heading: 'Darker. Quieter. Sharper.', body: 'Placeholder copy for a launch page. One object, one hard light, nothing else on stage.' },
+      he: { eyebrow: 'השקה לדוגמה', heading: 'כהה יותר. שקט יותר. חד יותר.', body: 'טקסט ממלא לעמוד השקה. אובייקט אחד, אור קשה אחד, ושום דבר אחר על הבמה.' } } },
+    { uid: 'l3', type: 'statement', params: { effect: 'rise' }, copy: {
+      en: { text: 'Made to be looked at.', body: 'Sample copy for the kinetic line.', replayLabel: 'Replay' },
+      he: { text: 'נוצר כדי שיסתכלו עליו.', body: 'טקסט לדוגמה לשורה בתנועה.', replayLabel: 'הפעלה חוזרת' } } },
+    { uid: 'l4', type: 'story', params: { shape: 'bottle' }, copy: {
+      en: { heading: '', sampleLabel: 'Sample copy', chapters: [
+        { eyebrow: '01 / Silhouette', title: 'Out of the dark', body: 'Sample copy: a single strip light draws the outline.', lighting: 'noir', material: 'obsidian', explode: 0, camera: { az: 30, el: 8, dist: 1.0, ty: 0 } },
+        { eyebrow: '02 / Surface', title: 'Pearl under gallery light', body: 'Sample copy: an even overhead light shows the finish.', lighting: 'gallery', material: 'pearl', explode: 0, camera: { az: -35, el: 14, dist: 0.9, ty: 0.06 }, ease: 'inOutCubic' },
+        { eyebrow: '03 / Inside', title: 'Every part, separated', body: 'Sample copy: the exploded view explains the build.', lighting: 'gallery', material: 'frosted', explode: 1, camera: { az: 60, el: 16, dist: 1.6, ty: 0.2 }, ease: 'inOutQuart' },
+        { eyebrow: '04 / Ready', title: 'Back together', body: 'Sample copy: end on the assembled object.', lighting: 'noir', material: 'obsidian', explode: 0, camera: { az: 190, el: 6, dist: 1.1, ty: 0 }, ease: 'spring' },
+      ] },
+      he: { heading: '', sampleLabel: 'טקסט לדוגמה', chapters: [
+        { eyebrow: '01 / צללית', title: 'מתוך החושך', body: 'טקסט לדוגמה: פס אור אחד משרטט את קו המתאר.', lighting: 'noir', material: 'obsidian', explode: 0, camera: { az: 30, el: 8, dist: 1.0, ty: 0 } },
+        { eyebrow: '02 / משטח', title: 'פנינה באור גלריה', body: 'טקסט לדוגמה: אור עליון אחיד מראה את הגימור.', lighting: 'gallery', material: 'pearl', explode: 0, camera: { az: -35, el: 14, dist: 0.9, ty: 0.06 }, ease: 'inOutCubic' },
+        { eyebrow: '03 / פנים', title: 'כל חלק בנפרד', body: 'טקסט לדוגמה: התצוגה המפורקת מסבירה את המבנה.', lighting: 'gallery', material: 'frosted', explode: 1, camera: { az: 60, el: 16, dist: 1.6, ty: 0.2 }, ease: 'inOutQuart' },
+        { eyebrow: '04 / מוכן', title: 'שוב בשלמותו', body: 'טקסט לדוגמה: סיימו על האובייקט המורכב.', lighting: 'noir', material: 'obsidian', explode: 0, camera: { az: 190, el: 6, dist: 1.1, ty: 0 }, ease: 'spring' },
+      ] } } },
+    { uid: 'l5', type: 'specs', params: {}, copy: {
+      en: { heading: 'Sample specifications', body: 'Example rows. Replace every value with checked product data.', note: 'All values above are examples, not measurements.', rows: [
+        { label: 'Material', value: 'Sample value' }, { label: 'Finish', value: 'Sample value' }, { label: 'Height', value: '000 mm (example)' }, { label: 'Weight', value: '000 g (example)' }] },
+      he: { heading: 'מפרט לדוגמה', body: 'שורות לדוגמה. החליפו כל ערך בנתון מוצר בדוק.', note: 'כל הערכים למעלה הם דוגמה, לא מדידות.', rows: [
+        { label: 'חומר', value: 'ערך לדוגמה' }, { label: 'גימור', value: 'ערך לדוגמה' }, { label: 'גובה', value: '000 מ״מ (דוגמה)' }, { label: 'משקל', value: '000 גרם (דוגמה)' }] } } },
+    { uid: 'l6', type: 'quote', params: {}, copy: {
+      en: { text: 'Sample quote. Replace it with a real, approved quote or remove this section.', cite: 'Placeholder name, placeholder role' },
+      he: { text: 'ציטוט לדוגמה. החליפו בציטוט אמיתי ומאושר או מחקו את המקטע.', cite: 'שם לדוגמה, תפקיד לדוגמה' } } },
+    { uid: 'l7', type: 'cta', params: {}, copy: {
+      en: { heading: 'Sample call to action', body: 'Sample copy. Point the button at a real page before publishing.', button: 'Sample button', href: '' },
+      he: { heading: 'קריאה לפעולה לדוגמה', body: 'טקסט לדוגמה. לפני פרסום חברו את הכפתור לעמוד אמיתי.', button: 'כפתור לדוגמה', href: '' } } },
+    { uid: 'l8', type: 'footer', params: {}, copy: {
+      en: { text: 'Launch template made with Studio Engine. All text on this page is sample copy.' },
+      he: { text: 'תבנית השקה שנבנתה עם Studio Engine. כל הטקסט בעמוד הוא לדוגמה.' } } },
+  ],
+};
+
+export const TEMPLATES = { demo: DEMO_TEMPLATE, launch: LAUNCH_TEMPLATE };

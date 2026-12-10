@@ -16,7 +16,7 @@ const LOADERS = {
 };
 
 // Section types whose copy is not only a heading block in front of the component.
-const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story']);
+const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story', 'specs', 'quote']);
 
 const txt = (v) => (typeof v === 'string' ? v : '');
 
@@ -60,6 +60,17 @@ export function renderSection(sec, lang, opts = {}) {
       break;
     }
     case 'footer': inner.append(h('p', {}, txt(c.text))); break;
+    case 'specs': {
+      const hd = head(); if (hd) inner.append(hd);
+      const rows = (Array.isArray(c.rows) ? c.rows : []).slice(0, 24).filter((r) => r && (r.label || r.value));
+      if (rows.length) inner.append(h('dl', { class: 'cx-specs' }, ...rows.flatMap((r) => [h('dt', {}, txt(r.label)), h('dd', {}, txt(String(r.value ?? '')))])));
+      if (c.note) inner.append(h('p', { class: 'cx-note cx-specs__note' }, txt(c.note)));
+      break;
+    }
+    case 'quote': {
+      inner.append(h('figure', { class: 'cx-quote' }, h('blockquote', {}, h('p', {}, txt(c.text))), c.cite ? h('figcaption', {}, txt(c.cite)) : ''));
+      break;
+    }
     case 'statement': {
       slot = h('div', { class: 'cx-slot' }); inner.append(slot);
       if (c.body) inner.append(h('p', { class: 'cx-body' }, txt(c.body)));

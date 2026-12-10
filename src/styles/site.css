@@ -56,3 +56,17 @@ h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
   .cx-sec--cta .cx-inner{grid-template-columns:1.2fr 1fr;align-items:center}
 }
 @media (prefers-reduced-motion:reduce){.cx-site *{scroll-behavior:auto!important}}
+
+/* specs (v0.6) */
+.cx-specs{display:grid;grid-template-columns:minmax(120px,1fr) 2fr;margin:8px 0 0;border-top:1px solid var(--cx-line)}
+.cx-specs dt,.cx-specs dd{margin:0;padding:16px 0;border-bottom:1px solid var(--cx-line)}
+.cx-specs dt{color:var(--cx-muted);font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+.cx-specs dd{font-size:17px}
+.cx-specs__note{margin-top:14px;color:var(--cx-muted);font-size:13px}
+@media (max-width:560px){.cx-specs{grid-template-columns:1fr}.cx-specs dt{padding-bottom:2px;border-bottom:0}.cx-specs dd{padding-top:2px}}
+/* quote (v0.6) */
+.cx-quote{margin:0;max-width:900px}
+.cx-quote blockquote{margin:0}
+.cx-quote p{font:500 clamp(26px,4vw,46px)/1.15 inherit;letter-spacing:-.02em;margin:0}
+.cx-quote figcaption{margin-top:18px;color:var(--cx-muted);font-size:14px}
+.cx-quote figcaption::before{content:'— '}

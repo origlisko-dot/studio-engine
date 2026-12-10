@@ -20,7 +20,8 @@
     <section class="cx-block cx-actions">
       <button id="cx-export" type="button" class="cx-btn cx-btn--primary" data-i18n="cx.export">Export site (.zip)</button>
       <button id="cx-json" type="button" class="cx-btn cx-btn--ghost" data-i18n="cx.json">Download site.json</button>
-      <button id="cx-reset" type="button" class="cx-btn cx-btn--ghost" data-i18n="cx.reset">Reset to template</button>
+      <label class="cx-field"><span data-i18n="cx.template">Template</span><select id="cx-template"><option value="demo" data-i18n="cx.tplDemo">Product page (demo)</option><option value="launch" data-i18n="cx.tplLaunch">Dark launch</option></select></label>
+      <button id="cx-reset" type="button" class="cx-btn cx-btn--ghost" data-i18n="cx.reset">Apply template</button>
       <button id="cx-share" type="button" class="cx-btn cx-btn--ghost" data-i18n="cx.share">Copy share link</button>
       <label class="cx-field cx-share" id="cx-sharebox" hidden><span data-i18n="cx.shareLabel">Share link (the whole page is inside the link; nothing is uploaded)</span><input id="cx-share-url" type="text" readonly dir="ltr"></label>
       <p class="cx-muted" data-i18n="cx.exportNote">The ZIP is a static folder: unzip it and serve it with any static server (python3 -m http.server). Nothing is uploaded or deployed.</p>

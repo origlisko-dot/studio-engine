@@ -1906,6 +1906,60 @@ def test_composer_history(browser):
     ctx.close()
 
 
+def test_composer_templates(browser):
+    """v0.6: template picker, the launch template, specs and quote sections (D-032)."""
+    import io, zipfile
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    opts = page.evaluate("[...document.querySelectorAll('#cx-template option')].map(o=>o.value)")
+    check('templates: the picker offers the demo and the launch template', opts == ['demo', 'launch'], str(opts))
+    page.locator('#cx-template').select_option('launch'); page.locator('#cx-reset').click()
+    page.wait_for_function("studioComposer.site.sections.length === 8", timeout=10000)
+    types = page.evaluate("studioComposer.site.sections.map(s=>s.type).join(',')")
+    check('templates: Apply template loads the launch page (8 sections incl. specs and quote)', types == 'header,hero3d,statement,story,specs,quote,cta,footer', types)
+    try:
+        page.wait_for_function("document.querySelector('#cx-site .cx-sec--hero3d [data-fe]')?.dataset.material === 'obsidian'", timeout=30000)
+    except Exception:
+        pass
+    hero = page.evaluate("(()=>{const e=document.querySelector('#cx-site .cx-sec--hero3d [data-fe]'); return e ? [e.dataset.material, e.dataset.lighting] : null})()")
+    check('templates: the launch hero uses the v0.6 obsidian material under noir light', hero == ['obsidian', 'noir'], str(hero))
+    specs = page.evaluate("[...document.querySelectorAll('#cx-site .cx-specs dt')].map(e=>e.textContent)")
+    check('specs: renders a definition list with one row per entry', specs == ['Material', 'Finish', 'Height', 'Weight'], str(specs))
+    check('specs: the example note says the values are not measurements', 'not measurements' in page.locator('#cx-site .cx-specs__note').inner_text())
+    q = page.locator('#cx-site .cx-quote')
+    check('quote: renders blockquote + caption, labelled as a placeholder', q.locator('blockquote').count() == 1 and 'Sample quote' in q.inner_text() and 'Placeholder' in q.locator('figcaption').inner_text())
+    # editing rows (JSON) updates the table; HTML stays text
+    page.locator('#cx-sections > li').nth(4).locator('[data-act=select]').click()
+    ta = page.locator('#cx-editor [data-copy=rows][data-lang=en]')
+    ta.fill('[{"label":"<b>Size</b>","value":"42"}]')
+    page.wait_for_function("document.querySelectorAll('#cx-site .cx-specs dt').length === 1", timeout=10000)
+    check('specs: editing the rows JSON updates the preview, and markup is shown as text', page.evaluate("(()=>{const d=document.querySelector('#cx-site .cx-specs dt'); return d.textContent === '<b>Size</b>' && !d.querySelector('b')})()"))
+    page.evaluate("studioComposer.flushHistory()")
+    page.locator('#cx-undo').click()
+    check('templates: Undo after an edit restores the rows', page.evaluate("document.querySelectorAll('#cx-site .cx-specs dt').length") == 4)
+    # Hebrew
+    page.locator('#cx-lang').select_option('he')
+    check('specs/quote: Hebrew copy and RTL', page.evaluate("document.querySelector('#cx-site').dir") == 'rtl' and page.locator('#cx-site .cx-specs dt').first.inner_text() == 'חומר' and 'ציטוט לדוגמה' in page.locator('#cx-site .cx-quote').inner_text())
+    page.locator('#cx-lang').select_option('en')
+    assert_geometry(page, 'composer launch template 1440')
+    # adding a section type that is only in the launch template still gets its sample copy
+    page.locator('#cx-template').select_option('demo'); page.locator('#cx-reset').click()
+    page.wait_for_function("studioComposer.site.sections.length === 10", timeout=10000)
+    page.locator('#cx-add-type').select_option('specs'); page.locator('#cx-add').click()
+    check('specs: adding it to the demo page brings the sample rows', page.evaluate("document.querySelectorAll('#cx-site .cx-specs dt').length") == 4)
+    with page.expect_download(timeout=90000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    idx = z.read('studio-site/index.html').decode()
+    check('specs: exported site carries the specs section and its CSS', '"type":"specs"' in idx.replace(' ', '') and '.cx-specs' in z.read('studio-site/src/styles/site.css').decode())
+    page.evaluate("localStorage.clear()")
+    check('templates: no console errors or failed requests', not errors, '; '.join(errors[:3]))
+    ctx.close()
+
+
 def main():
     static_checks()
     shots = os.environ.get('SCREENSHOT_DIR')
@@ -1924,7 +1978,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

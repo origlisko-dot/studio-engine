@@ -3,7 +3,7 @@
 import { registry } from './composer/registry-lite.js';
 import { SECTION_TYPES, SECTION_ORDER } from './composer/sections.js';
 import { renderSection, copyOf } from './composer/render.js';
-import { DEMO_TEMPLATE } from './composer/template.js';
+import { DEMO_TEMPLATE, TEMPLATES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
 import { encodeSite, decodeSite } from './composer/share.js';
 import { initControls } from './controls.js';
@@ -132,7 +132,7 @@ function remove(u) {
 }
 function add(type) {
   const def = SECTION_TYPES[type]; if (!def) return;
-  const tpl = DEMO_TEMPLATE.sections.find((s) => s.type === type);
+  const tpl = Object.values(TEMPLATES).map((t) => t.sections.find((s) => s.type === type)).find(Boolean);
   const sec = tpl ? { ...clone(tpl), uid: uid() } : { uid: uid(), type, params: {}, copy: { en: {}, he: {} } };
   const at = Math.max(0, site.sections.findIndex((s) => s.uid === selected) + 1) || site.sections.length;
   site.sections.splice(at, 0, sec);
@@ -242,7 +242,7 @@ function paramsEditor(sec) {
     const f = field(s.name, ctrl, id); f.title = s.description; box.append(f);
   }
   const reset = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-reset-params': '' }, T('cx.resetParams'));
-  reset.addEventListener('click', () => { const tpl = DEMO_TEMPLATE.sections.find((x) => x.type === sec.type); sec.params = tpl ? clone(tpl.params) : {}; renderEditor(); changed(sec.uid, true); });
+  reset.addEventListener('click', () => { const tpl = Object.values(TEMPLATES).map((t) => t.sections.find((x) => x.type === sec.type)).find(Boolean); sec.params = tpl ? clone(tpl.params) : {}; renderEditor(); changed(sec.uid, true); });
   box.append(reset);
   return box;
 }
@@ -265,7 +265,7 @@ function wireSettings() {
   $('cx-add').addEventListener('click', () => add($('cx-add-type').value));
   $('cx-reset').addEventListener('click', () => {
     if (!confirm(T('cx.resetConfirm'))) return;
-    site = clone(DEMO_TEMPLATE); selected = site.sections[1].uid; editLang = site.lang;
+    site = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); selected = site.sections[1].uid; editLang = site.lang;
     lang.value = site.lang; theme.value = site.theme; accent.value = site.accent;
     save(); rebuildPreview(); renderList(); renderEditor(); page.report(T('cx.resetDone'));
   });
