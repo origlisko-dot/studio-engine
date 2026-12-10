@@ -5,6 +5,7 @@ import { SECTION_TYPES, SECTION_ORDER } from './composer/sections.js';
 import { renderSection, copyOf } from './composer/render.js';
 import { DEMO_TEMPLATE } from './composer/template.js';
 import { exportZip } from './composer/export.js';
+import { encodeSite, decodeSite } from './composer/share.js';
 import { initControls } from './controls.js';
 import { t } from './i18n.js';
 import { h } from './core.js';
@@ -20,11 +21,42 @@ function load() {
   return clone(DEMO_TEMPLATE);
 }
 let site = load();
+// A share link (#s=…) replaces the saved page for this visit. The fragment is cleared afterwards so a
+// reload does not undo later edits; the previous saved page stays reachable through Undo (D-029).
+const fromLink = await decodeSite(location.hash);
+const linkState = !location.hash || /^#?$/.test(location.hash) ? null : fromLink ? 'loaded' : (/^#[sj]=/.test(location.hash) ? 'bad' : null);
+const beforeLink = fromLink ? JSON.stringify(site) : null;
+if (fromLink) { site = fromLink; history.replaceState(null, '', location.pathname + location.search); }
 let selected = site.sections[1] ? site.sections[1].uid : (site.sections[0] && site.sections[0].uid);
 let editLang = site.lang || 'en';
 const parts = new Map(); // uid -> renderSection() result
 let saveTimer = 0;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(site)); } catch { /* quota / private mode */ } }, 200); }
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(site)); } catch { /* quota / private mode */ } }, 200); if (!hist.restoring) record(); }
+
+// ------------------------------------------------------------------ undo / redo (D-028)
+// Snapshots of the whole page JSON. Edits within 400 ms (typing) collapse into one step.
+const HIST_MAX = 100;
+const hist = { past: beforeLink ? [beforeLink] : [], future: [], cur: JSON.stringify(site), timer: 0, restoring: false };
+function record() { clearTimeout(hist.timer); hist.timer = setTimeout(commitHist, 400); }
+function commitHist() {
+  clearTimeout(hist.timer); hist.timer = 0;
+  const now = JSON.stringify(site);
+  if (now === hist.cur) return;
+  hist.past.push(hist.cur); if (hist.past.length > HIST_MAX) hist.past.shift();
+  hist.cur = now; hist.future = []; histButtons();
+}
+function histButtons() { const u = $('cx-undo'), r = $('cx-redo'); if (u) u.disabled = !hist.past.length; if (r) r.disabled = !hist.future.length; }
+function restore(json) {
+  hist.restoring = true;
+  site = JSON.parse(json); hist.cur = json;
+  if (!site.sections.some((x) => x.uid === selected)) selected = site.sections[0] && site.sections[0].uid;
+  editLang = site.lang || 'en';
+  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent;
+  save(); rebuildPreview(); renderList(); renderEditor(); histButtons();
+  hist.restoring = false;
+}
+function undo() { commitHist(); if (!hist.past.length) return false; hist.future.push(hist.cur); restore(hist.past.pop()); page.report(T('cx.undone')); return true; }
+function redo() { commitHist(); if (!hist.future.length) return false; hist.past.push(hist.cur); restore(hist.future.pop()); page.report(T('cx.redone')); return true; }
 
 const $ = (id) => document.getElementById(id);
 const preview = () => $('cx-site');
@@ -257,6 +289,26 @@ function wireSettings() {
     } catch (e) { console.error(e); page.report(`${T('cx.exportFailed')}: ${e.message}`); }
     finally { btn.disabled = false; }
   });
+  $('cx-undo').addEventListener('click', undo);
+  $('cx-redo').addEventListener('click', redo);
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    // Text fields keep the browser's own undo for what is being typed.
+    if (e.target.closest && e.target.closest('input[type=text], textarea, [contenteditable]')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { if (undo()) e.preventDefault(); }
+    else if ((k === 'z' && e.shiftKey) || k === 'y') { if (redo()) e.preventDefault(); }
+  });
+  $('cx-share').addEventListener('click', async () => {
+    commitHist();
+    const url = location.origin + location.pathname + '#' + await encodeSite(site);
+    const box = $('cx-sharebox'), inp = $('cx-share-url');
+    box.hidden = false; inp.value = url;
+    let copied = false;
+    try { await navigator.clipboard.writeText(url); copied = true; } catch { inp.select(); }
+    page.report(T(copied ? 'cx.shareCopied' : 'cx.shareReady') + (url.length > 8000 ? ` · ${T('cx.shareLong')}` : ''));
+    window.studioComposer.lastShare = url;
+  });
   $('cx-json').addEventListener('click', () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(site, null, 2)], { type: 'application/json' }));
     const a = h('a', { href: url, download: 'site.json' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -267,6 +319,8 @@ function fillAddTypes() {
 }
 
 page = initControls({ onDir: () => { fillAddTypes(); renderList(); renderEditor(); }, onTheme: () => {} });
-fillAddTypes(); wireSettings(); wireList(); renderList(); renderEditor(); rebuildPreview();
-window.studioComposer = { get site() { return site; }, parts, select, add, move, remove, rebuildPreview, exportZip: () => exportZip(site, { lang: site.lang }) };
+fillAddTypes(); wireSettings(); wireList(); renderList(); renderEditor(); rebuildPreview(); histButtons();
+if (linkState === 'loaded') { save(); page.report(T('cx.shareLoaded')); }
+else if (linkState === 'bad') page.report(T('cx.shareBad'));
+window.studioComposer = { get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: () => exportZip(site, { lang: site.lang }) };
 document.documentElement.dataset.ready = 'true';

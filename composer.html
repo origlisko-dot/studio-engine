@@ -9,6 +9,7 @@
         <label class="cx-field"><span data-i18n="cx.theme">Theme</span><select id="cx-theme"><option value="dark" data-i18n="cx.dark">Dark</option><option value="light" data-i18n="cx.light">Light</option></select></label>
         <label class="cx-field cx-field--color"><span data-i18n="cx.accent">Accent</span><input id="cx-accent" type="color" value="#d8fc83"></label>
       </div>
+      <div class="cx-history" role="group" aria-label="History" data-i18n-aria="cx.history"><button id="cx-undo" type="button" class="cx-btn cx-btn--ghost" disabled aria-keyshortcuts="Control+Z Meta+Z" data-i18n="cx.undo">Undo</button><button id="cx-redo" type="button" class="cx-btn cx-btn--ghost" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" data-i18n="cx.redo">Redo</button></div>
     </section>
     <section class="cx-block">
       <h2 class="cx-bh" data-i18n="cx.sections">Sections</h2>
@@ -20,6 +21,8 @@
       <button id="cx-export" type="button" class="cx-btn cx-btn--primary" data-i18n="cx.export">Export site (.zip)</button>
       <button id="cx-json" type="button" class="cx-btn cx-btn--ghost" data-i18n="cx.json">Download site.json</button>
       <button id="cx-reset" type="button" class="cx-btn cx-btn--ghost" data-i18n="cx.reset">Reset to template</button>
+      <button id="cx-share" type="button" class="cx-btn cx-btn--ghost" data-i18n="cx.share">Copy share link</button>
+      <label class="cx-field cx-share" id="cx-sharebox" hidden><span data-i18n="cx.shareLabel">Share link (the whole page is inside the link; nothing is uploaded)</span><input id="cx-share-url" type="text" readonly dir="ltr"></label>
       <p class="cx-muted" data-i18n="cx.exportNote">The ZIP is a static folder: unzip it and serve it with any static server (python3 -m http.server). Nothing is uploaded or deployed.</p>
       <details id="cx-filesbox" hidden><summary id="cx-filesum"></summary><ul id="cx-files" class="cx-files" dir="ltr"></ul></details>
     </section>
