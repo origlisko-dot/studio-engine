@@ -1,4 +1,4 @@
-# Component registry v0.4.1
+# Component registry v0.5
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -16,6 +16,17 @@ Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<ke
 | form/compare (new) | `compare.js` | Native `<input type=range>` + `clip-path` | Before/after slider by drag, click or keyboard; correct in RTL | Procedural panels if an image fails (`data-image-error`) | Default panels are procedural, not real photos |
 | form/marquee (new) | `marquee.js` | CSS keyframes | Endless ticker, `speed`, `direction`, `pauseOnHover`, pause/play button (WCAG 2.2.2) | Static wrapped list under reduced motion; pauses offscreen | Text items only |
 | form/counter (new) | `counter.js` | RAF count-up + `Intl.NumberFormat` | Counts up when first visible (or on load), replay button, `locale`, `easing`, prefix/suffix/decimals | Final values at once under reduced motion, including when it is turned on mid-count; screen readers get the final values | Default figures are labelled samples, not real metrics |
+
+## form/story3d (v0.5)
+Scroll-driven 3D story built on the studio3d renderer. Params: `chapters` (array of `{kicker, title, body, lighting, material, explode, camera:{az, el, dist, ty}}`; defaults are 5 labelled sample chapters), `shape` (`cylinder`|`bottle`), `color`, `chapterLength` (viewport heights per chapter), `smoothing`, `quality` (`auto`|`low`|`medium`|`high`), `maxPixelRatio`, `showRail`, `sampleLabel`, `ui` (strings), `engine` (`auto`|`text`), `onChapter(i)`.
+Handle extras: `chapter()`, `progress()`, `goTo(i)`, `info()`. Data attributes: `data-chapter`, `data-chapters`, `data-mode` (`scroll`|`stills`|`text`), `data-engine` (`three`|`none`|`text`), `data-tier`, `data-progress`, `data-fallback-reason`.
+Fallbacks: reduced motion renders one still per chapter and shows them as a list (no scroll-linked motion); no WebGL 2, Three.js not loadable, context lost, or `engine:'text'` give the text list. Paused offscreen by the shared render loop; `destroy()` disposes the stage, environments and listeners. A scroll container may set `data-fe-scroller` so the story measures that box rather than the window.
+
+## Timeline (`src/core/timeline.js`, v0.5)
+`createTimeline()` → `.track(name, keys)`, `.sample(t)`, `.value(name, t)`, `.duration()`. Keys are `{t, v, ease}`. `easings` has the CSS curves, back/elastic/bounce and `spring`; `cubicBezier(x1,y1,x2,y2)` and `spring({stiffness, damping, mass})` make custom ones. Drivers: `playTime(tl, {speed, loop, yoyo, onUpdate}, scope)` and `linkScroll(tl, el, {onUpdate, smoothing, scroller}, scope)`; both stop when the scope is cleaned up. Usable by any component.
+
+## Composer (`composer.html`, v0.5)
+Section types: header, hero 3D (studio3d), story (story3d), statement (type), features, compare, counter, marquee, CTA (magnet), footer. Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). The bundled template is sample copy.
 
 ## Contract every component follows
 

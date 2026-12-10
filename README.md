@@ -1,6 +1,6 @@
-# FORM / Studio Engine v0.4.1
+# FORM / Studio Engine v0.5
 
-A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The twelve components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` uses Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
+A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
 ## הפעלה ראשונה (ללא ידע בתכנות)
 מאז גרסה 0.2 הקוד מחולק למודולים (`src/`), ודפדפנים **לא טוענים מודולים בפתיחת קובץ ישירות** (`file://`). לכן צריך שרת מקומי קטן. הוא מגיע עם Python (ב-Mac וב-Linux בדרך כלל כבר מותקן; ב-Windows יש להתקין מ-python.org). לא צריך להתקין שום דבר נוסף:
@@ -33,7 +33,11 @@ git push -u origin main
 אין לשתף API keys או סיסמאות. אפשר להריץ את המעבדה על המחשב ללא עלות. המאגר הפרטי נוצר ב-GitHub; לא בוצע פרסום מסחרי.
 
 ## Project contents
-- `index.html`: the interaction lab (eleven live components, global controls, LTR/RTL and theme toggles).
+- `index.html`: the interaction lab (twelve live components, global controls, LTR/RTL and theme toggles).
+- `composer.html`: page composer: pick and reorder sections, edit English/Hebrew copy and params, live desktop/mobile preview, **Export site** downloads a standalone static folder as a zip (nothing is uploaded).
+- `src/core/timeline.js`: keyframes, easing library (including spring), time- and scroll-linked playback.
+- `src/components/story3d.js`: scroll-driven 3D chapters (camera path, lighting, material, exploded parts, text) on the studio3d renderer.
+- `tools/perf/measure.py`: synthetic performance measurements (see `docs/performance.md`).
 - `catalog.html`: component catalog: params, usage, live params editor, live demo, Copy ID, Destroy/Mount and Reset per component.
 - `src/core.js`: shared runtime (param validation, cleanup scope, global motion preference, visibility-gated render loop).
 - `src/components/studio3d.js` + `src/render/stage.js`: the Three.js studio renderer (physical materials, procedural image-based lighting, soft and contact shadows, GTAO/bloom/DOF/SMAA, progressive final render, GLB drag-and-drop, PNG export, quality tiers).
@@ -74,6 +78,8 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.5 adds the timeline engine, `form/story3d` and the page composer with static export (D-024–D-026). Exported sites need a static server like the lab does (ES modules do not load from `file://`; the exported page says so). Performance numbers in `docs/performance.md` are synthetic (SwiftShader on one machine, D-027). The composer template is sample copy only.
+
 v0.4.1 is a fix release on top of v0.4. It answers the review comments on the merged PRs #1–#3: reduced motion stops a count-up that is already running, the static marquee wraps in a narrow column, compare and the field fallback restore the host on `destroy()`, and the studio renderer resets a finished final render when the scene changes, frees the PMREM target on a lighting change, zooms in on `+`, refits the camera after a resize, and redraws after `snapshot()`. `form/webgl` with `engine:'auto'` keeps `zoom`, `enableZoom`, `rotationSpeed` and `autoQuality`; a custom key-light angle or intensity stays on the lightweight renderer. See `docs/decisions.md` (D-023) and `docs/verification.md`.
 
 v0.4 adds `form/studio3d`, a Three.js studio renderer, and makes it the lab's hero. It has 11 physically based material presets (transmission glass, clearcoat car paint with flakes, anisotropic brushed metal, sheen fabric, iridescence and more), 5 procedural lighting rigs, soft VSM shadows plus a contact shadow, ACES/AgX tone mapping, GTAO, bloom, depth of field, SMAA/FXAA and a vignette. It also has camera presets with damped orbit, a turntable, a progressive "final render", 2× PNG export, GLB loading by drag-and-drop or `modelSrc`, and low/medium/high/ultra quality tiers with a DPR cap. The final render is supersampling with a jittered area-like key light, not path tracing (D-020); real path-traced renders come from the Blender script. The Three.js bundle is about 2.6 MB unminified and loads only when studio3d mounts.
