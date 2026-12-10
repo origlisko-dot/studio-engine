@@ -10,7 +10,7 @@ Run on 10 Dec 2026. Development box: Linux, Python 3.13, Playwright, Chromium he
 |---|---|
 | Full suite on the development box, commit f72c5f0 (8 cores) | **418/418 checks passed** (about 10 min) |
 | GitHub Actions, commit f72c5f0, pull_request run 48590321031 | **success**, 418/418 checks passed, 19 min |
-| GitHub Actions, commit f72c5f0, push run 48590304999 | **success**, 33 min |
+| GitHub Actions, commit f72c5f0, push run 48590304999 | **success**, 418/418 checks passed, 33 min |
 
 Earlier CI runs on this branch failed. Causes found from the logs and fixed in code (tests were only given longer waits where the wait was for a state, not removed):
 - Orbit damping was per frame, so on software GL (2–5 fps) a keyboard orbit took far longer than 25 s to settle. The damping factor now follows real frame time.
