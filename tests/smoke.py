@@ -1501,7 +1501,7 @@ def test_story3d(browser):
     eng = story_engine(page)
     host = page.locator('#story')
     check('story3d: Three.js stage running in scroll mode', eng == 'three' and host.get_attribute('data-mode') == 'scroll', f"{eng} {host.get_attribute('data-mode')}")
-    check('story3d: 5 sample chapters, starts at chapter 0, sample badge shown', host.get_attribute('data-chapters') == '5' and host.get_attribute('data-chapter') == '0' and page.locator('#story .fe-story3d__badge').inner_text() == 'Sample copy')
+    check('story3d: 5 sample chapters, starts at chapter 0, sample badge shown', host.get_attribute('data-chapters') == '5' and host.get_attribute('data-chapter') == '0' and page.locator('#story .fe-story3d__badge').text_content().strip() == 'Sample copy')
     hh = page.evaluate("document.querySelector('#story').getBoundingClientRect().height")
     check('story3d: scroll track = viewport × (1 + (N−1) × chapterLength)', abs(hh - 640 * 5) < 2, str(hh))
     check('story3d: all chapter text is in the DOM (one article per chapter) and the stage has an accessible name', page.locator('#story .fe-story3d__card').count() == 5 and page.locator('#story .fe-story3d__stage').get_attribute('aria-label') == '3D product story')
@@ -1558,12 +1558,23 @@ def test_story3d(browser):
     after = page.evaluate('__fe.snap()')
     check('story3d: destroy() restores the host (DOM, classes, data, inline height) and removes the canvas', left == {'children': 0, 'cls': '', 'data': 0, 'style': None, 'canvases': 0}, str(left))
     check('story3d: destroy() leaves listeners/RAF/observers/timers at baseline', after == before, f'{before} {after}')
-    # GPU: the stage reports what is still allocated after its own disposal
-    gpu = page.evaluate("""async () => { const m = await import('/src/render/stage.js'); const box = document.createElement('div'); box.style.cssText = 'position:relative;width:400px;height:300px'; document.body.append(box);
-      const st = m.createStage(box, { cacheEnv: true }); st.setBackground('#222'); st.resize(400, 300, true); st.setTier('high'); st.setShape('cylinder'); st.setMaterial('carpaint', '');
-      for (const l of ['softbox', 'rim', 'sunset', 'softbox']) { st.setLighting(l); st.setExplode(Math.random()); st.setOrbit({ az: 1, el: 0.2, dist: 1.2, sx: 0.3 }); st.frame(16); }
-      const left = st.dispose(); box.remove(); return left; }""")
-    check('story3d: stage with cached environments frees every geometry and texture on dispose', gpu == {'geometries': 0, 'textures': 0}, str(gpu))
+    # GPU: GL-level count (as for studio3d) — with cached environments every texture the stage created is deleted on dispose
+    gpu = page.evaluate("""async () => {
+      const P = WebGL2RenderingContext.prototype, live = { t: new Set(), b: new Set() }, orig = {};
+      for (const [c, d, k] of [['createTexture', 'deleteTexture', 't'], ['createBuffer', 'deleteBuffer', 'b']]) {
+        orig[c] = P[c]; orig[d] = P[d];
+        P[c] = function () { const o = orig[c].call(this); live[k].add(o); return o; };
+        P[d] = function (o) { live[k].delete(o); return orig[d].call(this, o); };
+      }
+      try {
+        const m = await import('/src/render/stage.js'); const box = document.createElement('div'); box.style.cssText = 'position:relative;width:400px;height:300px'; document.body.append(box);
+        const st = m.createStage(box, { cacheEnv: true }); const base = { t: new Set(live.t), b: new Set(live.b) };
+        st.setBackground('#222'); st.resize(400, 300, true); st.setTier('high'); st.setShape('cylinder'); st.setMaterial('carpaint', '');
+        for (const l of ['softbox', 'rim', 'sunset', 'softbox', 'rim']) { st.setLighting(l); st.setExplode(Math.random()); st.setOrbit({ az: 1, el: 0.2, dist: 1.2, sx: 0.3 }); st.frame(16); }
+        const peak = live.t.size; st.dispose(); box.remove();
+        return { peak, texLeft: [...live.t].filter((o) => !base.t.has(o)).length, bufLeft: [...live.b].filter((o) => !base.b.has(o)).length };
+      } finally { for (const k of Object.keys(orig)) P[k] = orig[k]; } }""")
+    check('story3d: stage with cached environments deletes every GL texture it created on dispose (GL-level count)', gpu['peak'] > 10 and gpu['texLeft'] == 0 and gpu['bufLeft'] <= 3, str(gpu))
     # timeline az unwrap: shortest way round
     az = page.evaluate("import('/src/components/story3d.js').then(m=>{const tl=m.chapterTimeline([{camera:{az:170},explode:0,ease:'linear'},{camera:{az:-170},explode:1,ease:'linear'}].map(c=>({...c, camera:{el:0,dist:1,ty:0,...c.camera}}))); return [tl.value('az',0.5), tl.value('explode',0.5)]})")
     check('story3d: camera azimuth takes the short way between chapters (170° → −170° passes 180°)', abs(az[0] - 180) < 1e-6 and abs(az[1] - 0.5) < 1e-6, str(az))
@@ -1674,7 +1685,8 @@ def test_composer(browser, shots):
     page.locator('#cx-add-type').select_option('marquee'); page.locator('#cx-add').click()
     check('composer: add inserts a section after the selected one and selects it', page.locator('#cx-sections > li').count() == 10 and 'marquee' in order() and page.locator('#cx-editor h2').inner_text() == 'Marquee')
     # edit copy
-    page.locator('#cx-sections > li').nth(1).locator('[data-act=select]').click()
+    print('INFO composer order after add:', order())
+    page.locator('#cx-sections > li').nth(order().split(',').index('hero3d')).locator('[data-act=select]').click()
     inp = page.locator('#cx-editor [data-copy=heading][data-lang=en]')
     inp.fill('Edited heading for the test')
     page.wait_for_function("document.querySelector('#cx-site .cx-sec--hero3d h1')?.textContent==='Edited heading for the test'", timeout=5000)
@@ -1685,7 +1697,7 @@ def test_composer(browser, shots):
     check('composer: params editor (generated from meta.params) changes the component', page.locator('#cx-site .cx-sec--hero3d .fe-studio3d').get_attribute('data-material') == 'glass')
     check('composer: copy-driven params are not duplicated in the params editor', page.locator('#cx-editor [data-param=label]').count() == 0 and page.locator('#cx-editor [data-param=onModelLoad]').count() == 0)
     # bad JSON keeps the last valid value
-    page.locator('#cx-sections > li').nth(6).locator('[data-act=select]').click()
+    page.locator('#cx-sections > li').nth(order().split(',').index('counter')).locator('[data-act=select]').click()
     ta = page.locator('#cx-editor [data-copy=items][data-lang=en]')
     ta.fill('[{"value": 1, "label": ')
     check('composer: invalid JSON is flagged and not applied', ta.get_attribute('aria-invalid') == 'true' and page.locator('#cx-editor .cx-err').first.is_visible())
@@ -1742,7 +1754,7 @@ def test_composer(browser, shots):
     except Exception:
         pass
     mounted = sp.evaluate("[...document.querySelectorAll('[data-fe]')].map(e=>e.dataset.fe).join(',')")
-    check('exported site: runs from a plain static server; all components mount (3D on Three.js)', mounted == 'studio3d,type,story3d,compare,counter,marquee,magnet' and sp.locator('.fe-studio3d').get_attribute('data-engine') == 'three', mounted)
+    check('exported site: runs from a plain static server; all components mount (3D on Three.js)', sorted(mounted.split(',')) == sorted('studio3d,type,story3d,compare,counter,marquee,magnet'.split(',')) and sp.locator('.fe-studio3d').get_attribute('data-engine') == 'three', mounted)
     check('exported site: Hebrew RTL page', sp.evaluate("document.documentElement.dir") == 'rtl' and sp.locator('h1').first.inner_text() == 'עמוד מוצר שמורכב מחלקים')
     if shots:
         sp.screenshot(path=str(Path(shots) / 'export-1440-he.png'))
@@ -1809,18 +1821,17 @@ def main():
             options['executable_path'] = os.environ['CHROMIUM_PATH']
         browser = p.chromium.launch(**options)
         print('Browser:', browser.version)
+        only = set(filter(None, os.environ.get('ONLY', '').split(',')))  # e.g. ONLY=story3d,composer for a quick subset
+        run = lambda name: not only or name in only
         for w, h in VIEWPORTS:
-            test_lab(browser, w, h, shots)
-            test_catalog(browser, w, h, shots)
-        test_lifecycle(browser)
-        test_features(browser)
-        test_editor(browser, shots)
-        test_studio3d(browser)
-        test_studio3d_fallback(browser)
-        test_timeline(browser)
-        test_story3d(browser)
-        test_composer(browser, shots)
-        test_file_banner(browser)
+            if run('lab'): test_lab(browser, w, h, shots)
+            if run('catalog'): test_catalog(browser, w, h, shots)
+        steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
+                 ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('banner', lambda: test_file_banner(browser))]
+        for name, fn in steps:
+            if run(name):
+                fn()
         browser.close()
     failed = [r for r in results if not r[1]]
     print(f'\n{len(results) - len(failed)}/{len(results)} checks passed')

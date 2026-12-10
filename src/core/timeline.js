@@ -144,7 +144,7 @@ export function playTime(tl, o, scope) {
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 0; last = now;
     const d = tl.duration;
     t += dt * speed * dir;
-    if (t >= d || t <= 0) {
+    if (dir > 0 ? t >= d : t <= 0) {
       if (o.yoyo) { dir = -dir; t = Math.max(0, Math.min(d, t)); }
       else if (o.loop) t = d > 0 ? ((t % d) + d) % d : 0;
       else { t = Math.max(0, Math.min(d, t)); playing = false; emit(); if (o.onComplete) o.onComplete(); return; }
