@@ -7,7 +7,7 @@ const ui = {
   en: {
     'doc.title': 'FORM / Studio Engine — Motion Lab',
     'catalog.title': 'FORM / Studio Engine — Component catalog',
-    'nav.lab': 'Lab', 'nav.catalog': 'Catalog',
+    'nav.lab': 'Lab', 'nav.catalog': 'Catalog', 'nav.composer': 'Composer',
     'brand.tag': 'Independent creative systems · R01',
     'brand.lab': 'LAB / 001',
     'intro.eyebrow': 'Studio engine / component library',
@@ -21,6 +21,7 @@ const ui = {
     'grid.label': 'Component demonstrations',
     'copy': 'Copy ID', 'copied': 'Copied: ', 'idShown': 'Component ID: ',
     'studio3d.title': '00 / Studio renderer', 'studio3d.tag': 'THREE.JS · PBR · IBL · POST', 'studio3d.foot': 'Physically based materials, procedural studio lighting, soft shadows and a progressive final render. Drop your own .glb.',
+    'story3d.title': '01 / Scroll story', 'story3d.tag': 'TIMELINE · SCROLL-LINKED CAMERA · CHAPTERS', 'story3d.foot': 'Scroll inside this frame: the camera follows a keyframed path, and each chapter switches light, material and the exploded view.',
     'webgl.title': '01 / Real-time object', 'webgl.tag': '3D · PROCEDURAL MESH', 'webgl.foot': 'Real geometry, lighting and drag interaction.',
     'magnet.title': '02 / Magnetic action', 'magnet.tag': 'POINTER / CSS', 'magnet.foot': 'Responsive motion with a bounded pull.',
     'morph.title': '03 / Morph CTA', 'morph.tag': 'SHAPE', 'morph.foot': 'Changes shape on hover or tap.',
@@ -52,7 +53,7 @@ const ui = {
   he: {
     'doc.title': 'FORM / Studio Engine — מעבדת תנועה',
     'catalog.title': 'FORM / Studio Engine — קטלוג רכיבים',
-    'nav.lab': 'מעבדה', 'nav.catalog': 'קטלוג',
+    'nav.lab': 'מעבדה', 'nav.catalog': 'קטלוג', 'nav.composer': 'בונה עמודים',
     'brand.tag': 'מערכות יצירתיות עצמאיות · R01',
     'brand.lab': 'מעבדה / 001',
     'intro.eyebrow': 'מנוע סטודיו / ספריית רכיבים',
@@ -66,6 +67,7 @@ const ui = {
     'grid.label': 'הדגמות רכיבים',
     'copy': 'העתקת מזהה', 'copied': 'הועתק: ', 'idShown': 'מזהה רכיב: ',
     'studio3d.title': '00 / רנדרר סטודיו', 'studio3d.tag': 'THREE.JS · חומרים פיזיקליים · תאורת סביבה', 'studio3d.foot': 'חומרים מבוססי פיזיקה, תאורת סטודיו פרוצדורלית, צללים רכים ורינדור סופי מצטבר. אפשר לגרור קובץ glb משלכם.',
+    'story3d.title': '01 / סיפור בגלילה', 'story3d.tag': 'ציר זמן · מצלמה מקושרת לגלילה · פרקים', 'story3d.foot': 'גללו בתוך המסגרת: המצלמה נעה במסלול, וכל פרק מחליף תאורה, חומר ותצוגה מפורקת.',
     'webgl.title': '01 / אובייקט בזמן אמת', 'webgl.tag': 'תלת-ממד · רשת פרוצדורלית', 'webgl.foot': 'גאומטריה, תאורה וגרירה אמיתיות.',
     'magnet.title': '02 / פעולה מגנטית', 'magnet.tag': 'מצביע / CSS', 'magnet.foot': 'תנועה רספונסיבית עם משיכה מוגבלת.',
     'morph.title': '03 / כפתור משתנה', 'morph.tag': 'צורה', 'morph.foot': 'משנה צורה במעבר עכבר או בהקשה.',
@@ -126,6 +128,18 @@ export function demoParams(key, lang, report) {
         },
       } : {}) };
     }
+    case 'story3d':
+      return he ? {
+        label: 'סיפור מוצר בתלת-ממד', sampleLabel: 'טקסט לדוגמה',
+        ui: { loading: 'טוען את סיפור התלת-ממד…', nav: 'פרקים', chapter: 'פרק {n}', still: 'תמונת פרק {n}: {title}', rendering: 'מרנדר תמונות לפרקים…' },
+        chapters: [
+          { eyebrow: '01 / צורה', title: 'אובייקט אחד, מכל זווית', body: 'טקסט לדוגמה: גללו כדי להזיז את המצלמה סביב המוצר. החליפו בטקסט שלכם.', lighting: 'softbox', material: 'carpaint', explode: 0, camera: { az: 34, el: 12, dist: 1.0, ty: 0 } },
+          { eyebrow: '02 / חומר', title: 'אור שמראה את המשטח', body: 'טקסט לדוגמה: כל פרק יכול להחליף תאורה וחומר.', lighting: 'rim', material: 'metal', explode: 0, camera: { az: -28, el: 6, dist: 0.85, ty: 0.08 }, ease: 'inOutCubic' },
+          { eyebrow: '03 / מבנה', title: 'מפורק לחלקים', body: 'טקסט לדוגמה: תצוגה מפורקת מפרידה את החלקים כדי להסביר את המבנה.', lighting: 'threepoint', material: 'ceramic', explode: 1, camera: { az: 62, el: 16, dist: 1.6, ty: 0.2 }, ease: 'inOutQuart' },
+          { eyebrow: '04 / פרטים', title: 'קרוב לפרטים', body: 'טקסט לדוגמה: המצלמה יכולה להסתיים על כל פרט שתרצו להבליט.', lighting: 'sunset', material: 'iridescent', explode: 0.35, camera: { az: 120, el: 22, dist: 0.72, ty: 0.34 }, ease: 'expressive' },
+          { eyebrow: '05 / מוכן', title: 'שוב בשלמותו', body: 'טקסט לדוגמה: סיימו על המוצר המורכב ועל הקריאה לפעולה.', lighting: 'softbox', material: 'carpaint', explode: 0, camera: { az: 200, el: 8, dist: 1.12, ty: 0 }, ease: 'spring' },
+        ],
+      } : {};
     case 'webgl':
       // The catalog demos the lightweight engine on its own; form/studio3d has its own card.
       return he ? {

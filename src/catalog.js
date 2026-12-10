@@ -118,7 +118,7 @@ function card({ meta, mount }) {
   return h('article', { class: 'tile card', id: meta.key, 'data-card': meta.key },
     h('div', { class: 'head' }, h('b', {}, h('code', { class: 'cid' }, meta.id)), h('span', { 'data-state': meta.key }, t(L(), 'cat.mounted')), h('span', { class: 'actions' }, toggle, copy)),
     h('div', { class: 'split' },
-      h('div', { class: 'demo' }, h('div', { class: 'slot', 'data-slot': meta.key })),
+      h('div', { class: 'demo' }, meta.key === 'story3d' /* scroll-driven: give it its own scroller */ ? h('div', { class: 'storybox', 'data-fe-scroller': '', tabindex: '0' }, h('div', { class: 'slot', 'data-slot': meta.key })) : h('div', { class: 'slot', 'data-slot': meta.key })),
       h('div', { class: 'side' }, i18nEl('h3', 'cat.editor'), ed.box)),
     h('div', { class: 'body' }, details, i18nEl('h3', 'cat.usage'), h('pre', { class: 'code', dir: 'ltr' }, h('code', { 'data-usage': meta.key }, usage(meta)))));
 }

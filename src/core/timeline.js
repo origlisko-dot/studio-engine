@@ -168,8 +168,14 @@ export function playTime(tl, o, scope) {
   return ctl;
 }
 
-/** Nearest scrolling ancestor (overflow auto/scroll with room to scroll), or null for the page. */
+/**
+ * The element that scrolls `el`: the closest ancestor marked `data-fe-scroller`, else the nearest
+ * ancestor with overflow-y auto/scroll that currently has room to scroll, else null (the page).
+ * Mark scrolling frames explicitly when the content is not tall yet at mount time.
+ */
 export function scrollParent(el) {
+  const marked = el.parentElement && el.parentElement.closest('[data-fe-scroller]');
+  if (marked) return marked;
   for (let n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
     const s = getComputedStyle(n);
     if (/(auto|scroll|overlay)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1) return n;
@@ -208,7 +214,7 @@ export function linkScroll(tl, el, o, scope) {
   function frame(now) {
     raf = 0;
     if (scope && scope.disposed) return;
-    const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60; last = now;
+    const dt = last ? Math.min(0.25, (now - last) / 1000) : 1 / 60; last = now;
     if (cur === null || smoothing <= 0) cur = target;
     else { const k = 1 - Math.exp(-dt / Math.max(0.001, smoothing)); cur += (target - cur) * k; if (Math.abs(target - cur) < 1e-4) cur = target; }
     emit();
