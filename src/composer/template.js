@@ -24,7 +24,7 @@ export const DEMO_TEMPLATE = {
         { eyebrow: '02 / חומר', title: 'אור שמראה את המשטח', body: 'טקסט לדוגמה: כל פרק יכול להחליף תאורה וחומר.', lighting: 'rim', material: 'metal', explode: 0, camera: { az: -28, el: 6, dist: 0.85, ty: 0.08 }, ease: 'inOutCubic' },
         { eyebrow: '03 / מבנה', title: 'מפורק לחלקים', body: 'טקסט לדוגמה: תצוגה מפורקת מסבירה את המבנה.', lighting: 'threepoint', material: 'ceramic', explode: 1, camera: { az: 62, el: 16, dist: 1.6, ty: 0.2 }, ease: 'inOutQuart' },
         { eyebrow: '04 / פרטים', title: 'קרוב לפרטים', body: 'טקסט לדוגמה: המצלמה מסתיימת על פרט.', lighting: 'sunset', material: 'iridescent', explode: 0.35, camera: { az: 120, el: 22, dist: 0.72, ty: 0.34 }, ease: 'expressive' },
-        { eyebrow: '05 / מוכן', title: 'שוב בשלמותו', body: 'טקסט לדוגמה: סיימו על המוצר המורכב.', lighting: 'softbox', material: 'carpaint', explode: 0, camera: { az: 200, el: 8, dist: 1.12, ty: 0 }, ease: 'spring' },
+        { eyebrow: '05 / מוכן', title: 'שוב בשלמותו', body: 'טקסט לדוגמה: סיימו על המוצר המורכב.', lighting: 'softbox', material: 'carpaint', explode: 0, camera: { az: -24, el: 8, dist: 1.12, ty: 0 }, ease: 'spring' },
       ] } } },
     { uid: 's5', type: 'features', params: {}, copy: {
       en: { heading: 'Sample feature grid', items: [
@@ -77,13 +77,13 @@ export const LAUNCH_TEMPLATE = {
         { eyebrow: '01 / Silhouette', title: 'Out of the dark', body: 'Sample copy: a single strip light draws the outline.', lighting: 'noir', material: 'obsidian', explode: 0, camera: { az: 30, el: 8, dist: 1.0, ty: 0 } },
         { eyebrow: '02 / Surface', title: 'Pearl under gallery light', body: 'Sample copy: an even overhead light shows the finish.', lighting: 'gallery', material: 'pearl', explode: 0, camera: { az: -35, el: 14, dist: 0.9, ty: 0.06 }, ease: 'inOutCubic' },
         { eyebrow: '03 / Inside', title: 'Every part, separated', body: 'Sample copy: the exploded view explains the build.', lighting: 'gallery', material: 'frosted', explode: 1, camera: { az: 60, el: 16, dist: 1.6, ty: 0.2 }, ease: 'inOutQuart' },
-        { eyebrow: '04 / Ready', title: 'Back together', body: 'Sample copy: end on the assembled object.', lighting: 'noir', material: 'obsidian', explode: 0, camera: { az: 190, el: 6, dist: 1.1, ty: 0 }, ease: 'spring' },
+        { eyebrow: '04 / Ready', title: 'Back together', body: 'Sample copy: end on the assembled object.', lighting: 'noir', material: 'obsidian', explode: 0, camera: { az: -20, el: 6, dist: 1.1, ty: 0 }, ease: 'spring' },
       ] },
       he: { heading: '', sampleLabel: 'טקסט לדוגמה', chapters: [
         { eyebrow: '01 / צללית', title: 'מתוך החושך', body: 'טקסט לדוגמה: פס אור אחד משרטט את קו המתאר.', lighting: 'noir', material: 'obsidian', explode: 0, camera: { az: 30, el: 8, dist: 1.0, ty: 0 } },
         { eyebrow: '02 / משטח', title: 'פנינה באור גלריה', body: 'טקסט לדוגמה: אור עליון אחיד מראה את הגימור.', lighting: 'gallery', material: 'pearl', explode: 0, camera: { az: -35, el: 14, dist: 0.9, ty: 0.06 }, ease: 'inOutCubic' },
         { eyebrow: '03 / פנים', title: 'כל חלק בנפרד', body: 'טקסט לדוגמה: התצוגה המפורקת מסבירה את המבנה.', lighting: 'gallery', material: 'frosted', explode: 1, camera: { az: 60, el: 16, dist: 1.6, ty: 0.2 }, ease: 'inOutQuart' },
-        { eyebrow: '04 / מוכן', title: 'שוב בשלמותו', body: 'טקסט לדוגמה: סיימו על האובייקט המורכב.', lighting: 'noir', material: 'obsidian', explode: 0, camera: { az: 190, el: 6, dist: 1.1, ty: 0 }, ease: 'spring' },
+        { eyebrow: '04 / מוכן', title: 'שוב בשלמותו', body: 'טקסט לדוגמה: סיימו על האובייקט המורכב.', lighting: 'noir', material: 'obsidian', explode: 0, camera: { az: -20, el: 6, dist: 1.1, ty: 0 }, ease: 'spring' },
       ] } } },
     { uid: 'l5', type: 'specs', params: {}, copy: {
       en: { heading: 'Sample specifications', body: 'Example rows. Replace every value with checked product data.', note: 'All values above are examples, not measurements.', rows: [

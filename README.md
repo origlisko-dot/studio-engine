@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.5
+# FORM / Studio Engine v0.6
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -78,6 +78,8 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.6 adds composer undo/redo (D-028), share links that carry the whole page in the URL fragment with nothing uploaded (D-029), specs and quote sections plus a "Dark launch" template and a template picker (D-032), three more materials (frosted glass, pearl, obsidian) and two lighting rigs (gallery, noir) (D-030), and a turntable video export from studio3d (D-031). The video records in real time, so on slow machines it has few frames. All template copy is still sample text.
+
 v0.5 adds the timeline engine, `form/story3d` and the page composer with static export (D-024–D-026). Exported sites need a static server like the lab does (ES modules do not load from `file://`; the exported page says so). Performance numbers in `docs/performance.md` are synthetic (SwiftShader on one machine, D-027). The composer template is sample copy only.
 
 v0.4.1 is a fix release on top of v0.4. It answers the review comments on the merged PRs #1–#3: reduced motion stops a count-up that is already running, the static marquee wraps in a narrow column, compare and the field fallback restore the host on `destroy()`, and the studio renderer resets a finished final render when the scene changes, frees the PMREM target on a lighting change, zooms in on `+`, refits the camera after a resize, and redraws after `snapshot()`. `form/webgl` with `engine:'auto'` keeps `zoom`, `enableZoom`, `rotationSpeed` and `autoQuality`; a custom key-light angle or intensity stays on the lightweight renderer. See `docs/decisions.md` (D-023) and `docs/verification.md`.
