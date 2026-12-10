@@ -64,7 +64,7 @@ export function renderSection(sec, lang, opts = {}) {
       const hd = head(); if (hd) inner.append(hd);
       const rows = (Array.isArray(c.rows) ? c.rows : []).slice(0, 24).filter((r) => r && (r.label || r.value));
       if (rows.length) inner.append(h('dl', { class: 'cx-specs' }, ...rows.flatMap((r) => [h('dt', {}, txt(r.label)), h('dd', {}, txt(String(r.value ?? '')))])));
-      if (c.note) inner.append(h('p', { class: 'cx-note cx-specs__note' }, txt(c.note)));
+      if (c.note) inner.append(h('p', { class: 'cx-specs__note' }, txt(c.note)));
       break;
     }
     case 'quote': {
