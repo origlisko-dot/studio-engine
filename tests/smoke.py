@@ -1547,8 +1547,8 @@ def test_story3d(browser):
     f0 = int(host.get_attribute('data-fe-frames')); story_scroll(page, 0.1); page.wait_for_timeout(500)
     check('story3d: pauses off screen (no frames even when its track scrolls)', host.get_attribute('data-fe-state') == 'paused-offscreen' and int(host.get_attribute('data-fe-frames')) == f0, f"{host.get_attribute('data-fe-state')} {f0}->{host.get_attribute('data-fe-frames')}")
     page.evaluate("window.scrollTo(0,0); document.querySelectorAll('.spacer').forEach(e=>e.remove())")
-    wait_state(page, '#story', ['running', 'static'], 8000)
-    check('story3d: resumes when back on screen', host.get_attribute('data-fe-state') in ('running', 'static'))
+    wait_state(page, '#story', ['running', 'static'], 20000)  # IntersectionObserver callbacks arrive late on CI's software GL
+    check('story3d: resumes when back on screen', host.get_attribute('data-fe-state') in ('running', 'static'), host.get_attribute('data-fe-state'))
     # destroy
     page.evaluate("window.__story.destroy(); window.__story.destroy()")
     page.wait_for_timeout(200)

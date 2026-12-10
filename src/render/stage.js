@@ -479,17 +479,6 @@ export function createStage(container, opts) {
     state.contactDirty = true;
     invalidateScene();
   }
-  // Build and cache a preset's environment without switching to it (cacheEnv only). Story
-  // components call this in idle time so the first scroll into a chapter does not stall on PMREM.
-  function warmLighting(name) {
-    if (!opts.cacheEnv || envCache.has(name) || !LIGHT[name]) return false;
-    const def = LIGHT[name];
-    let target;
-    if (def.room) { const r = new RoomEnvironment(); target = pmrem.fromScene(r, 0.03); disposeTree(r); }
-    else { const sc = envScene(def); target = pmrem.fromScene(sc, 0.025); disposeTree(sc); }
-    envCache.set(name, target);
-    return true;
-  }
   function buildComposer() {
     if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
     const T = TIERS[tier];
@@ -597,14 +586,20 @@ export function createStage(container, opts) {
     lastFrameMs = performance.now() - t0;
     return moved || (state.finalOn && accum.count < state.samples);
   }
-  async function snapshot({ scale = 2, samples = 0 } = {}) {
+  // yieldBetween: give the main thread back between accumulation samples (only safe on a stage
+  // without its own render loop, e.g. story3d's offscreen still renderer) so a slow GPU does not
+  // block input for the whole still.
+  async function snapshot({ scale = 2, samples = 0, yieldBetween = false } = {}) {
     const prev = state.dpr, maxDim = renderer.capabilities.maxTextureSize || 4096;
     const target = Math.max(0.5, Math.min(prev * scale, 4096 / state.w, 4096 / state.h, maxDim / Math.max(state.w, state.h)));
     renderer.setPixelRatio(target); renderer.setSize(state.w, state.h, false); state.dpr = target; buildComposer();
     const n = Math.max(1, samples || (state.finalOn ? Math.min(state.samples, 32) : 1));
     accum.active = n > 1 || state.finalOn; accum.reset();
     if (state.contactOn) contact.render(scene, [cove, key]);
-    for (let i = 0; i < n; i++) composer.render(0);
+    for (let i = 0; i < n; i++) {
+      if (yieldBetween && i > 0) await new Promise((r) => setTimeout(r, 0));
+      composer.render(0);
+    }
     const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
     state.dpr = prev; resize(state.w, state.h, true); accum.active = state.finalOn; state.dirty = true;
     return blob;
@@ -632,7 +627,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose, setExplode, setOrbit, warmLighting,
+    setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     setFinal(on, samples) { state.finalOn = on; state.samples = samples; if (accum) { accum.active = on; accum.reset(); } state.dirty = true; },

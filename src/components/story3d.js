@@ -175,7 +175,7 @@ export function mount(el, params) {
           const c = chapters[i];
           st.setMaterial(c.material, p.color); st.setLighting(c.lighting); st.setExplode(c.explode);
           st.setOrbit({ az: c.camera.az * DEG, el: c.camera.el * DEG, dist: c.camera.dist, ty: c.camera.ty });
-          const blob = await st.snapshot({ scale: 1, samples: 4 });
+          const blob = await st.snapshot({ scale: 1, samples: 4, yieldBetween: true });
           if (s.disposed || !blob) return;
           const url = URL.createObjectURL(blob); urls.push(url);
           figs[i].append(h('img', { src: url, alt: fmt(ui.still, { n: i + 1, title: c.title }), width: String(w), height: String(hh), decoding: 'async' }));
@@ -283,20 +283,6 @@ export function mount(el, params) {
         const t = link.progress * Math.max(0, N - 1);
         active = -1; apply(tl.sample(t), t);
         let slow = 0, lastStep = 0;
-        // Idle warm-up: build the other chapters' lighting environments one at a time, never while
-        // the user is scrubbing, so entering a chapter does not stall on environment generation.
-        // (Material shader warm-up was tried and removed: on software GL a full renderer.compile() was a
-        // 5–7 s task that landed inside the first scroll; see docs/performance.md.)
-        const toWarm = [...new Set(chapters.map((c) => c.lighting))].map((l) => () => stage.warmLighting(l));
-        let warmT = 0;
-        const later = (ms) => { warmT = setTimeout(warm, ms); };
-        const warm = () => {
-          warmT = 0;
-          if (!stage || s.disposed || !toWarm.length) return;
-          if (link.catching || document.hidden) { later(500); return; }
-          toWarm.shift()(); later(250);
-        };
-        later(800); s.add(() => clearTimeout(warmT));
         loop = createRenderLoop(el, {
           draw: (now, dt) => {
             if (!stage) return;
