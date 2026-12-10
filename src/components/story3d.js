@@ -282,7 +282,7 @@ export function mount(el, params) {
         stage.setShape(p.shape);
         const t = link.progress * Math.max(0, N - 1);
         active = -1; apply(tl.sample(t), t);
-        let slow = 0, lastStep = 0;
+        let slow = 0, lastStep = 0, lastDraw = 0, wasCatching = false;
         loop = createRenderLoop(el, {
           draw: (now, dt) => {
             if (!stage) return;
@@ -290,10 +290,14 @@ export function mount(el, params) {
             if (p.quality === 'auto' && link.catching) {
               // Weighted by how slow: a 45–120 ms frame adds 1, a frame over 120 ms adds 4. Scroll stories
               // draw few frames (only while catching up), so waiting for 20 slow frames never triggered.
-              const fm = stage.frameMs;
+              // stage.frameMs is CPU submit time only; a GPU-bound device shows up as a long gap
+              // between consecutive frames of one scrub, so use whichever is larger.
+              const gap = wasCatching && lastDraw && now - lastDraw < 2000 ? now - lastDraw : 0; // >2 s: the loop was paused
+              const fm = Math.max(stage.frameMs, gap);
               slow = fm > 120 ? slow + 4 : fm > 45 ? slow + 1 : Math.max(0, slow - 1);
               if (slow >= 10 && tier !== 'low' && now - lastStep > 1500) { tier = tier === 'high' ? 'medium' : 'low'; stage.setTier(tier); el.dataset.tier = tier; el.dataset.qualityReason = 'slow-frames'; slow = 0; lastStep = now; }
             }
+            lastDraw = now; wasCatching = link.catching;
           },
           animating: () => !!link && link.catching,
         }, s);
