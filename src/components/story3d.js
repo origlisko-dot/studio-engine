@@ -16,7 +16,7 @@ const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|basic render/i; // s
  * @property {string} [eyebrow]   Small label above the title.
  * @property {string} title
  * @property {string} [body]
- * @property {string} [lighting]  'softbox' | 'threepoint' | 'rim' | 'sunset' | 'room'
+ * @property {string} [lighting]  'softbox' | 'threepoint' | 'rim' | 'gallery' | 'noir' | 'sunset' | 'room'
  * @property {string} [material]  studio3d material preset
  * @property {number} [explode]   0 assembled … 1 apart
  * @property {{az?:number, el?:number, dist?:number, ty?:number}} [camera]  az/el in degrees, dist × framing distance, ty target offset

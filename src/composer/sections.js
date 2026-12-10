@@ -4,7 +4,7 @@
 
 const STUDIO_UI_HE = {
   hud: 'גררו לסיבוב · גלגלת או צביטה לזום', loading: 'טוען את מנוע הרינדור…', fallback: 'מוצג הרנדרר הקל',
-  pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', load: 'טעינת glb',
+  pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', exportVideo: 'ייצוא וידאו', recording: 'מקליט סיבוב {pct}%', videoDone: 'הווידאו נשמר: {s} שנ׳, {fps} פריימים לשנייה', videoUnsupported: 'הדפדפן הזה לא יכול להקליט וידאו', videoFailed: 'ייצוא הווידאו נכשל', load: 'טעינת glb',
   drop: 'גררו לכאן קובץ glb', badFile: 'לא ניתן לקרוא את הקובץ כמודל glb.', loaded: 'המודל נטען',
   progress: 'רינדור סופי {n}/{total}', done: 'הרינדור הסופי הושלם ({total} דגימות)',
 };

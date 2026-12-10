@@ -1128,12 +1128,20 @@ def test_studio3d(browser):
     n = pixel_diff(page, host, '#host-studio3d canvas')
     check('studio3d: canvas actually draws the scene', n > 20000, f'{n}px')
     # material / lighting / camera controls
-    for m in ('glass', 'metal', 'brushed', 'carpaint', 'ceramic', 'rubber', 'fabric', 'iridescent', 'gold', 'satin', 'clay'):
+    mats = page.evaluate("[...document.querySelectorAll('#host-studio3d [data-control=material] option')].map(o=>o.value)")
+    for m in mats + ['clay']:
         page.locator('#host-studio3d [data-control=material]').select_option(m)
-    check('studio3d: all 11 material presets switch without errors', s3_attr(page, 'data-material') == 'clay' and not errors, str(errors[:3]))
-    for l in ('threepoint', 'rim', 'sunset', 'room', 'softbox'):
+    check('studio3d: all 14 material presets (incl. v0.6 frosted, pearl, obsidian) switch without errors', len(mats) == 14 and {'frosted', 'pearl', 'obsidian'} <= set(mats) and s3_attr(page, 'data-material') == 'clay' and not errors, f'{mats} {errors[:3]}')
+    lights = page.evaluate("[...document.querySelectorAll('#host-studio3d [data-control=lighting] option')].map(o=>o.value)")
+    for l in lights + ['softbox']:
         page.locator('#host-studio3d [data-control=lighting]').select_option(l)
-    check('studio3d: all 5 lighting presets switch', s3_attr(page, 'data-lighting') == 'softbox' and not errors, str(errors[:3]))
+    check('studio3d: all 7 lighting presets (incl. v0.6 gallery, noir) switch', len(lights) == 7 and {'gallery', 'noir'} <= set(lights) and s3_attr(page, 'data-lighting') == 'softbox' and not errors, f'{lights} {errors[:3]}')
+    lum = page.evaluate("""async () => { const out = {}; const sel = document.querySelector('#host-studio3d [data-control=lighting]');
+      for (const l of ['gallery', 'noir']) { sel.value = l; sel.dispatchEvent(new Event('change', { bubbles: true }));
+        const b = await __handle.snapshot({ scale: 0.5 }); const bm = await createImageBitmap(b); const c = new OffscreenCanvas(bm.width, bm.height); const g = c.getContext('2d'); g.drawImage(bm, 0, 0);
+        const d = g.getImageData(0, 0, bm.width, bm.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; out[l] = s / (d.length / 4); }
+      sel.value = 'softbox'; sel.dispatchEvent(new Event('change', { bubbles: true })); return out; }""")
+    check('studio3d: gallery lighting renders clearly brighter than noir (presets differ in the image)', lum['gallery'] > lum['noir'] * 1.4 and lum['noir'] > 2, str(lum))
     for c in ('front', 'hero', 'high', 'close', 'threequarter'):
         page.locator('#host-studio3d [data-control=camera]').select_option(c)
     check('studio3d: camera presets switch', s3_attr(page, 'data-camera') == 'threequarter')
@@ -1170,6 +1178,23 @@ def test_studio3d(browser):
     with page.expect_download(timeout=90000) as dl:
         page.locator('#host-studio3d .fe-studio3d__export').click(timeout=90000)
     check('studio3d: Export PNG downloads a file', dl.value.suggested_filename.endswith('.png'), dl.value.suggested_filename)
+    # v0.6 turntable video export (D-031)
+    has_rec = page.evaluate("typeof MediaRecorder === 'function'")
+    check('studio3d: Export video button is offered where MediaRecorder exists', page.locator('#host-studio3d .fe-studio3d__video').count() == (1 if has_rec else 0))
+    if has_rec:
+        vid = page.evaluate("""async () => { const r = await __handle.recordVideo({ seconds: 1.5 }); if (!r) return null;
+          const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(r.blob);
+          const meta = await new Promise((res) => { v.onloadedmetadata = () => res({ w: v.videoWidth, h: v.videoHeight }); v.onerror = () => res(null); setTimeout(() => res(null), 15000); });
+          const c = document.querySelector('#host-studio3d canvas');
+          return { type: r.blob.type, size: r.blob.size, frames: r.frames, seconds: r.seconds, meta, cw: c.width, ch: c.height, rec: document.querySelector('#host-studio3d').dataset.recording || null,
+                   status: document.querySelector('#host-studio3d .fe-studio3d__status').textContent }; }""")
+        check('studio3d: recordVideo() returns a playable video of the canvas (one turn, decodes at canvas size)', bool(vid) and vid['type'] in ('video/webm', 'video/mp4') and vid['size'] > 2000 and vid['frames'] >= 2 and vid['meta'] and vid['meta']['w'] == vid['cw'] and vid['meta']['h'] == vid['ch'], str(vid))
+        check('studio3d: recording state is cleared and the status reports the saved clip', bool(vid) and vid['rec'] is None and 'Video saved' in vid['status'], str(vid and vid['status']))
+        wait_state(page, '#host-studio3d', ['static', 'running'], 8000)
+        with page.expect_download(timeout=120000) as dl:
+            page.locator('#host-studio3d .fe-studio3d__video').click()
+        check('studio3d: Export video downloads a turntable clip', dl.value.suggested_filename.endswith(('-turntable.webm', '-turntable.mp4')), dl.value.suggested_filename)
+
     # GLB via API, via drag-and-drop, bad file, wrong extension
     b64 = base64.b64encode(make_cube_glb()).decode()
     page.evaluate("async (b) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)); await __handle.loadModel(u.buffer, 'cube.glb'); }", b64)

@@ -62,11 +62,16 @@ const texFactory = {
 };
 
 // ---------------------------------------------------------------- materials
-export const MATERIALS = ['glass', 'metal', 'brushed', 'gold', 'carpaint', 'ceramic', 'rubber', 'fabric', 'iridescent', 'satin', 'clay'];
+export const MATERIALS = ['glass', 'frosted', 'metal', 'brushed', 'gold', 'carpaint', 'pearl', 'obsidian', 'ceramic', 'rubber', 'fabric', 'iridescent', 'satin', 'clay'];
 function makeMaterial(name, color, tex) {
   const c = (hex, def) => new THREE.Color(hex || def);
   switch (name) {
     case 'glass': return new THREE.MeshPhysicalMaterial({ color: c(color, '#ffffff'), metalness: 0, roughness: 0.03, transmission: 1, ior: 1.5, thickness: 0.35, attenuationColor: c(color, '#d9f2ee'), attenuationDistance: 1.6, specularIntensity: 1, clearcoat: 0.4, envMapIntensity: 1.25 });
+    // v0.6 (D-030): frosted glass (rough transmission), pearl (white clearcoat over a faint iridescent
+    // sheen, like a pearlescent paint) and obsidian (black glass-like gloss with a thin clearcoat).
+    case 'frosted': return new THREE.MeshPhysicalMaterial({ color: c(color, '#f4f8f7'), metalness: 0, roughness: 0.42, transmission: 1, ior: 1.45, thickness: 0.5, attenuationColor: c(color, '#e2efec'), attenuationDistance: 2.2, specularIntensity: 0.8, envMapIntensity: 1.1 });
+    case 'pearl': return new THREE.MeshPhysicalMaterial({ color: c(color, '#f3efe8'), metalness: 0.08, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 0.55, iridescenceIOR: 1.45, iridescenceThicknessMinimum: 180, iridescenceThicknessMaximum: 420, sheen: 0.6, sheenRoughness: 0.35, sheenColor: new THREE.Color('#ffe9f2') });
+    case 'obsidian': return new THREE.MeshPhysicalMaterial({ color: c(color, '#0b0c0e'), metalness: 0.2, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.015, specularIntensity: 1, envMapIntensity: 1.3 });
     case 'metal': return new THREE.MeshPhysicalMaterial({ color: c(color, '#e3e5e8'), metalness: 1, roughness: 0.07, envMapIntensity: 1.1 });
     case 'brushed': return new THREE.MeshPhysicalMaterial({ color: c(color, '#c9ccd0'), metalness: 1, roughness: 1, roughnessMap: tex('brushed'), anisotropy: 0.85, bumpMap: tex('brushed'), bumpScale: 0.04 });
     case 'gold': return new THREE.MeshPhysicalMaterial({ color: c(color, '#f2c27a'), metalness: 1, roughness: 0.16, clearcoat: 0.25, clearcoatRoughness: 0.1 });
@@ -176,7 +181,7 @@ function makeCove(color) {
 }
 
 // ---------------------------------------------------------------- lighting presets (procedural environments)
-export const LIGHTINGS = ['softbox', 'threepoint', 'rim', 'sunset', 'room'];
+export const LIGHTINGS = ['softbox', 'threepoint', 'rim', 'gallery', 'noir', 'sunset', 'room'];
 const LIGHT = {
   softbox: { shell: ['#2c2d2f', '#060607'], env: 1.1, key: { pos: [-2.2, 8, 2.6], i: 3.2, color: '#ffffff' }, panels: [
     { p: [0, 7.5, 0.5], s: [5, 5], i: 3 }, { p: [-3.4, 1.4, 4.4], s: [2.2, 8], i: 5.5 }, { p: [-1.0, 1, 5.9], s: [0.3, 9], i: 22 }, { p: [4.6, 1.4, 1], s: [0.7, 8], i: 9 }, { p: [3.2, 2.8, -4.2], s: [0.8, 5.5], i: 9 }, { p: [0, 0.9, 7], s: [8, 1.2], i: 0.7 }] },
@@ -186,6 +191,12 @@ const LIGHT = {
     { p: [-4.2, 1, -3.2], s: [0.5, 9], i: 18 }, { p: [4.2, 1, -3.2], s: [0.5, 9], i: 18 }, { p: [0, 7.5, 0], s: [3, 3], i: 0.8 }, { p: [0, 1.4, 6.5], s: [4, 1], i: 0.35 }] },
   sunset: { shell: ['#3a2418', '#26375e'], env: 1, key: { pos: [-6, 1.8, 2.2], i: 3.2, color: '#ffa25c' }, panels: [
     { p: [-7, 1.4, 2.4], s: [1.6, 1.6], i: 38, c: '#ff9a4a', round: true }, { p: [0, 0.7, -9], s: [22, 1.6], i: 1.6, c: '#ff7a3c' }, { p: [0, 9, 0], s: [9, 9], i: 0.9, c: '#7da2ff' }] },
+  // v0.6 (D-030): gallery = a bright, even overhead ring with a large front fill (catalogue look);
+  // noir = one hard strip, a cold back rim and a low warm kicker on a near-black shell (dramatic).
+  gallery: { shell: ['#4b4c4e', '#17181a'], env: 1.15, key: { pos: [0.5, 9, 2], i: 2.6, color: '#ffffff' }, panels: [
+    { p: [0, 8, 0], s: [6, 6], i: 4, round: true }, { p: [0, 2, 7], s: [9, 3.5], i: 2.2 }, { p: [-5.5, 2.2, 2], s: [1.4, 7], i: 6 }, { p: [5.5, 2.2, 2], s: [1.4, 7], i: 6 }, { p: [0, 2, -6.5], s: [7, 4], i: 1.2 }] },
+  noir: { shell: ['#111214', '#020203'], env: 1, key: { pos: [-4.5, 3.2, 2.5], i: 3.6, color: '#fff6ec' }, panels: [
+    { p: [-4.6, 1.6, 2.6], s: [0.35, 9], i: 30 }, { p: [3.8, 2.2, -4.4], s: [0.5, 6], i: 16, c: '#9cc4ff' }, { p: [2.5, -0.4, 4.5], s: [3, 0.5], i: 5, c: '#ffb070' }] },
   room: { room: true, env: 0.9, key: { pos: [2.5, 5, 3], i: 1.4, color: '#ffffff' } },
 };
 function envScene(def) {
@@ -604,6 +615,47 @@ export function createStage(container, opts) {
     state.dpr = prev; resize(state.w, state.h, true); accum.active = state.finalOn; state.dirty = true;
     return blob;
   }
+  /**
+   * Record a 360° turntable of the current view as a video (D-031). The product turns by elapsed
+   * wall-clock time, so the clip always lasts `seconds` and makes one full turn; a slow GPU gives
+   * fewer frames (choppier), not a slower video. Resolves { blob, mime, frames, seconds, fps }.
+   */
+  async function recordTurntable({ seconds = 6, fps = 30, bitrate = 8e6, onProgress, signal } = {}) {
+    if (typeof MediaRecorder !== 'function' || !canvas.captureStream) throw new Error('video-unsupported');
+    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
+    if (!mime) throw new Error('video-unsupported');
+    const stream = canvas.captureStream(0), track = stream.getVideoTracks()[0];
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
+    const chunks = []; rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    const stopped = new Promise((res) => { rec.onstop = res; });
+    const rot0 = product.rotation.y, turn0 = state.turntable, accum0 = accum.active;
+    state.turntable = 0; accum.active = false; state.recording = true;
+    let frames = 0;
+    rec.start(250);
+    try {
+      const t0 = performance.now(), minGap = 1000 / fps; let last = -Infinity;
+      for (;;) {
+        if (signal && signal.aborted) throw new Error('aborted');
+        await new Promise((r) => requestAnimationFrame(r));
+        const now = performance.now(), x = Math.min(1, (now - t0) / (seconds * 1000));
+        if (now - last < minGap - 1 && x < 1) continue;
+        last = now;
+        product.rotation.y = rot0 + x * Math.PI * 2; state.contactDirty = true;
+        controls.update(0);
+        if (state.contactOn) { contact.render(scene, [cove, key]); state.contactDirty = false; }
+        composer.render(0);
+        track.requestFrame(); frames++;
+        if (onProgress) onProgress(x);
+        if (x >= 1) break;
+      }
+    } finally {
+      if (rec.state !== 'inactive') rec.stop();
+      await stopped; track.stop();
+      product.rotation.y = rot0; state.turntable = turn0; accum.active = accum0; state.recording = false; state.contactDirty = true; state.dirty = true;
+    }
+    const blob = new Blob(chunks, { type: mime.split(';')[0] });
+    return { blob, mime, frames, seconds, fps: frames / seconds };
+  }
   let gpuName = null;
   function dispose() {
     controls.dispose();
@@ -630,6 +682,7 @@ export function createStage(container, opts) {
     setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
+    recordTurntable, get recording() { return !!state.recording; },
     setFinal(on, samples) { state.finalOn = on; state.samples = samples; if (accum) { accum.active = on; accum.reset(); } state.dirty = true; },
     setTurntable(speed) { state.turntable = speed; },
     setMaxDpr(v) { state.maxDpr = v; },

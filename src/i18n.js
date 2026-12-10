@@ -132,12 +132,12 @@ export function demoParams(key, lang, report) {
         label: 'תצוגת מוצר תלת-ממדית אינטראקטיבית',
         ui: {
           hud: 'גררו לסיבוב · גלגלת או צביטה לזום', loading: 'טוען את מנוע הרינדור…', fallback: 'מוצג הרנדרר הקל',
-          pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', load: 'טעינת glb',
+          pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', exportVideo: 'ייצוא וידאו', recording: 'מקליט סיבוב {pct}%', videoDone: 'הווידאו נשמר: {s} שנ׳, {fps} פריימים לשנייה', videoUnsupported: 'הדפדפן הזה לא יכול להקליט וידאו', videoFailed: 'ייצוא הווידאו נכשל', load: 'טעינת glb',
           drop: 'גררו לכאן קובץ glb', badFile: 'לא ניתן לקרוא את הקובץ כמודל glb.', loaded: 'המודל נטען',
           progress: 'רינדור סופי {n}/{total}', done: 'הרינדור הסופי הושלם ({total} דגימות)',
           material: 'חומר', lighting: 'תאורה', camera: 'מצלמה', quality: 'איכות',
-          m_glass: 'זכוכית', m_metal: 'מתכת מלוטשת', m_brushed: 'מתכת מוברשת', m_gold: 'זהב', m_carpaint: 'צבע רכב', m_ceramic: 'קרמיקה', m_rubber: 'גומי', m_fabric: 'בד', m_iridescent: 'ססגוני', m_satin: 'סאטן', m_clay: 'חימר',
-          l_softbox: 'סופטבוקס', l_threepoint: 'שלוש נקודות', l_rim: 'אור קצה', l_sunset: 'שקיעה', l_room: 'חדר',
+          m_glass: 'זכוכית', m_frosted: 'זכוכית חלבית', m_pearl: 'פנינה', m_obsidian: 'אובסידיאן', m_metal: 'מתכת מלוטשת', m_brushed: 'מתכת מוברשת', m_gold: 'זהב', m_carpaint: 'צבע רכב', m_ceramic: 'קרמיקה', m_rubber: 'גומי', m_fabric: 'בד', m_iridescent: 'ססגוני', m_satin: 'סאטן', m_clay: 'חימר',
+          l_softbox: 'סופטבוקס', l_threepoint: 'שלוש נקודות', l_rim: 'אור קצה', l_gallery: 'גלריה', l_noir: 'נואר', l_sunset: 'שקיעה', l_room: 'חדר',
           c_threequarter: 'שלושה רבעים', c_front: 'חזית', c_hero: 'גיבור (נמוך)', c_high: 'גבוה', c_close: 'תקריב',
         },
       } : {}) };
