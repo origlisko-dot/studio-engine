@@ -1812,6 +1812,75 @@ def test_file_banner(browser):
     ctx.close()
 
 
+def test_composer_history(browser):
+    """v0.6: undo/redo (D-028) and share links (D-029) in the composer."""
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    try:
+        ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=BASE)
+    except Exception:
+        pass
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    order = lambda: page.evaluate("studioComposer.site.sections.map(s=>s.type).join(',')")
+    check('history: Undo and Redo start disabled', page.locator('#cx-undo').is_disabled() and page.locator('#cx-redo').is_disabled())
+    o0 = order()
+    page.locator('#cx-sections > li').nth(2).locator('[data-act=down]').click(); page.evaluate("studioComposer.flushHistory()")
+    o1 = order()
+    check('history: a move enables Undo', o1 != o0 and not page.locator('#cx-undo').is_disabled())
+    page.locator('#cx-undo').click()
+    check('history: Undo restores the order in the list and the preview', order() == o0 and page.evaluate("[...document.querySelectorAll('#cx-site > .cx-sec')].map(s=>s.dataset.type).join(',')") == o0 and not page.locator('#cx-redo').is_disabled())
+    page.locator('#cx-sections').focus()
+    page.keyboard.press('Control+Shift+Z')
+    check('history: Ctrl+Shift+Z redoes', order() == o1, order())
+    page.keyboard.press('Control+Z')
+    check('history: Ctrl+Z undoes', order() == o0, order())
+    # typing collapses into one step
+    hero = o0.split(',').index('hero3d')
+    page.locator('#cx-sections > li').nth(hero).locator('[data-act=select]').click()
+    inp = page.locator('#cx-editor [data-copy=heading][data-lang=en]')
+    before = inp.input_value()
+    inp.press_sequentially('abc', delay=30); page.evaluate("studioComposer.flushHistory()")
+    typed = page.evaluate("studioComposer.site.sections.find(s=>s.type==='hero3d').copy.en.heading")
+    page.locator('#cx-undo').click()
+    check('history: a burst of typing is one undo step', page.evaluate("studioComposer.site.sections.find(s=>s.type==='hero3d').copy.en.heading") == before)
+    check('history: Ctrl+Z inside a text field is left to the browser', page.evaluate("""() => { const i = document.querySelector('#cx-editor [data-copy=heading][data-lang=en]'); const e = new KeyboardEvent('keydown', {key:'z', ctrlKey:true, bubbles:true, cancelable:true}); i.dispatchEvent(e); return !e.defaultPrevented; }"""))
+    page.locator('#cx-redo').click()
+    check('history: Redo brings the typed text back', page.evaluate("studioComposer.site.sections.find(s=>s.type==='hero3d').copy.en.heading") == typed and 'abc' in typed)
+    # share link round trip
+    page.locator('#cx-theme').select_option('light'); page.evaluate("studioComposer.flushHistory()")
+    page.locator('#cx-share').click()
+    page.wait_for_function("!!window.studioComposer.lastShare", timeout=10000)
+    url = page.evaluate("studioComposer.lastShare")
+    check('share: the link carries the page in the fragment (#s=, deflate + base64url)', '#s=' in url and url.startswith(BASE) and page.locator('#cx-share-url').input_value() == url and page.locator('#cx-sharebox').is_visible(), url[:60])
+    try:
+        clip = page.evaluate("navigator.clipboard.readText()")
+        check('share: the link is copied to the clipboard', clip == url)
+    except Exception as e:
+        print('INFO share: clipboard not readable here:', e)
+    SIG = "JSON.stringify({t: studioComposer.site.theme, a: studioComposer.site.accent, l: studioComposer.site.lang, s: studioComposer.site.sections.map(x => [x.uid, x.type, x.copy.en, x.copy.he || {}, x.params])})"
+    want = page.evaluate(SIG)
+    ctx2, p2 = new_page(browser, 1440, 900, errors)
+    p2.goto(url); p2.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=15000)
+    check('share: opening the link loads that exact page (sections, copy, theme)', p2.evaluate(SIG) == want and p2.locator('#cx-theme').input_value() == 'light')
+    check('share: the fragment is cleared after loading and the status says so', '#' not in p2.url and 'share link' in p2.locator('#status').inner_text().lower())
+    check('share: the visitor can Undo back to their own saved page', not p2.locator('#cx-undo').is_disabled())
+    ctx2.close()
+    # hostile / broken links
+    bad = page.evaluate("""async () => { const m = await import('/src/composer/share.js');
+      const evil = { sections: [ { type: 'hero3d', uid: 'a', copy: { en: { heading: '<img src=x onerror=alert(1)>' } }, params: { modelSrc: 'https://evil.example/x.glb', shape: 'bottle' } }, { type: 'nope', uid: 'b' } ], accent: 'red;}' };
+      const h = await m.encodeSite(evil); const d = await m.decodeSite('#' + h);
+      return { n: d.sections.length, model: 'modelSrc' in d.sections[0].params, shape: d.sections[0].params.shape, accent: d.accent, garbage: await m.decodeSite('#s=AAAA'), none: await m.decodeSite('#x') }; }""")
+    check('share: decoding drops unknown sections, third-party URLs in params and bad colours', bad['n'] == 1 and not bad['model'] and bad['shape'] == 'bottle' and bad['accent'] == '#d8fc83' and bad['garbage'] is None and bad['none'] is None, str(bad))
+    ctx3, p3 = new_page(browser, 1440, 900, errors)
+    p3.goto(BASE + '/composer.html#s=not-valid-data'); p3.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=15000)
+    check('share: a broken link keeps the saved page and says so', p3.evaluate("studioComposer.site.sections.length") > 0 and 'could not be read' in p3.locator('#status').inner_text())
+    ctx3.close()
+    page.evaluate("localStorage.clear()")
+    check('history/share: no console errors or failed requests', not errors, '; '.join(errors[:3]))
+    ctx.close()
+
+
 def main():
     static_checks()
     shots = os.environ.get('SCREENSHOT_DIR')
@@ -1830,7 +1899,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

@@ -62,3 +62,8 @@
   .cx-preview{height:100%}
   .cx-frame[data-device=mobile] .cx-preview{height:min(844px,100%)}
 }
+.cx-history{display:flex;gap:8px;margin-top:10px}
+.cx-history .cx-btn{flex:1}
+.cx-history .cx-btn:disabled{opacity:.45;cursor:default}
+.cx-share{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.cx-share input{width:100%;font:12px/1.4 ui-monospace,monospace;padding:8px;border-radius:8px;border:1px solid var(--line, #333);background:transparent;color:inherit}
