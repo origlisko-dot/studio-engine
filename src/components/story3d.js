@@ -157,7 +157,9 @@ export function mount(el, params) {
       el.prepend(status);
       const urls = [];
       s.add(() => urls.forEach((u) => URL.revokeObjectURL(u)));
-      import('../render/stage.js').then(async (mod) => {
+      // Stills are rendered lazily: only once the list comes near the viewport, and with idle gaps
+      // between chapters, so a reduced-motion page stays responsive on slow (software GL) machines.
+      const start = () => import('../render/stage.js').then(async (mod) => {
         if (s.disposed) return;
         const box = h('div', { class: 'fe-story3d__offscreen', 'aria-hidden': 'true' });
         el.append(box);
@@ -166,7 +168,7 @@ export function mount(el, params) {
         catch { box.remove(); status.remove(); el.dataset.engine = 'none'; el.dataset.fallbackReason = 'webgl2-unavailable'; return; }
         s.add(() => { if (st) { st.dispose(); st = null; } box.remove(); });
         el.dataset.engine = 'three';
-        const w = Math.min(960, Math.max(320, Math.round(el.getBoundingClientRect().width) || 640)), hh = Math.round(w * 0.62);
+        const w = Math.min(800, Math.max(320, Math.round(el.getBoundingClientRect().width) || 640)), hh = Math.round(w * 0.62);
         st.setBackground(bgOf()); st.setTone('agx', 1); st.setEffects({ ao: true, bloom: true, dof: false, vignette: true, contact: true });
         st.resize(w, hh, true); st.setTier('medium'); st.setShape(p.shape);
         for (let i = 0; i < N && !s.disposed && st; i++) {
@@ -177,12 +179,17 @@ export function mount(el, params) {
           if (s.disposed || !blob) return;
           const url = URL.createObjectURL(blob); urls.push(url);
           figs[i].append(h('img', { src: url, alt: fmt(ui.still, { n: i + 1, title: c.title }), width: String(w), height: String(hh), decoding: 'async' }));
-          await new Promise((r) => setTimeout(r, 0)); // let the page breathe between stills
+          await new Promise((r) => setTimeout(r, 60)); // let the page breathe between stills (input, paint)
         }
         if (st) { st.dispose(); st = null; }
         box.remove(); status.remove();
         el.dataset.stills = String(urls.length);
       }).catch(() => { if (!s.disposed) { status.remove(); el.dataset.engine = 'none'; el.dataset.fallbackReason = 'three-unavailable'; } });
+      if (typeof IntersectionObserver === 'undefined') start();
+      else {
+        const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); start(); } }, { rootMargin: '300px 0px' });
+        io.observe(el); s.add(() => io.disconnect());
+      }
     }
 
     const bgOf = () => (getComputedStyle(el).getPropertyValue('--fe-story-bg') || '').trim() || '#1b1d1c';
