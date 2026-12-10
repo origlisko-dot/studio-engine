@@ -2,6 +2,32 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.5 (branch `v0.5-composer`, PR #5)
+
+Run on 10 Dec 2026. Development box: Linux, Python 3.13, Playwright, Chromium headless shell 159.0.8154.6 with SwiftShader WebGL 2.
+
+| Run | Result |
+|---|---|
+| Full suite on the development box, commit f72c5f0 (8 cores) | **418/418 checks passed** (about 10 min) |
+| GitHub Actions, commit f72c5f0, pull_request run 48590321031 | **success**, 418/418 checks passed, 19 min |
+| GitHub Actions, commit f72c5f0, push run 48590304999 | **success**, 33 min |
+
+Earlier CI runs on this branch failed. Causes found from the logs and fixed in code (tests were only given longer waits where the wait was for a state, not removed):
+- Orbit damping was per frame, so on software GL (2–5 fps) a keyboard orbit took far longer than 25 s to settle. The damping factor now follows real frame time.
+- Typing in a composer heading field remounted the whole 3D section (a new WebGL context, seconds on software GL), so the live preview lagged past the test timeout. A heading-only edit now patches the text in place; any other change still remounts. A new check asserts the 3D view is not remounted.
+- story3d started at the high tier on CI's software GL and blocked the page for 30 s or more per frame, which made unrelated clicks time out. Auto quality now starts at low on software GL, as studio3d already did, and also counts long gaps between scrub frames as slow frames.
+- An idle lighting warm-up added in an earlier attempt blocked the main thread for 9 s and 3 s in a measurement, so it was removed.
+- The story3d resume-after-offscreen check waits up to 20 s for the state instead of 8 s.
+
+Screenshots were taken from a site exported by the composer and served by a plain static server (`/workspace/studio-engine-shots/v0.5/`): story3d chapters 1–3 at 1440×900, composer desktop LTR, composer 390×844 RTL Hebrew, and the exported site hero. Software GL, so look and speed are not what a real GPU shows.
+
+## Not verified (v0.5)
+- Real GPUs and real phones. Every 3D run was SwiftShader on the CPU; the "low tier on software GL" rule is untested on hardware, and so is the step-down for slow GPUs.
+- Safari and Firefox, touch input and screen readers.
+- Hebrew copy in the demo template and in the composer UI has not been proofread.
+- The perf numbers in `docs/perf-v0.5.json` are synthetic (headless, one machine) and were measured before the low-tier change, so they do not describe the final code.
+- Chapters 4–5 of story3d and the mobile export screenshot were not captured in the screenshot run.
+
 ## v0.4.1 (review fixes for PRs #1–#3)
 
 Run on the development box (Linux, Python 3.12, Playwright 1.65.3, Chromium headless shell 159.0.8154.6 with SwiftShader WebGL 2) on 7 Dec 2026:
