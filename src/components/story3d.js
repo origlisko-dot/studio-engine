@@ -16,7 +16,7 @@ const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|basic render/i; // s
  * @property {string} [eyebrow]   Small label above the title.
  * @property {string} title
  * @property {string} [body]
- * @property {string} [lighting]  'softbox' | 'threepoint' | 'rim' | 'sunset' | 'room'
+ * @property {string} [lighting]  'softbox' | 'threepoint' | 'rim' | 'gallery' | 'noir' | 'sunset' | 'room'
  * @property {string} [material]  studio3d material preset
  * @property {number} [explode]   0 assembled … 1 apart
  * @property {{az?:number, el?:number, dist?:number, ty?:number}} [camera]  az/el in degrees, dist × framing distance, ty target offset
@@ -50,7 +50,7 @@ export const SAMPLE_CHAPTERS = [
   { eyebrow: '02 / Material', title: 'Light that shows the surface', body: 'Sample copy: each chapter can switch the lighting preset and the material.', lighting: 'rim', material: 'metal', explode: 0, camera: { az: -28, el: 6, dist: 0.85, ty: 0.08 }, ease: 'inOutCubic' },
   { eyebrow: '03 / Build', title: 'Taken apart', body: 'Sample copy: the exploded view separates the parts so the build can be explained.', lighting: 'threepoint', material: 'ceramic', explode: 1, camera: { az: 62, el: 16, dist: 1.6, ty: 0.2 }, ease: 'inOutQuart' },
   { eyebrow: '04 / Detail', title: 'Close on the details', body: 'Sample copy: the camera can end on any detail you want to sell.', lighting: 'sunset', material: 'iridescent', explode: 0.35, camera: { az: 120, el: 22, dist: 0.72, ty: 0.34 }, ease: 'expressive' },
-  { eyebrow: '05 / Ready', title: 'Back together', body: 'Sample copy: finish on the assembled product and your call to action.', lighting: 'softbox', material: 'carpaint', explode: 0, camera: { az: 200, el: 8, dist: 1.12, ty: 0 }, ease: 'spring' },
+  { eyebrow: '05 / Ready', title: 'Back together', body: 'Sample copy: finish on the assembled product and your call to action.', lighting: 'softbox', material: 'carpaint', explode: 0, camera: { az: -24, el: 8, dist: 1.12, ty: 0 }, ease: 'spring' },
 ];
 
 /** @type {import('../core.js').ComponentMeta} */

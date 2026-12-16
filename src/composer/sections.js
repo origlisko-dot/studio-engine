@@ -4,7 +4,7 @@
 
 const STUDIO_UI_HE = {
   hud: 'גררו לסיבוב · גלגלת או צביטה לזום', loading: 'טוען את מנוע הרינדור…', fallback: 'מוצג הרנדרר הקל',
-  pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', load: 'טעינת glb',
+  pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', exportVideo: 'ייצוא וידאו', recording: 'מקליט סיבוב {pct}%', videoDone: 'הווידאו נשמר: {s} שנ׳, {fps} פריימים לשנייה', videoUnsupported: 'הדפדפן הזה לא יכול להקליט וידאו', videoFailed: 'ייצוא הווידאו נכשל', load: 'טעינת glb',
   drop: 'גררו לכאן קובץ glb', badFile: 'לא ניתן לקרוא את הקובץ כמודל glb.', loaded: 'המודל נטען',
   progress: 'רינדור סופי {n}/{total}', done: 'הרינדור הסופי הושלם ({total} דגימות)',
 };
@@ -81,6 +81,17 @@ export const SECTION_TYPES = {
     copyParams: ['label', 'onActivate'],
     toParams: (c, p) => ({ ...p, label: c.button || 'Get in touch', onActivate: () => { const href = (c.href || '').trim(); if (href && /^(https?:|mailto:|tel:|#|\/|\.)/i.test(href)) window.location.assign(href); } }),
   },
+  // v0.6 (D-032): text-only sections, no component (cheap to render, nothing to load).
+  specs: {
+    type: 'specs', label: 'Specifications', labelHe: 'מפרט', component: null,
+    copy: [{ name: 'heading', kind: 'text', label: 'Heading' }, { name: 'body', kind: 'textarea', label: 'Body' }, { name: 'rows', kind: 'json', label: 'Rows (JSON: [{"label":"…","value":"…"}])' }, { name: 'note', kind: 'text', label: 'Note under the table' }],
+    copyParams: [], toParams: () => ({}),
+  },
+  quote: {
+    type: 'quote', label: 'Quote', labelHe: 'ציטוט', component: null,
+    copy: [{ name: 'text', kind: 'textarea', label: 'Quote' }, { name: 'cite', kind: 'text', label: 'Who said it' }],
+    copyParams: [], toParams: () => ({}),
+  },
   footer: {
     type: 'footer', label: 'Footer', labelHe: 'כותרת תחתונה', component: null,
     copy: [{ name: 'text', kind: 'textarea', label: 'Text' }],
@@ -88,4 +99,4 @@ export const SECTION_TYPES = {
   },
 };
 
-export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'story', 'features', 'compare', 'counter', 'marquee', 'cta', 'footer'];
+export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'story', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'footer'];

@@ -95,10 +95,16 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
   for (const k of keys) await crawl(`src/components/${k}.js`, true);
   for (const css of ['src/styles/components.css', 'src/styles/site.css']) files.set(css, await get(css));
   if ([...files.keys()].some((f) => f.startsWith('vendor/three/'))) files.set('vendor/three/LICENSE', await get('vendor/three/LICENSE'));
-  // A GLB referenced by a hero section (same-origin relative path) is shipped too.
+  // A GLB referenced by a hero section is shipped too when it is a file of this site. Its ZIP path is
+  // the resolved path below the site folder, so "../" or "/\host" cannot write or fetch outside it.
+  const root = new URL(base);
   for (const s of site.sections) {
     const src = s.params && s.params.modelSrc;
-    if (typeof src === 'string' && src && !/^[a-z]+:|^\/\//i.test(src)) files.set(src.replace(/^\.?\//, ''), await get(src));
+    if (typeof src !== 'string' || !src.trim()) continue;
+    let u; try { u = new URL(src, root); } catch { continue; }
+    if (u.origin !== root.origin || !u.pathname.startsWith(root.pathname)) continue;
+    let path; try { path = decodeURIComponent(u.pathname.slice(root.pathname.length)); } catch { continue; }
+    if (path && !path.split('/').some((seg) => !seg || seg === '.' || seg === '..' || /[\\:]/.test(seg))) files.set(path, await get(path));
   }
   const out = [{ name: 'index.html', data: siteHtml(site, lang) }, { name: 'site.json', data: JSON.stringify({ ...site, lang }, null, 2) }];
   for (const [name, data] of [...files.entries()].sort((a, b) => a[0].localeCompare(b[0]))) out.push({ name, data });

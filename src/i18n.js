@@ -5,13 +5,13 @@ export const LANGS = { ltr: 'en', rtl: 'he' };
 
 const ui = {
   en: {
-    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.5', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
-    'cx.sections': 'Sections', 'cx.addType': 'Section type', 'cx.add': 'Add section', 'cx.export': 'Export site (.zip)', 'cx.json': 'Download site.json', 'cx.reset': 'Reset to template',
+    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.6', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
+    'cx.sections': 'Sections', 'cx.addType': 'Section type', 'cx.add': 'Add section', 'cx.export': 'Export site (.zip)', 'cx.json': 'Download site.json', 'cx.reset': 'Apply template', 'cx.template': 'Template', 'cx.tplDemo': 'Product page (demo)', 'cx.tplLaunch': 'Dark launch', 'cx.undo': 'Undo', 'cx.redo': 'Redo', 'cx.history': 'History', 'cx.undone': 'Undone', 'cx.redone': 'Redone', 'cx.share': 'Copy share link', 'cx.shareLabel': 'Share link (the whole page is inside the link; nothing is uploaded)', 'cx.shareCopied': 'Share link copied', 'cx.shareReady': 'Share link ready (copy it from the field)', 'cx.shareLoaded': 'Page loaded from a share link', 'cx.shareBad': 'The share link could not be read; your saved page was kept', 'cx.shareLong': 'The link is long; some apps may cut it',
     'cx.exportNote': 'The ZIP is a static folder: unzip it and serve it with any static server (python3 -m http.server). Nothing is uploaded or deployed.',
     'cx.preview': 'Live preview', 'cx.width': 'Preview width', 'cx.desktop': 'Desktop', 'cx.mobile': 'Mobile', 'cx.up': 'Move up', 'cx.down': 'Move down', 'cx.remove': 'Remove',
     'cx.moved': 'Section moved to position', 'cx.removed': 'Removed', 'cx.added': 'Added', 'cx.copy': 'Copy', 'cx.copyLang': 'Copy language', 'cx.params': 'Component params', 'cx.resetParams': 'Reset params',
     'cx.badjson': 'Invalid JSON — the preview keeps the last valid value', 'cx.defaultJson': 'Empty = the component\'s sample content', 'cx.fallbackEn': 'Empty = use the English value', 'cx.none': 'Select a section to edit it.',
-    'cx.resetConfirm': 'Replace the current page with the demo template?', 'cx.resetDone': 'Template restored', 'cx.exporting': 'Building the ZIP…', 'cx.exported': 'Site exported', 'cx.exportFailed': 'Export failed', 'cx.files': 'files',
+    'cx.resetConfirm': 'Replace the current page with the selected template? (Undo can bring it back.)', 'cx.resetDone': 'Template restored', 'cx.exporting': 'Building the ZIP…', 'cx.exported': 'Site exported', 'cx.exportFailed': 'Export failed', 'cx.files': 'files',
     'doc.title': 'FORM / Studio Engine — Motion Lab',
     'catalog.title': 'FORM / Studio Engine — Component catalog',
     'nav.lab': 'Lab', 'nav.catalog': 'Catalog', 'nav.composer': 'Composer',
@@ -58,13 +58,13 @@ const ui = {
     'cat.destroy': 'Destroy', 'cat.mount': 'Mount', 'cat.mounted': 'mounted', 'cat.destroyed': 'destroyed',
   },
   he: {
-    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.5', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
-    'cx.sections': 'מקטעים', 'cx.addType': 'סוג מקטע', 'cx.add': 'הוספת מקטע', 'cx.export': 'ייצוא אתר (zip)', 'cx.json': 'הורדת site.json', 'cx.reset': 'חזרה לתבנית',
+    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.6', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
+    'cx.sections': 'מקטעים', 'cx.addType': 'סוג מקטע', 'cx.add': 'הוספת מקטע', 'cx.export': 'ייצוא אתר (zip)', 'cx.json': 'הורדת site.json', 'cx.reset': 'החלת תבנית', 'cx.template': 'תבנית', 'cx.tplDemo': 'עמוד מוצר (הדגמה)', 'cx.tplLaunch': 'השקה כהה', 'cx.undo': 'ביטול', 'cx.redo': 'חזרה על פעולה', 'cx.history': 'היסטוריה', 'cx.undone': 'הפעולה בוטלה', 'cx.redone': 'הפעולה שוחזרה', 'cx.share': 'העתקת קישור לשיתוף', 'cx.shareLabel': 'קישור לשיתוף (כל העמוד נמצא בתוך הקישור; שום דבר לא מועלה)', 'cx.shareCopied': 'הקישור הועתק', 'cx.shareReady': 'הקישור מוכן (אפשר להעתיק מהשדה)', 'cx.shareLoaded': 'העמוד נטען מקישור שיתוף', 'cx.shareBad': 'לא ניתן לקרוא את קישור השיתוף; העמוד השמור נשאר', 'cx.shareLong': 'הקישור ארוך; אפליקציות מסוימות עלולות לקצר אותו',
     'cx.exportNote': 'קובץ ה-ZIP הוא תיקייה סטטית: חלצו אותה והריצו עם כל שרת סטטי (python3 -m http.server). שום דבר לא מועלה או נפרס.',
     'cx.preview': 'תצוגה חיה', 'cx.width': 'רוחב תצוגה', 'cx.desktop': 'מחשב', 'cx.mobile': 'נייד', 'cx.up': 'הזזה למעלה', 'cx.down': 'הזזה למטה', 'cx.remove': 'הסרה',
     'cx.moved': 'המקטע הוזז למיקום', 'cx.removed': 'הוסר', 'cx.added': 'נוסף', 'cx.copy': 'טקסט', 'cx.copyLang': 'שפת הטקסט', 'cx.params': 'פרמטרים של הרכיב', 'cx.resetParams': 'איפוס פרמטרים',
     'cx.badjson': 'JSON לא תקין — התצוגה שומרת את הערך התקין האחרון', 'cx.defaultJson': 'ריק = תוכן הדוגמה של הרכיב', 'cx.fallbackEn': 'ריק = הערך באנגלית', 'cx.none': 'בחרו מקטע לעריכה.',
-    'cx.resetConfirm': 'להחליף את העמוד הנוכחי בתבנית ההדגמה?', 'cx.resetDone': 'התבנית שוחזרה', 'cx.exporting': 'בונה את קובץ ה-ZIP…', 'cx.exported': 'האתר יוצא', 'cx.exportFailed': 'הייצוא נכשל', 'cx.files': 'קבצים',
+    'cx.resetConfirm': 'להחליף את העמוד הנוכחי בתבנית שנבחרה? (אפשר לבטל עם "ביטול")', 'cx.resetDone': 'התבנית שוחזרה', 'cx.exporting': 'בונה את קובץ ה-ZIP…', 'cx.exported': 'האתר יוצא', 'cx.exportFailed': 'הייצוא נכשל', 'cx.files': 'קבצים',
     'doc.title': 'FORM / Studio Engine — מעבדת תנועה',
     'catalog.title': 'FORM / Studio Engine — קטלוג רכיבים',
     'nav.lab': 'מעבדה', 'nav.catalog': 'קטלוג', 'nav.composer': 'בונה עמודים',
@@ -132,12 +132,12 @@ export function demoParams(key, lang, report) {
         label: 'תצוגת מוצר תלת-ממדית אינטראקטיבית',
         ui: {
           hud: 'גררו לסיבוב · גלגלת או צביטה לזום', loading: 'טוען את מנוע הרינדור…', fallback: 'מוצג הרנדרר הקל',
-          pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', load: 'טעינת glb',
+          pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', exportVideo: 'ייצוא וידאו', recording: 'מקליט סיבוב {pct}%', videoDone: 'הווידאו נשמר: {s} שנ׳, {fps} פריימים לשנייה', videoUnsupported: 'הדפדפן הזה לא יכול להקליט וידאו', videoFailed: 'ייצוא הווידאו נכשל', load: 'טעינת glb',
           drop: 'גררו לכאן קובץ glb', badFile: 'לא ניתן לקרוא את הקובץ כמודל glb.', loaded: 'המודל נטען',
           progress: 'רינדור סופי {n}/{total}', done: 'הרינדור הסופי הושלם ({total} דגימות)',
           material: 'חומר', lighting: 'תאורה', camera: 'מצלמה', quality: 'איכות',
-          m_glass: 'זכוכית', m_metal: 'מתכת מלוטשת', m_brushed: 'מתכת מוברשת', m_gold: 'זהב', m_carpaint: 'צבע רכב', m_ceramic: 'קרמיקה', m_rubber: 'גומי', m_fabric: 'בד', m_iridescent: 'ססגוני', m_satin: 'סאטן', m_clay: 'חימר',
-          l_softbox: 'סופטבוקס', l_threepoint: 'שלוש נקודות', l_rim: 'אור קצה', l_sunset: 'שקיעה', l_room: 'חדר',
+          m_glass: 'זכוכית', m_frosted: 'זכוכית חלבית', m_pearl: 'פנינה', m_obsidian: 'אובסידיאן', m_metal: 'מתכת מלוטשת', m_brushed: 'מתכת מוברשת', m_gold: 'זהב', m_carpaint: 'צבע רכב', m_ceramic: 'קרמיקה', m_rubber: 'גומי', m_fabric: 'בד', m_iridescent: 'ססגוני', m_satin: 'סאטן', m_clay: 'חימר',
+          l_softbox: 'סופטבוקס', l_threepoint: 'שלוש נקודות', l_rim: 'אור קצה', l_gallery: 'גלריה', l_noir: 'נואר', l_sunset: 'שקיעה', l_room: 'חדר',
           c_threequarter: 'שלושה רבעים', c_front: 'חזית', c_hero: 'גיבור (נמוך)', c_high: 'גבוה', c_close: 'תקריב',
         },
       } : {}) };
@@ -151,7 +151,7 @@ export function demoParams(key, lang, report) {
           { eyebrow: '02 / חומר', title: 'אור שמראה את המשטח', body: 'טקסט לדוגמה: כל פרק יכול להחליף תאורה וחומר.', lighting: 'rim', material: 'metal', explode: 0, camera: { az: -28, el: 6, dist: 0.85, ty: 0.08 }, ease: 'inOutCubic' },
           { eyebrow: '03 / מבנה', title: 'מפורק לחלקים', body: 'טקסט לדוגמה: תצוגה מפורקת מפרידה את החלקים כדי להסביר את המבנה.', lighting: 'threepoint', material: 'ceramic', explode: 1, camera: { az: 62, el: 16, dist: 1.6, ty: 0.2 }, ease: 'inOutQuart' },
           { eyebrow: '04 / פרטים', title: 'קרוב לפרטים', body: 'טקסט לדוגמה: המצלמה יכולה להסתיים על כל פרט שתרצו להבליט.', lighting: 'sunset', material: 'iridescent', explode: 0.35, camera: { az: 120, el: 22, dist: 0.72, ty: 0.34 }, ease: 'expressive' },
-          { eyebrow: '05 / מוכן', title: 'שוב בשלמותו', body: 'טקסט לדוגמה: סיימו על המוצר המורכב ועל הקריאה לפעולה.', lighting: 'softbox', material: 'carpaint', explode: 0, camera: { az: 200, el: 8, dist: 1.12, ty: 0 }, ease: 'spring' },
+          { eyebrow: '05 / מוכן', title: 'שוב בשלמותו', body: 'טקסט לדוגמה: סיימו על המוצר המורכב ועל הקריאה לפעולה.', lighting: 'softbox', material: 'carpaint', explode: 0, camera: { az: -24, el: 8, dist: 1.12, ty: 0 }, ease: 'spring' },
         ],
       } : {};
     case 'webgl':

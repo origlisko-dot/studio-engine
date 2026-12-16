@@ -1,4 +1,4 @@
-"""Studio Engine v0.4.1 browser tests.
+"""Studio Engine v0.6 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -14,8 +14,10 @@ import http.server
 import os
 import re
 import socketserver
+import struct
 import sys
 import threading
+import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -50,6 +52,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
 
+    def handle_error(self, request, client_address):
+        # The browser cancels requests it no longer needs (a closed page, an aborted model load). On
+        # Windows that raises ConnectionAbortedError in the handler thread; it is not a test failure.
+        if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
 
 server = Server(('127.0.0.1', 0), Handler)  # port 0 = any free port
 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -61,17 +70,17 @@ def static_checks():
     check(f'src has the {len(COMPONENT_KEYS)} component modules', all((ROOT / 'src/components' / f'{k}.js').exists() for k in COMPONENT_KEYS))
     bad = []
     for f in srcs:
-        for spec in re.findall(r"""(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]""", f.read_text()):
+        for spec in re.findall(r"""(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]""", f.read_text(encoding='utf-8')):
             if not spec.startswith('.'):
                 bad.append(f'{f.name}:{spec}')
     check('no package imports: every import in src/ is relative', not bad, ', '.join(bad))
     vend = sorted((ROOT / 'vendor/three').rglob('*.js'))
-    vbad = [f.name + ':' + spec for f in vend for spec in re.findall(r"""^\s*(?:import|export)\b[^'";]*?from\s*['"]([^'"]+)['"]""", f.read_text(), re.M) if not spec.startswith('.')]
+    vbad = [f.name + ':' + spec for f in vend for spec in re.findall(r"""^\s*(?:import|export)\b[^'";]*?from\s*['"]([^'"]+)['"]""", f.read_text(encoding='utf-8'), re.M) if not spec.startswith('.')]
     check('vendored Three.js: present with LICENSE, all imports relative (no CDN, no bare "three")', vend and (ROOT / 'vendor/three/LICENSE').exists() and not vbad, ', '.join(vbad[:5]))
-    ext = [f.name for f in srcs + vend if re.search(r"""^[^*/\n]*(?:import\(|from\s*)['"](?:https?:)?//""", f.read_text(), re.M)]
+    ext = [f.name for f in srcs + vend if re.search(r"""^[^*/\n]*(?:import\(|from\s*)['"](?:https?:)?//""", f.read_text(encoding='utf-8'), re.M)]
     check('no network imports anywhere (src/ or vendor/)', not ext, ', '.join(ext))
     leaked = [f.name for f in list(ROOT.rglob('*')) if f.is_file() and '.git' not in f.parts and f.suffix in ('.js', '.html', '.css', '.md', '.py', '.yml')
-              and re.search(r'(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})', f.read_text(errors='ignore'))]
+              and re.search(r'(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})', f.read_text(encoding='utf-8', errors='ignore'))]
     check('no obvious secrets in tracked file types', not leaked, ', '.join(leaked))
 
 
@@ -263,8 +272,10 @@ def test_lab(browser, w, h, shots):
     check(f'[{tag}] magnet click reports', 'Magnetic action activated' in page.locator('#status').inner_text())
     page.locator('.fe-material__btn').click()
     check(f'[{tag}] material click reports', 'Surface activated' in page.locator('#status').inner_text())
-    page.locator('.fe-type__replay').click()
-    check(f'[{tag}] type replay adds run state + reports', page.locator('.fe-type__word').evaluate("e=>e.classList.contains('run')") and 'Typography' in page.locator('#status').inner_text())
+    # The run class lasts about 0.9 s; read it in the same task as the click, so a slow round trip
+    # between two Playwright calls (seen on a loaded machine) cannot miss it.
+    ran = page.evaluate("() => { document.querySelector('.fe-type__replay').click(); return document.querySelector('.fe-type__word').classList.contains('run'); }")
+    check(f'[{tag}] type replay adds run state + reports', ran and 'Typography' in page.locator('#status').inner_text())
     page.wait_for_timeout(1300)
     check(f'[{tag}] type run state releases', not page.locator('.fe-type__word').evaluate("e=>e.classList.contains('run')"))
     stage = page.locator('.fe-scroll__stage')
@@ -446,7 +457,7 @@ def test_lifecycle(browser):
     jsdoc_ok, detail = True, []
     names = page.evaluate("import('/src/registry.js').then(m=>m.components.map(c=>[c.meta.key,c.meta.params.map(p=>p.name),typeof c.mount]))")
     for key, params, mount_t in names:
-        src = (ROOT / 'src/components' / f'{key}.js').read_text()
+        src = (ROOT / 'src/components' / f'{key}.js').read_text(encoding='utf-8')
         block = re.search(r'@typedef \{Object\} (\w+Params)(.*?)\*/', src, re.S)
         doc = re.findall(r'@property \{[^}]*\} (\w+)', block.group(2)) if block else []
         if sorted(doc) != sorted(params) or mount_t != 'function':
@@ -788,12 +799,17 @@ def test_features(browser):
     host.scroll_into_view_if_needed()
     bb = host.bounding_box()
     page.mouse.move(bb['x'] + bb['width'] * .2, bb['y'] + bb['height'] * .3)
-    page.wait_for_timeout(700)
+    t_wait = time.time()
+    try:  # the light moves a step per frame: wait until it arrives, not a fixed 700 ms (a loaded machine draws fewer frames)
+        page.wait_for_function("Math.abs(parseFloat(document.querySelector('#host-spotlight').style.getPropertyValue('--sx')) - 20) < 3", timeout=8000)
+    except Exception as e:
+        print('INFO spotlight wait:', repr(e)[:120])
     sx = float(host.evaluate("e=>e.style.getPropertyValue('--sx')").rstrip('%'))
-    check('spotlight: light eases to the pointer', abs(sx - 20) < 3 and host.get_attribute('data-active') == 'true', str(sx))
+    check('spotlight: light eases to the pointer', abs(sx - 20) < 3 and host.get_attribute('data-active') == 'true',
+          f"{sx} after {time.time() - t_wait:.1f}s, loop {host.get_attribute('data-fe-state')}, {host.get_attribute('data-fe-frames')} frames, {page.evaluate('document.visibilityState')}")
     out_y = bb['y'] - 20 if bb['y'] > 40 else bb['y'] + bb['height'] + 20
     page.mouse.move(bb['x'] + bb['width'] * .2, out_y, steps=4)
-    wait_state(page, '#host-spotlight', ['static'], 3000)
+    wait_state(page, '#host-spotlight', ['static'], 10000)  # 3 s was not enough on a fully loaded machine (35% of the way back)
     sx2 = host.evaluate("e=>e.style.getPropertyValue('--sx')")
     check('spotlight: returns to centre on leave and its loop stops', abs(float(sx2.rstrip('%')) - 50) < 1 and host.get_attribute('data-fe-state') == 'static', f"{sx2} {host.get_attribute('data-fe-state')}")
     set_reduced(page, True)
@@ -822,7 +838,10 @@ def test_features(browser):
         check(f'compare ({d}): aria-valuetext describes both sides', 'Wireframe 100%' in (rng.get_attribute('aria-valuetext') or ''))
         unmount_h(page)
     host = mount_h(page, 'compare', {'beforeSrc': '/does-not-exist.png', 'afterSrc': '/does-not-exist-2.png'})
-    page.wait_for_timeout(400)
+    try:  # wait for the state (both 404s handled), not a fixed time: a loaded machine took longer than 400 ms
+        page.wait_for_function("document.querySelector('#host-compare').dataset.imageError === 'true' && document.querySelectorAll('#host-compare .fe-compare__panel.is-procedural').length === 2", timeout=10000)
+    except Exception:
+        pass
     check('compare: broken images fall back to the procedural panels', host.get_attribute('data-image-error') == 'true' and page.locator('#host-compare .fe-compare__panel.is-procedural').count() == 2)
     unmount_h(page)
     errors[:] = [e for e in errors if 'does-not-exist' not in e and '404' not in e]
@@ -1084,6 +1103,77 @@ def make_cube_glb():
     return struct.pack('<III', 0x46546C67, 2, 12 + len(body)) + body
 
 
+def _vint(b, i, marker=False):
+    """EBML variable-length integer at b[i] -> (value, length). Element IDs keep their marker bit."""
+    first, length, mask = b[i], 1, 0x80
+    while length <= 8 and not first & mask:
+        mask >>= 1
+        length += 1
+    if length > 8:
+        raise ValueError(f'invalid EBML vint at byte {i}')
+    v = first if marker else first & (mask - 1)
+    for k in range(1, length):
+        v = (v << 8) | b[i + k]
+    return v, length
+
+
+def _ebml(b, start, end):
+    """The child elements of b[start:end] as (id, data_start, data_size); sizes must add up exactly."""
+    out, i = [], start
+    while i < end:
+        eid, il = _vint(b, i, True)
+        size, sl = _vint(b, i + il)
+        ds = i + il + sl
+        if ds + size > end:
+            raise ValueError(f'element {eid:#x} at byte {i} overruns its parent')
+        out.append((eid, ds, size))
+        i = ds + size
+    return out
+
+
+def parse_webm(b):
+    """Independent reader for the WebM files written by src/render/webm.js (D-033)."""
+    top = _ebml(b, 0, len(b))
+    if [e[0] for e in top] != [0x1A45DFA3, 0x18538067]:
+        raise ValueError(f'top level is {[hex(e[0]) for e in top]}, not EBML header + Segment')
+    field = lambda e: b[e[1]:e[1] + e[2]]
+    kids = lambda e: _ebml(b, e[1], e[1] + e[2])
+    uint = lambda e: int.from_bytes(field(e), 'big')
+    hdr = {e[0]: field(e) for e in kids(top[0])}
+    seg_start = top[1][1]
+    names = {0x1549A966: 'Info', 0x1654AE6B: 'Tracks', 0x1C53BB6B: 'Cues', 0x1F43B675: 'Cluster'}
+    out = {'doctype': hdr[0x4282].decode(), 'order': [], 'clusters': 0, 'blocks': [], 'cues_ok': []}
+    for e in _ebml(b, seg_start, seg_start + top[1][2]):
+        if not out['order'] or out['order'][-1] != names.get(e[0], hex(e[0])):
+            out['order'].append(names.get(e[0], hex(e[0])))
+        if e[0] == 0x1549A966:
+            info = {k[0]: k for k in kids(e)}
+            out['timescale'] = uint(info[0x2AD7B1])
+            out['duration_ms'] = struct.unpack('>d' if info[0x4489][2] == 8 else '>f', field(info[0x4489]))[0]
+        elif e[0] == 0x1654AE6B:
+            entry = {k[0]: k for k in kids(kids(e)[0])}
+            video = {k[0]: k for k in kids(entry[0xE0])}
+            out['codec'] = field(entry[0x86]).decode()
+            out['size'] = (uint(video[0xB0]), uint(video[0xBA]))
+        elif e[0] == 0x1C53BB6B:
+            for cue in kids(e):
+                pos = {k[0]: k for k in kids({k[0]: k for k in kids(cue)}[0xB7])}
+                out['cues_ok'].append(_vint(b, seg_start + uint(pos[0xF1]), True)[0] == 0x1F43B675)
+        elif e[0] == 0x1F43B675:
+            out['clusters'] += 1
+            parts = kids(e)
+            if parts[0][0] != 0xE7:
+                raise ValueError('cluster does not start with its timestamp')
+            t0 = uint(parts[0])
+            for blk in parts[1:]:
+                if blk[0] != 0xA3:
+                    raise ValueError(f'unexpected element {blk[0]:#x} in a cluster')
+                track, tl = _vint(b, blk[1])
+                rel = struct.unpack('>h', b[blk[1] + tl:blk[1] + tl + 2])[0]
+                out['blocks'].append((t0 + rel, bool(b[blk[1] + tl + 2] & 0x80), track))
+    return out
+
+
 S3_MOUNT = """async ([params, w, h, dir]) => {
   const { mount } = await import('/src/components/studio3d.js');
   const host = document.createElement('div'); host.id = 'host-studio3d';
@@ -1092,6 +1182,29 @@ S3_MOUNT = """async ([params, w, h, dir]) => {
   window.__evts = [];
   window.__host = host; window.__handle = mount(host, { ...params, onModelLoad: (e) => __evts.push(['model', e]), onRenderComplete: (e) => __evts.push(['done', e]) });
   return true; }"""
+
+
+# Record 1.5 s at 12 fps, decode it in a <video>, compare the first frame with the one a quarter turn
+# later, and hand the file's bytes back (base64) for parse_webm().
+VIDEO_JS = """async () => {
+  const r = await __handle.recordVideo({ seconds: 1.5, fps: 12 });
+  const host = document.querySelector('#host-studio3d'), c = host.querySelector('canvas');
+  const out = { rec: host.dataset.recording || null, status: host.querySelector('.fe-studio3d__status').textContent, cw: c.width, ch: c.height };
+  if (!r) return out;
+  Object.assign(out, { method: r.method, mime: r.mime, type: r.blob.type, size: r.blob.size, frames: r.frames, seconds: r.seconds, fps: r.fps });
+  const url = URL.createObjectURL(r.blob), v = document.createElement('video'); v.muted = true; v.src = url;
+  out.meta = await new Promise((res) => { v.onloadedmetadata = () => res({ w: v.videoWidth, h: v.videoHeight, d: v.duration }); v.onerror = () => res(null); setTimeout(() => res(null), 15000); });
+  const grab = async (t) => {
+    await new Promise((res) => { v.onseeked = res; v.currentTime = t; setTimeout(res, 5000); });
+    const k = document.createElement('canvas'); k.width = 64; k.height = 48; const g = k.getContext('2d'); g.drawImage(v, 0, 0, 64, 48); return g.getImageData(0, 0, 64, 48).data;
+  };
+  if (out.meta) { const a = await grab(0), b = await grab(0.375); let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); out.diff = s / a.length; }
+  v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url);
+  const bytes = new Uint8Array(await r.blob.arrayBuffer()); let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  out.b64 = btoa(s);
+  return out;
+}"""
 
 
 def s3(page, params=None, w=720, h=620, dir=None):
@@ -1128,12 +1241,20 @@ def test_studio3d(browser):
     n = pixel_diff(page, host, '#host-studio3d canvas')
     check('studio3d: canvas actually draws the scene', n > 20000, f'{n}px')
     # material / lighting / camera controls
-    for m in ('glass', 'metal', 'brushed', 'carpaint', 'ceramic', 'rubber', 'fabric', 'iridescent', 'gold', 'satin', 'clay'):
+    mats = page.evaluate("[...document.querySelectorAll('#host-studio3d [data-control=material] option')].map(o=>o.value)")
+    for m in mats + ['clay']:
         page.locator('#host-studio3d [data-control=material]').select_option(m)
-    check('studio3d: all 11 material presets switch without errors', s3_attr(page, 'data-material') == 'clay' and not errors, str(errors[:3]))
-    for l in ('threepoint', 'rim', 'sunset', 'room', 'softbox'):
+    check('studio3d: all 14 material presets (incl. v0.6 frosted, pearl, obsidian) switch without errors', len(mats) == 14 and {'frosted', 'pearl', 'obsidian'} <= set(mats) and s3_attr(page, 'data-material') == 'clay' and not errors, f'{mats} {errors[:3]}')
+    lights = page.evaluate("[...document.querySelectorAll('#host-studio3d [data-control=lighting] option')].map(o=>o.value)")
+    for l in lights + ['softbox']:
         page.locator('#host-studio3d [data-control=lighting]').select_option(l)
-    check('studio3d: all 5 lighting presets switch', s3_attr(page, 'data-lighting') == 'softbox' and not errors, str(errors[:3]))
+    check('studio3d: all 7 lighting presets (incl. v0.6 gallery, noir) switch', len(lights) == 7 and {'gallery', 'noir'} <= set(lights) and s3_attr(page, 'data-lighting') == 'softbox' and not errors, f'{lights} {errors[:3]}')
+    lum = page.evaluate("""async () => { const out = {}; const sel = document.querySelector('#host-studio3d [data-control=lighting]');
+      for (const l of ['gallery', 'noir']) { sel.value = l; sel.dispatchEvent(new Event('change', { bubbles: true }));
+        const b = await __handle.snapshot({ scale: 0.5 }); const bm = await createImageBitmap(b); const c = new OffscreenCanvas(bm.width, bm.height); const g = c.getContext('2d'); g.drawImage(bm, 0, 0);
+        const d = g.getImageData(0, 0, bm.width, bm.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; out[l] = s / (d.length / 4); }
+      sel.value = 'softbox'; sel.dispatchEvent(new Event('change', { bubbles: true })); return out; }""")
+    check('studio3d: gallery lighting renders clearly brighter than noir (presets differ in the image)', lum['gallery'] > lum['noir'] * 1.4 and lum['noir'] > 2, str(lum))
     for c in ('front', 'hero', 'high', 'close', 'threequarter'):
         page.locator('#host-studio3d [data-control=camera]').select_option(c)
     check('studio3d: camera presets switch', s3_attr(page, 'data-camera') == 'threequarter')
@@ -1170,6 +1291,45 @@ def test_studio3d(browser):
     with page.expect_download(timeout=90000) as dl:
         page.locator('#host-studio3d .fe-studio3d__export').click(timeout=90000)
     check('studio3d: Export PNG downloads a file', dl.value.suggested_filename.endswith('.png'), dl.value.suggested_filename)
+    # Turntable video export (D-031, D-033), on its own view of an asymmetric shape so the frames show the turn.
+    page.evaluate(DESTROY_JS)
+    s3(page, {'shape': 'knot', 'material': 'clay', 'camera': 'front', 'turntable': False, 'quality': 'low', 'videoSeconds': 1, 'videoFps': 12})
+    caps = page.evaluate("({ wc: typeof VideoEncoder === 'function', mr: typeof MediaRecorder === 'function' })")
+    print('INFO studio3d video:', caps)
+    check('studio3d: Export video button is offered where WebCodecs or MediaRecorder exists', page.locator('#host-studio3d .fe-studio3d__video').count() == (1 if caps['wc'] or caps['mr'] else 0), str(caps))
+    if caps['wc'] or caps['mr']:
+        vid = page.evaluate(VIDEO_JS)
+        data = base64.b64decode(vid.pop('b64', '') or '')
+        print('INFO studio3d recordVideo:', vid)
+        check('studio3d: recordVideo() returns a non-empty video file', vid.get('type') in ('video/webm', 'video/mp4') and vid.get('size', 0) > 2000 and len(data) == vid['size'], str(vid))
+        check('studio3d: with WebCodecs every frame is encoded (1.5 s at 12 fps = 18 frames, VP9 or VP8 WebM)', not caps['wc'] or (vid.get('method') == 'webcodecs' and vid.get('frames') == 18 and vid.get('seconds') == 1.5 and vid.get('mime', '').startswith('video/webm;codecs=vp')), str(vid))
+        meta = vid.get('meta') or {}
+        check('studio3d: the clip decodes in the browser at the canvas size (odd edge dropped) and lasts the requested 1.5 s', meta.get('w') == vid['cw'] & ~1 and meta.get('h') == vid['ch'] & ~1 and abs((meta.get('d') or 0) - 1.5) < 0.05, str(meta))
+        check('studio3d: the clip shows the product turning (frame at a quarter turn differs from the first)', (vid.get('diff') or 0) > 2, str(vid.get('diff')))
+        if vid.get('method') == 'webcodecs':
+            try:
+                w, err = parse_webm(data), None
+            except Exception as e:  # a malformed file is a failed check, not a crashed run
+                w, err = None, repr(e)
+            check('studio3d: the WebM parses on its own (EBML sizes add up; doctype webm; Info, Tracks, Cues, then Clusters)', w and w['doctype'] == 'webm' and w['order'] == ['Info', 'Tracks', 'Cues', 'Cluster'] and w['timescale'] == 1000000, err or str(w and {k: w[k] for k in ('doctype', 'order')}))
+            if w:
+                times = [t for t, _, _ in w['blocks']]
+                check('studio3d: WebM track and frames: VP9/VP8 at the encoded size, 18 blocks, the first a key frame, rising timestamps, 1500 ms duration',
+                      w['codec'] in ('V_VP9', 'V_VP8') and w['size'] == (meta.get('w'), meta.get('h')) and len(times) == 18 and w['blocks'][0][1] and all(x < y for x, y in zip(times, times[1:])) and abs(w['duration_ms'] - 1500) < 1,
+                      str({k: w[k] for k in ('codec', 'size', 'duration_ms', 'clusters')} | {'blocks': len(times), 'times': times[:3]}))
+                check('studio3d: every WebM cue points at a cluster (seekable)', w['cues_ok'] and all(w['cues_ok']) and len(w['cues_ok']) == w['clusters'], str(w['cues_ok']))
+        check('studio3d: recording state is cleared and the status reports the saved clip', vid.get('rec') is None and 'Video saved' in vid.get('status', ''), str(vid.get('status')))
+        wait_state(page, '#host-studio3d', ['static', 'running'], 8000)
+        try:
+            with page.expect_download(timeout=120000) as dl:
+                page.locator('#host-studio3d .fe-studio3d__video').click()
+            dl_name, dl_size = dl.value.suggested_filename, Path(dl.value.path()).stat().st_size
+        except Exception as e:  # no download is a failed check, not a crashed run
+            dl_name, dl_size = repr(e)[:160], 0
+        check('studio3d: Export video downloads a non-empty turntable clip', dl_name.endswith(('-turntable.webm', '-turntable.mp4')) and dl_size > 2000, f'{dl_name} {dl_size}')
+    page.evaluate(DESTROY_JS)
+    s3(page, {'turntable': False})
+
     # GLB via API, via drag-and-drop, bad file, wrong extension
     b64 = base64.b64encode(make_cube_glb()).decode()
     page.evaluate("async (b) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)); await __handle.loadModel(u.buffer, 'cube.glb'); }", b64)
@@ -1400,6 +1560,21 @@ def test_studio3d_fallback(browser):
         check('fallback: WebGL context loss degrades studio3d to the lightweight engine', s3_attr(page, 'data-fallback-reason') == 'context-lost')
         left = page.evaluate(DESTROY_JS)
         check('fallback: destroy after context loss restores the host', left == {'children': 0, 'cls': '', 'data': 0}, str(left))
+    ctx.close()
+    # Video export without WebCodecs falls back to MediaRecorder. Browsers can drop every frame there
+    # (headless Chromium on slow software GL does): that must be reported as a failure, never as saved.
+    errors = []
+    ctx, page = new_page(browser, 1000, 800, errors)
+    ctx.add_init_script('delete window.VideoEncoder; delete window.VideoFrame;')
+    open_page(page, 'index.html')
+    page.evaluate("window.studioLab.handles.forEach(h=>h.destroy())")
+    if s3(page, {'turntable': False, 'quality': 'low'}) == 'three' and page.evaluate("typeof MediaRecorder === 'function' && typeof VideoEncoder === 'undefined'"):
+        fb = page.evaluate("""async () => { const r = await __handle.recordVideo({ seconds: 1, fps: 12 });
+          return { ok: !!r, method: r && r.method, size: r ? r.blob.size : 0, status: document.querySelector('#host-studio3d .fe-studio3d__status').textContent }; }""")
+        print('INFO studio3d video without WebCodecs:', fb)
+        check('fallback: without WebCodecs, MediaRecorder saves a non-empty clip or the status says the export failed (never "saved" for an empty file)',
+              (fb['ok'] and fb['method'] == 'mediarecorder' and fb['size'] > 0 and 'Video saved' in fb['status']) or (not fb['ok'] and 'Video export failed' in fb['status']), str(fb))
+    check('fallback: video export without WebCodecs: no page errors or failed requests', not errors, str(errors[:4]))
     ctx.close()
 
 
@@ -1734,6 +1909,14 @@ def test_composer(browser, shots):
     check('composer export: every relative import in the exported JS resolves inside the ZIP', not zip_relative_imports_ok(z, 'studio-site/'), str(zip_relative_imports_ok(z, 'studio-site/')[:4]))
     idx = z.read('studio-site/index.html').decode()
     check('composer export: index.html is Hebrew/RTL and embeds the site config', 'lang="he" dir="rtl"' in idx and 'id="site-data"' in idx and 'src="http' not in idx and "from 'http" not in idx)
+    # Export without 3D sections ships no Three.js. This runs before the exported site opens below:
+    # removing the 3D sections also stops this page's rendering, so on software GL (CI's SwiftShader)
+    # the site's 3D does not queue behind it for the one GPU process (a click there once waited 30 s).
+    page.evaluate("(()=>{const c=window.studioComposer; for (const s of [...c.site.sections]) if (s.type==='hero3d'||s.type==='story') c.remove(s.uid);})()")
+    with page.expect_download(timeout=60000) as dl2:
+        page.locator('#cx-export').click()
+    z2 = zipfile.ZipFile(io.BytesIO(Path(dl2.value.path()).read_bytes()))
+    check('composer export: a page without 3D sections ships without Three.js', not any('vendor/three' in n or 'stage.js' in n for n in z2.namelist()) and not zip_relative_imports_ok(z2, 'studio-site/'), str(len(z2.namelist())))
     # serve the extracted site and open it
     tmp = tempfile.mkdtemp(prefix='studio-site-')
     z.extractall(tmp)
@@ -1750,7 +1933,7 @@ def test_composer(browser, shots):
     url = f'http://127.0.0.1:{srv.server_address[1]}/'
     serrors = []
     sctx, sp = new_page(browser, 1440, 900, serrors)
-    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=15000)
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
     try:
         sp.wait_for_function("document.querySelector('.fe-studio3d')?.dataset.engine==='three' && document.querySelector('.fe-story3d')?.dataset.engine==='three'", timeout=60000)
     except Exception:
@@ -1760,24 +1943,18 @@ def test_composer(browser, shots):
     check('exported site: Hebrew RTL page', sp.evaluate("document.documentElement.dir") == 'rtl' and sp.locator('h1').first.inner_text() == 'עמוד מוצר שמורכב מחלקים')
     if shots:
         sp.screenshot(path=str(Path(shots) / 'export-1440-he.png'))
-    sp.locator('.cx-lang').click(); sp.wait_for_timeout(500)
+    sp.locator('.cx-lang').click(timeout=60000); sp.wait_for_timeout(500)  # waits for the button to be stable, which needs frames from the 3D page
     check('exported site: the language switch rebuilds it in English/LTR', sp.evaluate("document.documentElement.dir") == 'ltr' and sp.locator('h1').first.inner_text() == 'Edited heading for the test')
     check('exported site: no console errors, no failed requests (fully offline-capable)', not serrors, str(serrors[:5]))
     sctx.close()
     # mobile export view
     m_errors = []
     mctx, mp = new_page(browser, 390, 844, m_errors)
-    mp.goto(url); mp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=15000)
+    mp.goto(url); mp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
     mp.wait_for_timeout(1500)
     check('exported site 390px: no horizontal overflow', not mp.evaluate("document.documentElement.scrollWidth > innerWidth"))
     mctx.close()
     srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
-    # export without 3D sections ships no Three.js
-    page.evaluate("(()=>{const c=window.studioComposer; for (const s of [...c.site.sections]) if (s.type==='hero3d'||s.type==='story') c.remove(s.uid);})()")
-    with page.expect_download(timeout=60000) as dl2:
-        page.locator('#cx-export').click()
-    z2 = zipfile.ZipFile(io.BytesIO(Path(dl2.value.path()).read_bytes()))
-    check('composer export: a page without 3D sections ships without Three.js', not any('vendor/three' in n or 'stage.js' in n for n in z2.namelist()) and not zip_relative_imports_ok(z2, 'studio-site/'), str(len(z2.namelist())))
     page.locator('#cx-reset').click(); page.wait_for_timeout(400)
     check('composer: reset restores the template', page.locator('#cx-sections > li').count() == 10 and page.locator('#cx-lang').input_value() == 'en')
     check('composer: no console errors or failed requests', not errors, str(errors[:5]))
@@ -1812,7 +1989,155 @@ def test_file_banner(browser):
     ctx.close()
 
 
+def test_composer_history(browser):
+    """v0.6: undo/redo (D-028) and share links (D-029) in the composer."""
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    try:
+        ctx.grant_permissions(['clipboard-read', 'clipboard-write'], origin=BASE)
+    except Exception:
+        pass
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    order = lambda: page.evaluate("studioComposer.site.sections.map(s=>s.type).join(',')")
+    check('history: Undo and Redo start disabled', page.locator('#cx-undo').is_disabled() and page.locator('#cx-redo').is_disabled())
+    o0 = order()
+    page.locator('#cx-sections > li').nth(2).locator('[data-act=down]').click(); page.evaluate("studioComposer.flushHistory()")
+    o1 = order()
+    check('history: a move enables Undo', o1 != o0 and not page.locator('#cx-undo').is_disabled())
+    page.locator('#cx-undo').click()
+    check('history: Undo restores the order in the list and the preview', order() == o0 and page.evaluate("[...document.querySelectorAll('#cx-site > .cx-sec')].map(s=>s.dataset.type).join(',')") == o0 and not page.locator('#cx-redo').is_disabled())
+    page.locator('#cx-sections').focus()
+    page.keyboard.press('Control+Shift+Z')
+    check('history: Ctrl+Shift+Z redoes', order() == o1, order())
+    page.keyboard.press('Control+Z')
+    check('history: Ctrl+Z undoes', order() == o0, order())
+    # typing collapses into one step
+    hero = o0.split(',').index('hero3d')
+    page.locator('#cx-sections > li').nth(hero).locator('[data-act=select]').click()
+    inp = page.locator('#cx-editor [data-copy=heading][data-lang=en]')
+    before = inp.input_value()
+    inp.press_sequentially('abc', delay=30); page.evaluate("studioComposer.flushHistory()")
+    typed = page.evaluate("studioComposer.site.sections.find(s=>s.type==='hero3d').copy.en.heading")
+    page.locator('#cx-undo').click()
+    check('history: a burst of typing is one undo step', page.evaluate("studioComposer.site.sections.find(s=>s.type==='hero3d').copy.en.heading") == before)
+    check('history: Ctrl+Z inside a text field is left to the browser', page.evaluate("""() => { const i = document.querySelector('#cx-editor [data-copy=heading][data-lang=en]'); const e = new KeyboardEvent('keydown', {key:'z', ctrlKey:true, bubbles:true, cancelable:true}); i.dispatchEvent(e); return !e.defaultPrevented; }"""))
+    page.locator('#cx-redo').click()
+    check('history: Redo brings the typed text back', page.evaluate("studioComposer.site.sections.find(s=>s.type==='hero3d').copy.en.heading") == typed and 'abc' in typed)
+    # share link round trip
+    page.locator('#cx-theme').select_option('light'); page.evaluate("studioComposer.flushHistory()")
+    page.locator('#cx-share').click()
+    page.wait_for_function("!!window.studioComposer.lastShare", timeout=10000)
+    url = page.evaluate("studioComposer.lastShare")
+    check('share: the link carries the page in the fragment (#s=, deflate + base64url)', '#s=' in url and url.startswith(BASE) and page.locator('#cx-share-url').input_value() == url and page.locator('#cx-sharebox').is_visible(), url[:60])
+    try:
+        clip = page.evaluate("navigator.clipboard.readText()")
+        check('share: the link is copied to the clipboard', clip == url)
+    except Exception as e:
+        print('INFO share: clipboard not readable here:', e)
+    SIG = "JSON.stringify({t: studioComposer.site.theme, a: studioComposer.site.accent, l: studioComposer.site.lang, s: studioComposer.site.sections.map(x => [x.uid, x.type, x.copy.en, x.copy.he || {}, x.params])})"
+    want = page.evaluate(SIG)
+    # hostile / broken links (module-level checks; they run here, before this page is closed)
+    bad = page.evaluate("""async () => { const m = await import('/src/composer/share.js');
+      const evil = { sections: [ { type: 'hero3d', uid: 'a', copy: { en: { heading: '<img src=x onerror=alert(1)>' } }, params: { modelSrc: 'https://evil.example/x.glb', shape: 'bottle' } }, { type: 'nope', uid: 'b' } ], accent: 'red;}' };
+      const h = await m.encodeSite(evil); const d = await m.decodeSite('#' + h);
+      return { n: d.sections.length, model: 'modelSrc' in d.sections[0].params, shape: d.sections[0].params.shape, accent: d.accent, garbage: await m.decodeSite('#s=AAAA'), none: await m.decodeSite('#x') }; }""")
+    check('share: decoding drops unknown sections, third-party URLs in params and bad colours', bad['n'] == 1 and not bad['model'] and bad['shape'] == 'bottle' and bad['accent'] == '#d8fc83' and bad['garbage'] is None and bad['none'] is None, str(bad))
+    tricky = page.evaluate(r"""async () => { const m = await import('/src/composer/share.js');
+      const srcs = ['/\\evil.example/x.glb', '\u0001https://evil.example/x.glb', 'ht\ttps://evil.example/x.glb', '//evil.example/x.glb', 'data:image/png;base64,AAAA', 'javascript:alert(1)', 'assets/models/gas-cylinder.glb'];
+      const site = { sections: srcs.map((s, i) => ({ type: 'compare', uid: 'c' + i, copy: { en: {} }, params: { beforeSrc: s, height: 300 } })) };
+      const d = await m.decodeSite('#' + await m.encodeSite(site));
+      // valid page JSON of about 8 MB deflates to a link of a few KB: it must be refused, not loaded
+      const big = { sections: [{ type: 'footer', uid: 'f', copy: { en: { text: 'a'.repeat(8e6) } } }] };
+      const bombHash = '#' + await m.encodeSite(big);
+      return { kept: d.sections.map((x) => x.params.beforeSrc ?? null), heights: d.sections.map((x) => x.params.height), bombLen: bombHash.length, bomb: await m.decodeSite(bombHash),
+               small: !!(await m.decodeSite('#' + await m.encodeSite({ sections: [{ type: 'footer', uid: 'f', copy: { en: { text: 'a'.repeat(5e5) } } }] }))) }; }""")
+    check('share: params that resolve to another host are dropped by the URL parser\'s rules ("/\\host", control characters, tabs, //, data:, javascript:); a same-site path stays',
+          tricky['kept'] == [None] * 6 + ['assets/models/gas-cylinder.glb'] and tricky['heights'] == [300] * 7, str(tricky['kept']))
+    check('share: a few-KB link that would expand to 8 MB is refused (no zip bomb); a 0.5 MB page still loads', tricky['bomb'] is None and tricky['bombLen'] < 40000 and tricky['small'], f"{tricky['bombLen']} {tricky['small']}")
+    slip = page.evaluate("""async () => { const m = await import('/src/composer/export.js'); const fetched = [];
+      const fetchFn = async (url) => { fetched.push(url); return new Response(url.endsWith('.js') ? '' : 'x'); };
+      const hero = (uid, modelSrc) => ({ type: 'hero3d', uid, copy: { en: {} }, params: { shape: 'model', modelSrc } });
+      const site = { sections: [hero('a', '../outside.glb'), hero('b', '/\\\\evil.example/x.glb'), hero('c', 'https://evil.example/y.glb'), hero('d', './assets/models/gas-cylinder.glb')] };
+      const names = (await m.collectSite(site, { lang: 'en', base: 'http://studio.test/app/', fetchFn })).map((f) => f.name);
+      return { glbs: names.filter((n) => n.endsWith('.glb')), offsite: fetched.filter((u) => !u.startsWith('http://studio.test/app/')) }; }""")
+    check('composer export: a modelSrc outside the site folder ("../", "/\\host", another host) is neither fetched nor written outside it; a site GLB is shipped',
+          slip['glbs'] == ['assets/models/gas-cylinder.glb'] and not slip['offsite'], str(slip))
+    # One composer page at a time from here: its 3D hero keeps rendering, and on software GL (CI's
+    # SwiftShader) a second page waited behind it for the one GPU process; a query on that page once
+    # took more than 30 s. Closing the context also discards its saved page.
+    ctx.close()
+    ctx2, p2 = new_page(browser, 1440, 900, errors)
+    p2.goto(url); p2.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=45000)
+    check('share: opening the link loads that exact page (sections, copy, theme)', p2.evaluate(SIG) == want and p2.locator('#cx-theme').input_value() == 'light')
+    check('share: the fragment is cleared after loading and the status says so', '#' not in p2.url and 'share link' in p2.locator('#status').inner_text().lower())
+    check('share: the visitor can Undo back to their own saved page', not p2.locator('#cx-undo').is_disabled())
+    ctx2.close()
+    ctx3, p3 = new_page(browser, 1440, 900, errors)
+    p3.goto(BASE + '/composer.html#s=not-valid-data'); p3.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=45000)
+    check('share: a broken link keeps the saved page and says so', p3.evaluate("studioComposer.site.sections.length") > 0 and 'could not be read' in p3.locator('#status').inner_text())
+    ctx3.close()
+    check('history/share: no console errors or failed requests', not errors, '; '.join(errors[:3]))
+
+
+def test_composer_templates(browser):
+    """v0.6: template picker, the launch template, specs and quote sections (D-032)."""
+    import io, zipfile
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    opts = page.evaluate("[...document.querySelectorAll('#cx-template option')].map(o=>o.value)")
+    check('templates: the picker offers the demo and the launch template', opts == ['demo', 'launch'], str(opts))
+    page.locator('#cx-template').select_option('launch'); page.locator('#cx-reset').click()
+    page.wait_for_function("studioComposer.site.sections.length === 8", timeout=10000)
+    types = page.evaluate("studioComposer.site.sections.map(s=>s.type).join(',')")
+    check('templates: Apply template loads the launch page (8 sections incl. specs and quote)', types == 'header,hero3d,statement,story,specs,quote,cta,footer', types)
+    try:
+        page.wait_for_function("document.querySelector('#cx-site .cx-sec--hero3d [data-fe]')?.dataset.material === 'obsidian'", timeout=30000)
+    except Exception:
+        pass
+    hero = page.evaluate("(()=>{const e=document.querySelector('#cx-site .cx-sec--hero3d [data-fe]'); return e ? [e.dataset.material, e.dataset.lighting] : null})()")
+    check('templates: the launch hero uses the v0.6 obsidian material under noir light', hero == ['obsidian', 'noir'], str(hero))
+    specs = page.evaluate("[...document.querySelectorAll('#cx-site .cx-specs dt')].map(e=>e.textContent)")
+    check('specs: renders a definition list with one row per entry', specs == ['Material', 'Finish', 'Height', 'Weight'], str(specs))
+    check('specs: the example note says the values are not measurements', 'not measurements' in page.locator('#cx-site .cx-specs__note').inner_text())
+    q = page.locator('#cx-site .cx-quote')
+    check('quote: renders blockquote + caption, labelled as a placeholder', q.locator('blockquote').count() == 1 and 'Sample quote' in q.inner_text() and 'Placeholder' in q.locator('figcaption').inner_text())
+    # editing rows (JSON) updates the table; HTML stays text
+    page.locator('#cx-sections > li').nth(4).locator('[data-act=select]').click()
+    ta = page.locator('#cx-editor [data-copy=rows][data-lang=en]')
+    ta.fill('[{"label":"<b>Size</b>","value":"42"}]')
+    page.wait_for_function("document.querySelectorAll('#cx-site .cx-specs dt').length === 1", timeout=10000)
+    check('specs: editing the rows JSON updates the preview, and markup is shown as text', page.evaluate("(()=>{const d=document.querySelector('#cx-site .cx-specs dt'); return d.textContent === '<b>Size</b>' && !d.querySelector('b')})()"))
+    page.evaluate("studioComposer.flushHistory()")
+    page.locator('#cx-undo').click()
+    check('templates: Undo after an edit restores the rows', page.evaluate("document.querySelectorAll('#cx-site .cx-specs dt').length") == 4)
+    # Hebrew
+    page.locator('#cx-lang').select_option('he')
+    check('specs/quote: Hebrew copy and RTL', page.evaluate("document.querySelector('#cx-site').dir") == 'rtl' and page.locator('#cx-site .cx-specs dt').first.inner_text() == 'חומר' and 'ציטוט לדוגמה' in page.locator('#cx-site .cx-quote').inner_text())
+    page.locator('#cx-lang').select_option('en')
+    assert_geometry(page, 'composer launch template 1440')
+    # adding a section type that is only in the launch template still gets its sample copy
+    page.locator('#cx-template').select_option('demo'); page.locator('#cx-reset').click()
+    page.wait_for_function("studioComposer.site.sections.length === 10", timeout=10000)
+    page.locator('#cx-add-type').select_option('specs'); page.locator('#cx-add').click()
+    check('specs: adding it to the demo page brings the sample rows', page.evaluate("document.querySelectorAll('#cx-site .cx-specs dt').length") == 4)
+    with page.expect_download(timeout=90000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    idx = z.read('studio-site/index.html').decode()
+    check('specs: exported site carries the specs section and its CSS', '"type":"specs"' in idx.replace(' ', '') and '.cx-specs' in z.read('studio-site/src/styles/site.css').decode())
+    page.evaluate("localStorage.clear()")
+    check('templates: no console errors or failed requests', not errors, '; '.join(errors[:3]))
+    ctx.close()
+
+
 def main():
+    # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(errors='backslashreplace')
     static_checks()
     shots = os.environ.get('SCREENSHOT_DIR')
     if shots:
@@ -1830,7 +2155,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

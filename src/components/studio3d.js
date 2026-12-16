@@ -13,7 +13,7 @@ import { mount as mountBasic } from './webgl.js';
  * @property {string} shape            'cylinder' | 'bottle' | 'vase' | 'capsule' | 'torus' | 'knot' | 'sphere' | 'model'.
  * @property {string} material         Physically based preset.
  * @property {string} color            Hex colour overriding the material's base colour ('' = preset colour).
- * @property {string} lighting         'softbox' | 'threepoint' | 'rim' | 'sunset' | 'room'.
+ * @property {string} lighting         'softbox' | 'threepoint' | 'rim' | 'gallery' | 'noir' | 'sunset' | 'room'.
  * @property {string} camera           'threequarter' | 'front' | 'hero' | 'high' | 'close'.
  * @property {boolean} enableZoom      Allow zoom by scroll, pinch and +/- keys.
  * @property {number} zoom             Initial zoom (0.6–1.8). 1 matches the camera preset.
@@ -30,6 +30,8 @@ import { mount as mountBasic } from './webgl.js';
  * @property {number} turntableSpeed   Radians per millisecond.
  * @property {boolean} finalRender     Start in progressive final-render mode.
  * @property {number} samples          Samples accumulated by final render.
+ * @property {number} videoSeconds     Length of the turntable video export (one full turn).
+ * @property {number} videoFps         Frame rate of the turntable video export.
  * @property {string} modelSrc         URL of a .glb to show (same origin); used when shape is 'model'.
  * @property {boolean} allowDrop       Accept a dropped / chosen .glb file.
  * @property {boolean} applyMaterialToModel  Replace a loaded model's materials with the chosen preset.
@@ -40,8 +42,8 @@ import { mount as mountBasic } from './webgl.js';
  */
 
 const SHAPES = ['cylinder', 'bottle', 'vase', 'capsule', 'torus', 'knot', 'sphere', 'model'];
-const MATERIALS = ['glass', 'metal', 'brushed', 'gold', 'carpaint', 'ceramic', 'rubber', 'fabric', 'iridescent', 'satin', 'clay'];
-const LIGHTINGS = ['softbox', 'threepoint', 'rim', 'sunset', 'room'];
+const MATERIALS = ['glass', 'frosted', 'metal', 'brushed', 'gold', 'carpaint', 'pearl', 'obsidian', 'ceramic', 'rubber', 'fabric', 'iridescent', 'satin', 'clay'];
+const LIGHTINGS = ['softbox', 'threepoint', 'rim', 'gallery', 'noir', 'sunset', 'room'];
 const CAMERAS = ['threequarter', 'front', 'hero', 'high', 'close'];
 const QUALITY = ['auto', 'low', 'medium', 'high', 'ultra'];
 
@@ -50,12 +52,12 @@ export const UI_DEFAULT = {
   loading: 'Loading the studio renderer…',
   fallback: 'Showing the lightweight renderer',
   pause: 'Pause turntable', resume: 'Turntable',
-  final: 'Final render', finalOn: 'Final render on', exportPng: 'Export PNG', load: 'Load .glb',
+  final: 'Final render', finalOn: 'Final render on', exportPng: 'Export PNG', exportVideo: 'Export video', recording: 'Recording turntable {pct}%', videoDone: 'Video saved: {s} s, {fps} fps', videoUnsupported: 'This browser cannot record video', videoFailed: 'Video export failed', load: 'Load .glb',
   drop: 'Drop a .glb file to view it', badFile: 'That file could not be read as a .glb model.', loaded: 'Model loaded',
   progress: 'Final render {n}/{total}', done: 'Final render complete ({total} samples)',
   material: 'Material', lighting: 'Lighting', camera: 'Camera', quality: 'Quality',
-  m_glass: 'Glass', m_metal: 'Polished metal', m_brushed: 'Brushed metal', m_gold: 'Gold', m_carpaint: 'Car paint', m_ceramic: 'Ceramic', m_rubber: 'Rubber', m_fabric: 'Fabric', m_iridescent: 'Iridescent', m_satin: 'Satin', m_clay: 'Clay',
-  l_softbox: 'Softbox', l_threepoint: 'Three-point', l_rim: 'Rim', l_sunset: 'Sunset', l_room: 'Room',
+  m_glass: 'Glass', m_frosted: 'Frosted glass', m_pearl: 'Pearl', m_obsidian: 'Obsidian', m_metal: 'Polished metal', m_brushed: 'Brushed metal', m_gold: 'Gold', m_carpaint: 'Car paint', m_ceramic: 'Ceramic', m_rubber: 'Rubber', m_fabric: 'Fabric', m_iridescent: 'Iridescent', m_satin: 'Satin', m_clay: 'Clay',
+  l_softbox: 'Softbox', l_threepoint: 'Three-point', l_rim: 'Rim', l_gallery: 'Gallery', l_noir: 'Noir', l_sunset: 'Sunset', l_room: 'Room',
   c_threequarter: 'Three-quarter', c_front: 'Front', c_hero: 'Hero (low)', c_high: 'High', c_close: 'Close-up',
   q_auto: 'Auto', q_low: 'Low', q_medium: 'Medium', q_high: 'High', q_ultra: 'Ultra',
 };
@@ -72,7 +74,7 @@ export const meta = {
   limitation: 'Final render is progressive supersampling with a jittered key light (soft shadows), not path tracing; environments are procedural studio light rigs, not captured HDRIs; GLB loading supports embedded resources only (no Draco/KTX2)',
   params: [
     { name: 'label', kind: 'string', type: 'string', default: 'Interactive 3D product view', description: 'Accessible name of the 3D view.' },
-    { name: 'ui', kind: 'object', type: 'object', default: {}, description: 'UI strings, merged key by key over the English defaults (hud, pause, resume, final, exportPng, load, drop, m_<material>, l_<lighting>, c_<camera> …).' },
+    { name: 'ui', kind: 'object', type: 'object', default: {}, description: 'UI strings, merged key by key over the English defaults (hud, pause, resume, final, exportPng, exportVideo, recording, videoDone, load, drop, m_<material>, l_<lighting>, c_<camera> …).' },
     { name: 'shape', kind: 'enum', type: SHAPES.map((s) => `'${s}'`).join(' | '), values: SHAPES, default: 'cylinder', description: "Procedural high-poly product, or 'model' for modelSrc / a dropped GLB." },
     { name: 'material', kind: 'enum', type: MATERIALS.map((s) => `'${s}'`).join(' | '), values: MATERIALS, default: 'carpaint', description: 'Physically based preset (transmission glass, clearcoat car paint, anisotropic brushed metal, sheen fabric, iridescence …).' },
     { name: 'color', kind: 'string', type: 'string', default: '', description: "Hex colour (#rrggbb) for the material. Empty = the preset's colour." },
@@ -93,6 +95,8 @@ export const meta = {
     { name: 'turntableSpeed', kind: 'number', type: 'number', default: 0.00025, min: 0, max: 0.003, step: 0.00005, description: 'Turntable speed in radians per millisecond.' },
     { name: 'finalRender', kind: 'boolean', type: 'boolean', default: false, description: 'Start in final-render mode (accumulates samples while the view is still; pauses the turntable).' },
     { name: 'samples', kind: 'number', type: 'number', default: 64, min: 4, max: 512, step: 4, description: 'Samples accumulated by final render.' },
+    { name: 'videoSeconds', kind: 'number', type: 'number', default: 6, min: 1, max: 20, step: 1, description: 'Length of the turntable video export (one full turn).' },
+    { name: 'videoFps', kind: 'number', type: 'number', default: 30, min: 12, max: 60, step: 1, description: 'Frame rate of the turntable video export. Every frame is rendered, so a higher rate takes longer to export on a slow GPU.' },
     { name: 'modelSrc', kind: 'string', type: 'string', default: '', description: "Same-origin URL of a .glb file, shown when shape is 'model'." },
     { name: 'allowDrop', kind: 'boolean', type: 'boolean', default: true, description: 'Accept a dropped or chosen .glb file (read locally, never uploaded).' },
     { name: 'applyMaterialToModel', kind: 'boolean', type: 'boolean', default: false, description: "Replace a loaded model's own materials with the chosen preset." },
@@ -104,7 +108,7 @@ export const meta = {
 };
 
 const BASIC_SHAPE = { cylinder: 'bottle', bottle: 'bottle', vase: 'vase', capsule: 'capsule', torus: 'torus', knot: 'torus', sphere: 'capsule', model: 'bottle' };
-const BASIC_MAT = { glass: 'glass', metal: 'metal', brushed: 'metal', gold: 'metal', iridescent: 'metal', carpaint: 'satin', satin: 'satin', ceramic: 'clay', rubber: 'clay', fabric: 'clay', clay: 'clay' };
+const BASIC_MAT = { glass: 'glass', frosted: 'glass', metal: 'metal', brushed: 'metal', gold: 'metal', iridescent: 'metal', obsidian: 'metal', carpaint: 'satin', pearl: 'satin', satin: 'satin', ceramic: 'clay', rubber: 'clay', fabric: 'clay', clay: 'clay' };
 
 function autoTier() {
   const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 8;
@@ -129,9 +133,11 @@ export function mount(el, params) {
     const orbitBtn = h('button', { type: 'button', class: 'fe-studio3d__orbit', 'aria-pressed': 'false' });
     const finalBtn = h('button', { type: 'button', class: 'fe-studio3d__final', 'aria-pressed': String(finalOn) }, ui.final);
     const exportBtn = h('button', { type: 'button', class: 'fe-studio3d__export' }, ui.exportPng);
+    const videoBtn = h('button', { type: 'button', class: 'fe-studio3d__video' }, ui.exportVideo);
     const fileInput = h('input', { type: 'file', accept: '.glb,model/gltf-binary', class: 'fe-sr', tabindex: '-1', 'aria-hidden': 'true' });
     const loadBtn = h('button', { type: 'button', class: 'fe-studio3d__load' }, ui.load);
-    const tools = h('div', { class: 'fe-studio3d__tools' }, orbitBtn, finalBtn, exportBtn, ...(p.allowDrop ? [loadBtn, fileInput] : []));
+    const canRecord = typeof VideoEncoder === 'function' || typeof MediaRecorder === 'function';
+    const tools = h('div', { class: 'fe-studio3d__tools' }, orbitBtn, finalBtn, exportBtn, ...(canRecord ? [videoBtn] : []), ...(p.allowDrop ? [loadBtn, fileInput] : []));
     const dropHint = h('div', { class: 'fe-studio3d__drop', 'aria-hidden': 'true' }, ui.drop);
     const select = (name, values, prefix, value) => {
       const s = h('select', { 'data-control': name, 'aria-label': ui[name] });
@@ -215,7 +221,7 @@ export function mount(el, params) {
 
       loop = createRenderLoop(el, {
         draw: (t, dt) => {
-          if (!stage) return;
+          if (!stage || stage.recording) return;
           const moving = stage.frame(dt);
           poster.hidden = true;
           // adaptive quality: step down one tier after sustained slow frames while animating
@@ -270,6 +276,27 @@ export function mount(el, params) {
           document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
         }
       } finally { exportBtn.disabled = false; if (loop) loop.invalidate(); }
+    });
+    let recording = null;
+    async function recordVideo(o = {}) {
+      if (!stage) return null;
+      if (recording) return recording;
+      const ac = new AbortController(); scope.add(() => ac.abort());
+      [videoBtn, exportBtn, finalBtn, orbitBtn].forEach((b) => { b.disabled = true; });
+      el.dataset.recording = 'true';
+      recording = stage.recordTurntable({ seconds: o.seconds || p.videoSeconds, fps: o.fps || p.videoFps, signal: ac.signal, onProgress: (x) => say(fmt(ui.recording, { pct: Math.round(x * 100) })) })
+        .then((r) => { if (!scope.disposed) say(fmt(ui.videoDone, { s: Number(r.seconds.toFixed(2)), fps: r.fps.toFixed(0) })); return r; })
+        .catch((e) => { if (!scope.disposed) say(e.message === 'video-unsupported' ? ui.videoUnsupported : ui.videoFailed); return null; })
+        .finally(() => { recording = null; delete el.dataset.recording; [videoBtn, exportBtn, finalBtn, orbitBtn].forEach((b) => { b.disabled = false; }); if (loop) loop.invalidate(); });
+      return recording;
+    }
+    scope.on(videoBtn, 'click', async () => {
+      const r = await recordVideo();
+      if (r && r.blob.size && !scope.disposed) {
+        const ext = r.mime.includes('mp4') ? 'mp4' : 'webm';
+        const url = URL.createObjectURL(r.blob), a = h('a', { href: url, download: `studio3d-${el.dataset.shape}-${cur.material}-turntable.${ext}` });
+        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
     });
     scope.on(bar, 'change', (e) => {
       const s = e.target; if (!(s instanceof HTMLSelectElement) || !stage) return;
@@ -326,12 +353,18 @@ export function mount(el, params) {
 
     function api() {
       return {
-        /** @returns {Promise<Blob|null>} PNG of the current view at `scale`× resolution. */
+        /** @returns {Promise<Blob|null>} PNG of the current view at `scale`× resolution (null while a video records). */
         snapshot: async (o) => {
-          if (!stage) return null;
+          if (!stage || stage.recording) return null;
           try { return await stage.snapshot(o); }
           finally { if (loop) loop.invalidate(); }
         },
+        /**
+         * Record a 360° turntable video ({seconds, fps} override videoSeconds / videoFps). Resolves null
+         * when the browser cannot record or nothing was recorded (the status line says why).
+         * @returns {Promise<{blob:Blob, mime:string, method:'webcodecs'|'mediarecorder', frames:number, seconds:number, fps:number, width:number, height:number}|null>}
+         */
+        recordVideo: (o) => recordVideo(o),
         /** Load a GLB from an ArrayBuffer (e.g. from your own uploader). */
         loadModel: (buf, name = 'model.glb') => loadBuffer(buf, name),
         info: () => (stage ? { engine: 'three', ...stage.info() } : { engine: el.dataset.engine }),
