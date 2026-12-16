@@ -10,6 +10,7 @@ import { createComponent, motion, onceVisible, h } from '../core.js';
  * @property {number} staggerMs    Delay between units, in milliseconds.
  * @property {number} runMs        Duration of one unit's animation, in milliseconds.
  * @property {boolean} autoplay    Play once when the text first scrolls into view.
+ * @property {number} headingLevel 0 = the text is announced as an image with a label; 1–6 = it is a heading of that level.
  * @property {(() => void)|null} onReplay  Called when replay is pressed.
  */
 
@@ -34,6 +35,7 @@ export const meta = {
     { name: 'staggerMs', kind: 'number', type: 'number', default: 22, min: 0, max: 200, step: 1, description: 'Delay between units in milliseconds.' },
     { name: 'runMs', kind: 'number', type: 'number', default: 600, min: 50, max: 5000, step: 50, description: 'Duration of one unit animation in milliseconds.' },
     { name: 'autoplay', kind: 'boolean', type: 'boolean', default: false, description: 'Play once when the text first scrolls into view.' },
+    { name: 'headingLevel', kind: 'number', type: 'number', default: 0, min: 0, max: 6, step: 1, description: 'Semantics of the text: 0 = an image with the text as its label; 1–6 = a heading of that level (use it when the line titles a section).' },
     { name: 'onReplay', kind: 'function', type: '(() => void) | null', default: null, description: 'Called when replay is pressed.' },
   ],
 };
@@ -51,7 +53,9 @@ function units(text, by) {
  */
 export function mount(el, params) {
   return createComponent(el, meta, params, ({ el, p, scope }) => {
-    const word = h('div', { class: `fe-type__word fx-${p.effect}`, role: 'img', 'aria-label': p.text });
+    // The letters are aria-hidden spans, so the element is named by aria-label either way.
+    const level = Math.round(p.headingLevel);
+    const word = h('div', { class: `fe-type__word fx-${p.effect}`, role: level ? 'heading' : 'img', 'aria-level': level ? String(level) : false, 'aria-label': p.text });
     const parts = units(p.text, p.splitBy);
     const spans = parts.map((u, i) => {
       const blank = /^\s+$/.test(u);

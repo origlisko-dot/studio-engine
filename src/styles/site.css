@@ -7,7 +7,7 @@ html:has(> body > .cx-site),body:has(> .cx-site){margin:0;background:#111312}
 .cx-banner{margin:0;padding:12px 16px;background:#3a2a12;color:#ffe2b8;font:13px/1.5 system-ui,sans-serif}
 .cx-sec{position:relative;border-top:1px solid var(--cx-line)}
 .cx-inner{width:min(1180px,100%);margin:0 auto;padding:56px 20px}
-.cx-eyebrow{display:block;font:500 11px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--fe-accent);margin-bottom:14px}
+.cx-eyebrow{display:block;font:500 11px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--cx-accent-text,var(--fe-accent));margin-bottom:14px}
 .cx-h{font:600 clamp(30px,7.4vw,76px)/1.0 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.03em;margin:0 0 16px;text-wrap:balance}
 h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
 .cx-body{font-size:clamp(15px,2.2vw,19px);color:var(--cx-muted);max-width:38rem;margin:0;text-wrap:pretty}
@@ -28,7 +28,8 @@ h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
 .cx-sec--hero3d .fe-studio3d{min-height:min(70vh,640px)}
 /* statement */
 .cx-sec--statement .cx-inner{padding-top:72px;padding-bottom:72px}
-.cx-sec--statement .fe-type{min-height:0;padding:0;place-items:start;background:none}
+.cx-sec--statement .fe-type{min-height:0;padding:0;place-items:start;background:none;color:inherit}
+.cx-sec--statement .fe-type__replay{color:inherit;border-color:var(--cx-line)}
 .cx-sec--statement .cx-body{margin-top:18px}
 /* story is full-bleed */
 .cx-sec--story .cx-inner{padding-bottom:0}
@@ -38,7 +39,7 @@ h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
 .cx-features li{border:1px solid var(--cx-line);border-radius:18px;padding:22px;background:color-mix(in srgb,var(--cx-ink) 3%,transparent)}
 .cx-features h3{font-family:inherit;font-weight:600;font-size:20px;line-height:1.2;margin:14px 0 8px;letter-spacing:-.01em}
 .cx-features p{margin:0;color:var(--cx-muted);font-size:15px}
-.cx-num{font:500 11px/1 ui-monospace,Menlo,monospace;color:var(--fe-accent);letter-spacing:.14em}
+.cx-num{font:500 11px/1 ui-monospace,Menlo,monospace;color:var(--cx-accent-text,var(--fe-accent));letter-spacing:.14em}
 /* compare / counter / marquee / cta */
 .cx-sec--compare .cx-slot{border-radius:18px;overflow:hidden}
 .cx-sec--marquee .cx-inner{padding-top:28px;padding-bottom:28px}
@@ -70,3 +71,26 @@ h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
 .cx-sec .cx-quote p{font-weight:500;font-size:clamp(26px,4vw,46px);line-height:1.15;letter-spacing:-.02em;margin:0;color:inherit;max-width:none}
 .cx-sec .cx-quote figcaption{margin-top:18px;color:var(--cx-muted);font-size:14px}
 .cx-quote figcaption::before{content:'— '}
+/* v0.7: skip link, accessibility statement and its links (D-036), poster-first 3D hero (D-037) */
+.cx-sec{scroll-margin-top:72px}
+.cx-site a{color:inherit;text-underline-offset:3px}
+.cx-site a:focus-visible,.cx-sec:focus-visible{outline:2px solid var(--fe-accent);outline-offset:2px}
+.cx-skip{position:absolute;inset-inline-start:12px;top:-60px;z-index:50;background:var(--cx-ink);color:var(--cx-bg);font:600 14px/1 Arial,Helvetica,sans-serif;padding:12px 16px;border-radius:10px;text-decoration:none}
+.cx-skip:focus{top:12px}
+.cx-site .cx-skip{color:var(--cx-bg)}
+.cx-headlinks{display:flex;gap:12px;margin-inline-start:auto;font-size:13px}
+.cx-headlinks+.cx-lang{margin-inline-start:0}
+.cx-footlinks{margin-top:10px!important}
+.cx-a11y{text-decoration:underline}
+.cx-access__updated{color:var(--cx-muted);font-size:14px;margin:0 0 14px}
+.cx-sec--access h3{font:600 19px/1.3 "Helvetica Neue",Helvetica,Arial,sans-serif;margin:30px 0 10px}
+.cx-sec--access p{max-width:44rem}
+.cx-access__list,.cx-access__contact{margin:0;padding-inline-start:20px;max-width:44rem}
+.cx-access__list li,.cx-access__contact li{margin:6px 0}
+.cx-slot--poster{position:relative;min-height:min(70vh,640px)}
+.cx-mount{min-height:inherit}
+.cx-poster{position:absolute;inset:0;z-index:2;transition:opacity .5s ease}
+.cx-poster__img{display:block;width:100%;height:100%;object-fit:cover}
+.cx-slot--poster[data-poster=live] .cx-poster{opacity:0;pointer-events:none}
+.cx-poster__go{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);font:600 15px/1 Arial,Helvetica,sans-serif;color:var(--fe-accent-ink,#111);background:var(--fe-accent);border:0;border-radius:999px;padding:14px 22px;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.cx-poster{transition:none}}

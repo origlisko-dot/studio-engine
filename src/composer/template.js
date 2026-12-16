@@ -1,6 +1,42 @@
 // The neutral demo template. Every visible string is labelled sample copy; nothing here
 // describes a real company, product, client or result. Replace it before publishing.
 
+// v0.7 (D-036): a sample accessibility statement. The contact details are placeholders on purpose:
+// the quality check fails the statement until a real name, phone or email and a review date are in.
+// example.com is reserved for examples (RFC 2606), so the sample address can never reach anyone.
+const SAMPLE_EMAIL = ['access', 'example.com'].join('@');
+const accessSection = (uid) => ({ uid, type: 'access', params: {}, copy: {
+  en: {
+    heading: 'Accessibility statement', updated: 'DD.MM.YYYY (sample date)',
+    body: 'Sample statement. We work to make this website accessible to people with disabilities, in line with the Equal Rights for Persons with Disabilities (Service Accessibility Adjustments) Regulations, 2013, and Israeli Standard SI 5568 at level AA. Replace this text with your own after a review.',
+    adjustments: [
+      'The page language and reading direction are set in the code.',
+      'Every section starts with a heading, and the headings follow in order.',
+      'The site can be used with a keyboard alone, with a visible focus outline.',
+      '3D views have a text description and turn with the arrow keys.',
+      'Moving content has a pause button, and animation stops when the device asks for reduced motion.',
+      'Text and background colours were checked against the minimum contrast in the standard.',
+    ],
+    limitations: '', arrangements: '',
+    contactName: 'Sample name (replace)', contactPhone: '000-0000000', contactEmail: SAMPLE_EMAIL, coordinator: '',
+    response: 'If you find something on this site that is not accessible, please tell us by phone or email and we will fix it as soon as we can.',
+  },
+  he: {
+    heading: 'הצהרת נגישות', updated: 'DD.MM.YYYY (תאריך לדוגמה)',
+    body: 'הצהרה לדוגמה. אנחנו פועלים להנגשת האתר לאנשים עם מוגבלות, בהתאם לתקנות שוויון זכויות לאנשים עם מוגבלות (התאמות נגישות לשירות), התשע״ג-2013, ולתקן הישראלי ת״י 5568 ברמה AA. החליפו את הטקסט בנוסח שלכם אחרי בדיקה.',
+    adjustments: [
+      'שפת העמוד וכיוון הקריאה מוגדרים בקוד.',
+      'כל מקטע נפתח בכותרת, והכותרות מסודרות לפי הסדר.',
+      'אפשר להשתמש באתר במקלדת בלבד, עם סימון פוקוס גלוי.',
+      'לתצוגות התלת-ממד יש תיאור טקסט, ואפשר לסובב אותן בחיצי המקלדת.',
+      'לתוכן נע יש כפתור עצירה, והאנימציה נעצרת כשהמכשיר מבקש להפחית תנועה.',
+      'צבעי הטקסט והרקע נבדקו מול יחס הניגודיות המינימלי שבתקן.',
+    ],
+    limitations: '', arrangements: '',
+    contactName: 'שם לדוגמה (להחלפה)', contactPhone: '000-0000000', contactEmail: SAMPLE_EMAIL, coordinator: '',
+    response: 'אם מצאתם באתר משהו שאינו נגיש, נשמח שתספרו לנו בטלפון או בדוא״ל, ונטפל בכך בהקדם.',
+  } } });
+
 export const DEMO_TEMPLATE = {
   version: 1,
   lang: 'en',
@@ -47,6 +83,7 @@ export const DEMO_TEMPLATE = {
     { uid: 's9', type: 'cta', params: {}, copy: {
       en: { heading: 'Sample call to action', body: 'Sample copy. Point the button at a real contact page before publishing.', button: 'Sample button', href: '' },
       he: { heading: 'קריאה לפעולה לדוגמה', body: 'טקסט לדוגמה. לפני פרסום חברו את הכפתור לעמוד יצירת קשר אמיתי.', button: 'כפתור לדוגמה', href: '' } } },
+    accessSection('s11'),
     { uid: 's10', type: 'footer', params: {}, copy: {
       en: { text: 'Demo template made with Studio Engine. All text on this page is sample copy.' },
       he: { text: 'תבנית הדגמה שנבנתה עם Studio Engine. כל הטקסט בעמוד הוא לדוגמה.' } } },
@@ -96,6 +133,7 @@ export const LAUNCH_TEMPLATE = {
     { uid: 'l7', type: 'cta', params: {}, copy: {
       en: { heading: 'Sample call to action', body: 'Sample copy. Point the button at a real page before publishing.', button: 'Sample button', href: '' },
       he: { heading: 'קריאה לפעולה לדוגמה', body: 'טקסט לדוגמה. לפני פרסום חברו את הכפתור לעמוד אמיתי.', button: 'כפתור לדוגמה', href: '' } } },
+    accessSection('l9'),
     { uid: 'l8', type: 'footer', params: {}, copy: {
       en: { text: 'Launch template made with Studio Engine. All text on this page is sample copy.' },
       he: { text: 'תבנית השקה שנבנתה עם Studio Engine. כל הטקסט בעמוד הוא לדוגמה.' } } },

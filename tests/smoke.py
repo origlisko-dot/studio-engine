@@ -1,4 +1,4 @@
-"""Studio Engine v0.6 browser tests.
+"""Studio Engine v0.7 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -1843,7 +1843,7 @@ def test_composer(browser, shots):
     page.evaluate("localStorage.removeItem('studio-composer:v1')")
     open_page(page, 'composer.html')
     secs = page.locator('#cx-site > .cx-sec')
-    check('composer: demo template renders 10 sections in the list and the preview', page.locator('#cx-sections > li').count() == 10 and secs.count() == 10)
+    check('composer: demo template renders 11 sections (v0.7: incl. the accessibility statement) in the list and the preview', page.locator('#cx-sections > li').count() == 11 and secs.count() == 11)
     page.wait_for_function("document.querySelectorAll('#cx-site .cx-slot').length === [...document.querySelectorAll('#cx-site .cx-slot')].filter(s=>s.dataset.fe).length", timeout=20000)
     check('composer: every component section mounted its component', page.evaluate("[...document.querySelectorAll('#cx-site .cx-slot')].map(s=>s.dataset.fe).join(',')") == 'studio3d,type,story3d,compare,counter,marquee,magnet')
     check('composer: template copy is labelled as sample copy', 'sample' in page.locator('#cx-site .cx-sec--header').inner_text().lower() and 'sample' in page.locator('#cx-site .cx-sec--counter').inner_text().lower())
@@ -1856,9 +1856,9 @@ def test_composer(browser, shots):
     page.locator('#cx-sections > li').nth(3).locator('[data-act=up]').click()
     check('composer: ↑ moves it back', order() == o0)
     page.locator('#cx-sections > li').nth(7).locator('[data-act=remove]').click()
-    check('composer: remove deletes the section from list and preview', page.locator('#cx-sections > li').count() == 9 and 'marquee' not in order() and 'Removed' in page.locator('#status').inner_text())
+    check('composer: remove deletes the section from list and preview', page.locator('#cx-sections > li').count() == 10 and 'marquee' not in order() and 'Removed' in page.locator('#status').inner_text())
     page.locator('#cx-add-type').select_option('marquee'); page.locator('#cx-add').click()
-    check('composer: add inserts a section after the selected one and selects it', page.locator('#cx-sections > li').count() == 10 and 'marquee' in order() and page.locator('#cx-editor h2').inner_text() == 'Marquee')
+    check('composer: add inserts a section after the selected one and selects it', page.locator('#cx-sections > li').count() == 11 and 'marquee' in order() and page.locator('#cx-editor h2').inner_text() == 'Marquee')
     # edit copy
     print('INFO composer order after add:', order())
     page.locator('#cx-sections > li').nth(order().split(',').index('hero3d')).locator('[data-act=select]').click()
@@ -1888,7 +1888,7 @@ def test_composer(browser, shots):
     check('composer: the copy editor switches to the Hebrew fields (RTL inputs)', page.locator('#cx-editor [data-lang=he]').count() > 0 and page.locator('#cx-editor [data-lang=he]').first.get_attribute('dir') == 'rtl')
     # persistence
     open_page(page, 'composer.html')
-    check('composer: the page is saved locally and restored on reload', page.locator('#cx-lang').input_value() == 'he' and page.locator('#cx-sections > li').count() == 10)
+    check('composer: the page is saved locally and restored on reload', page.locator('#cx-lang').input_value() == 'he' and page.locator('#cx-sections > li').count() == 11)
     # composer UI in Hebrew
     page.locator('#dir').click(); page.wait_for_timeout(300)
     check('composer: its own UI follows the RTL toggle', page.evaluate("document.documentElement.dir") == 'rtl' and page.locator('#cx-export').inner_text() == 'ייצוא אתר (zip)')
@@ -1956,7 +1956,7 @@ def test_composer(browser, shots):
     mctx.close()
     srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
     page.locator('#cx-reset').click(); page.wait_for_timeout(400)
-    check('composer: reset restores the template', page.locator('#cx-sections > li').count() == 10 and page.locator('#cx-lang').input_value() == 'en')
+    check('composer: reset restores the template', page.locator('#cx-sections > li').count() == 11 and page.locator('#cx-lang').input_value() == 'en')
     check('composer: no console errors or failed requests', not errors, str(errors[:5]))
     ctx.close()
     # mobile composer
@@ -2091,9 +2091,9 @@ def test_composer_templates(browser):
     opts = page.evaluate("[...document.querySelectorAll('#cx-template option')].map(o=>o.value)")
     check('templates: the picker offers the demo and the launch template', opts == ['demo', 'launch'], str(opts))
     page.locator('#cx-template').select_option('launch'); page.locator('#cx-reset').click()
-    page.wait_for_function("studioComposer.site.sections.length === 8", timeout=10000)
+    page.wait_for_function("studioComposer.site.sections.length === 9", timeout=10000)
     types = page.evaluate("studioComposer.site.sections.map(s=>s.type).join(',')")
-    check('templates: Apply template loads the launch page (8 sections incl. specs and quote)', types == 'header,hero3d,statement,story,specs,quote,cta,footer', types)
+    check('templates: Apply template loads the launch page (9 sections incl. specs, quote and the accessibility statement)', types == 'header,hero3d,statement,story,specs,quote,cta,access,footer', types)
     try:
         page.wait_for_function("document.querySelector('#cx-site .cx-sec--hero3d [data-fe]')?.dataset.material === 'obsidian'", timeout=30000)
     except Exception:
@@ -2121,7 +2121,7 @@ def test_composer_templates(browser):
     assert_geometry(page, 'composer launch template 1440')
     # adding a section type that is only in the launch template still gets its sample copy
     page.locator('#cx-template').select_option('demo'); page.locator('#cx-reset').click()
-    page.wait_for_function("studioComposer.site.sections.length === 10", timeout=10000)
+    page.wait_for_function("studioComposer.site.sections.length === 11", timeout=10000)
     page.locator('#cx-add-type').select_option('specs'); page.locator('#cx-add').click()
     check('specs: adding it to the demo page brings the sample rows', page.evaluate("document.querySelectorAll('#cx-site .cx-specs dt').length") == 4)
     with page.expect_download(timeout=90000) as dl:
@@ -2132,6 +2132,172 @@ def test_composer_templates(browser):
     page.evaluate("localStorage.clear()")
     check('templates: no console errors or failed requests', not errors, '; '.join(errors[:3]))
     ctx.close()
+
+
+AUDIT_JS = """async () => { const r = await studioComposer.audit(); const by = Object.fromEntries(r.items.map(i => [i.id, { status: i.status, found: i.found, detail: i.detail && i.detail.en }]));
+  return { summary: r.summary, by }; }"""
+LCP_INIT = """window.__lcp = null; try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lcp = { tag: e.element ? e.element.tagName : null, cls: e.element ? String(e.element.className) : '', t: Math.round(e.startTime) }; }).observe({ type: 'largest-contentful-paint', buffered: true }); } catch (e) {}"""
+
+
+def test_quality(browser):
+    """v0.7: quality check (D-035), accessibility statement (D-036), poster-first 3D and accent colours (D-037)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.wait_for_function("document.querySelectorAll('#cx-site .cx-slot').length === [...document.querySelectorAll('#cx-site .cx-slot')].filter(s=>s.dataset.fe).length", timeout=30000)
+    word = page.evaluate("(()=>{const w=document.querySelector('#cx-site .cx-sec--statement .fe-type__word'); return w ? [w.getAttribute('role'), w.getAttribute('aria-level')] : null})()")
+    check('statement: the kinetic line is a level-2 heading (role=heading, aria-level=2)', word == ['heading', '2'], str(word))
+    a = page.evaluate(AUDIT_JS)
+    by, s = a['by'], a['summary']
+    print('INFO quality demo template:', s, {k: v['status'] for k, v in by.items() if v['status'] in ('fail', 'warn')})
+    automated = ('lang', 'title', 'h1', 'heading-order', 'section-headings', 'images', 'names', 'keyboard', 'contrast', 'motion')
+    check('quality: on the demo template every automated accessibility check passes (dark theme)', all(by[k]['status'] == 'pass' for k in automated), str({k: by[k] for k in automated if by[k]['status'] != 'pass'}))
+    check('quality: the statement fails while its contact details and date are samples', by['statement']['status'] == 'fail' and 'contact name' in by['statement']['detail'] and 'review' in by['statement']['detail'], str(by['statement']))
+    check('quality: sample copy and the CTA without a link are warnings', by['sample']['status'] == 'warn' and by['cta']['status'] == 'warn')
+    check('quality: the report lists manual checks and engine guarantees, and the counts add up', s['manual'] == 10 and sum(s.values()) == len(by) and by['engine-skip']['status'] == 'pass', str(s))
+    out = page.locator('#cx-audit-out')
+    check('quality panel: summary chips and an open "to fix" group', out.locator('[data-audit-summary] li').count() == 4 and page.evaluate("document.querySelector('[data-audit-group=\"cx.aFail\"]').open"))
+    out.locator('[data-audit-id=statement] [data-go]').first.click()
+    check('quality panel: "Go to section" selects that section in the editor', page.locator('#cx-editor h2').inner_text() == 'Accessibility statement')
+    # The checker finds real problems: a low-contrast line, an image without alt text, a section without a heading.
+    page.evaluate("""(() => { const sec = document.querySelector('#cx-site .cx-sec--features .cx-inner');
+      const p = document.createElement('p'); p.id = 'probe-c'; p.style.color = '#2b2c2a'; p.textContent = 'Low contrast probe text'; sec.append(p);
+      const i = document.createElement('img'); i.id = 'probe-i'; i.width = 20; i.height = 20; i.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="red"/></svg>'); sec.append(i); })()""")
+    page.locator('#cx-sections > li').nth(5).locator('[data-act=select]').click()
+    page.locator('#cx-editor [data-copy=heading][data-lang=en]').fill('')
+    page.locator('#cx-editor [data-copy=body][data-lang=en]').fill('')
+    page.wait_for_function("!document.querySelector('#cx-site .cx-sec--compare .cx-h')", timeout=10000)
+    page.evaluate("(() => { const s = document.querySelector('#cx-site .cx-sec--features .cx-inner'); s.append(document.getElementById('probe-c') || ''); })()")
+    b2 = page.evaluate(AUDIT_JS)['by']
+    compare_uid = page.evaluate("studioComposer.site.sections.find(s=>s.type==='compare').uid")
+    check('quality: finds text below 4.5:1 (1.4.3) and names it', b2['contrast']['status'] == 'fail' and any('Low contrast probe' in f['text'] for f in b2['contrast']['found']), str(b2['contrast']['found'][:2]))
+    check('quality: finds an image without a text alternative (1.1.1)', b2['images']['status'] == 'fail', str(b2['images']))
+    check('quality: finds a content section without a heading (2.4.10, AA in Israel)', b2['section-headings']['status'] == 'fail' and any(f['uid'] == compare_uid for f in b2['section-headings']['found']), str(b2['section-headings']))
+    page.evaluate("(() => { document.getElementById('probe-c')?.remove(); document.getElementById('probe-i')?.remove(); })()")
+    # The two cleared fields are one or two undo steps (edits under 400 ms apart collapse): undo until the heading is back.
+    page.evaluate("studioComposer.flushHistory()")
+    for _ in range(3):
+        if page.evaluate("!!document.querySelector('#cx-site .cx-sec--compare .cx-h')"):
+            break
+        page.locator('#cx-undo').click(); page.wait_for_timeout(600)
+    page.wait_for_function("!!document.querySelector('#cx-site .cx-sec--compare .cx-h')", timeout=10000)
+    # Accent colours stay readable by construction: pale accent on the light theme, dark accent on buttons.
+    page.locator('#cx-theme').select_option('light')
+    page.evaluate("(c) => { const a = document.getElementById('cx-accent'); a.value = c; a.dispatchEvent(new Event('input', { bubbles: true })); }", '#e8ff9a')
+    page.wait_for_function("document.querySelectorAll('#cx-site .cx-slot').length === [...document.querySelectorAll('#cx-site .cx-slot')].filter(s=>s.dataset.fe).length", timeout=30000)
+    look = page.evaluate("""(() => { const r = document.getElementById('cx-site'), e = r.querySelector('.cx-eyebrow'), m = r.querySelector('.fe-magnet__btn');
+      return { text: r.style.getPropertyValue('--cx-accent-text'), eyebrow: getComputedStyle(e).color, magnetBg: m && getComputedStyle(m).backgroundColor, magnetFg: m && getComputedStyle(m).color }; })()""")
+    b3 = page.evaluate(AUDIT_JS)['by']
+    check('accent: a pale accent is darkened for text on the light theme, and the contrast check passes', look['text'] not in ('', '#e8ff9a') and b3['contrast']['status'] == 'pass', f"{look} {b3['contrast']['found'][:2]}")
+    check('accent: the site accent now reaches the components (button background = accent; it was always the default green)', look['magnetBg'] == 'rgb(232, 255, 154)' and look['magnetFg'] == 'rgb(17, 19, 18)', str(look))
+    page.evaluate("(c) => { const a = document.getElementById('cx-accent'); a.value = c; a.dispatchEvent(new Event('input', { bubbles: true })); }", '#1d3fa8')
+    fg = page.evaluate("getComputedStyle(document.querySelector('#cx-site .fe-magnet__btn')).color")
+    check('accent: text on a dark accent switches to white', fg == 'rgb(255, 255, 255)', fg)
+    page.locator('#cx-theme').select_option('dark')
+    page.evaluate("(c) => { const a = document.getElementById('cx-accent'); a.value = c; a.dispatchEvent(new Event('input', { bubbles: true })); }", '#d8fc83')
+    # Filling in the statement makes it pass; its preview is semantic and keeps phone/email left-to-right.
+    acc = page.evaluate("studioComposer.site.sections.findIndex(s=>s.type==='access')")
+    page.locator('#cx-sections > li').nth(acc).locator('[data-act=select]').click()
+    for name, value in (('contactName', 'Dana Levi'), ('contactPhone', '03-1234567'), ('contactEmail', 'dana@' + 'shop.co.il'), ('updated', '16.12.2026'), ('body', 'We work to make this website accessible to people with disabilities.')):
+        page.locator(f'#cx-editor [data-copy={name}][data-lang=en]').fill(value)
+    # The preview refreshes 260 ms after the last edit: wait for the last field filled and the new address.
+    page.wait_for_function("""(() => { const s = document.querySelector('#cx-site #accessibility'), m = s && s.querySelector('a[href^="mailto:"]');
+      return !!s && s.textContent.includes('accessible to people with disabilities.') && !!m && m.getAttribute('href').endsWith('shop.co.il'); })()""", timeout=15000)
+    b4 = page.evaluate(AUDIT_JS)['by']
+    check('statement: with a real contact, a channel and a review date it passes (regulation 35E)', b4['statement']['status'] == 'pass', str(b4['statement']))
+    st = page.evaluate("""(() => { const s = document.querySelector('#cx-site #accessibility'); return { h2: s.querySelector('h2').textContent, h3: [...s.querySelectorAll('h3')].map(h => h.textContent),
+      links: [...s.querySelectorAll('a')].map(a => [a.getAttribute('href'), a.dir]) }; })()""")
+    check('statement: renders a heading, sub-headings and tel:/mailto: links that stay left-to-right', st['h2'] == 'Accessibility statement' and 'Contact us about accessibility' in st['h3'] and ['tel:031234567', 'ltr'] in st['links'] and ['mailto:dana@shop.co.il', 'ltr'] in st['links'], str(st))
+    page.locator('#cx-editor [data-fill-adjustments]').click()
+    try:  # a wrong count is a failed check below, not a crashed run
+        page.wait_for_function("(studioComposer.site.sections.find(s=>s.type==='access').copy.en.adjustments || []).length === 6 && document.querySelectorAll('#cx-site #accessibility .cx-access__list li').length === 6", timeout=30000)
+    except Exception:
+        pass
+    adj = page.evaluate("studioComposer.site.sections.find(s=>s.type==='access').copy.en.adjustments")
+    check('statement: "Fill the adjustments" writes only what the check verified (all 6 sentences when everything passes)', len(adj) == 6 and any('heading' in x for x in adj) and any('contrast' in x.lower() for x in adj), str(adj))
+    # Hebrew page: translation gaps are reported
+    page.locator('#cx-lang').select_option('he')
+    feat = page.evaluate("studioComposer.site.sections.findIndex(s=>s.type==='features')")
+    page.locator('#cx-sections > li').nth(feat).locator('[data-act=select]').click()
+    page.locator('#cx-editor [data-edit-lang=he]').click()
+    page.locator('#cx-editor [data-copy=heading][data-lang=he]').fill('')
+    page.wait_for_timeout(500)
+    b5 = page.evaluate(AUDIT_JS)['by']
+    feat_uid = page.evaluate("studioComposer.site.sections.find(s=>s.type==='features').uid")
+    check('quality: a field without Hebrew text is reported (the Hebrew page would show English)', b5['translation']['status'] == 'warn' and any(f['uid'] == feat_uid and 'heading' in f['text'] for f in b5['translation']['found']), str(b5.get('translation')))
+    he_st = page.evaluate("(() => { const s = document.querySelector('#cx-site #accessibility'); return [s.querySelector('h2').textContent, [...s.querySelectorAll('h3')].map(h => h.textContent)]; })()")
+    check('statement: Hebrew headings in the Hebrew page', he_st[0] == 'הצהרת נגישות' and 'פנייה בנושא נגישות' in he_st[1], str(he_st))
+    page.locator('#cx-lang').select_option('en')
+    # Export: report + poster in the ZIP
+    with page.expect_download(timeout=180000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    names = z.namelist()
+    rep = z.read('studio-site/accessibility-report.html').decode() if 'studio-site/accessibility-report.html' in names else ''
+    last = page.evaluate("studioComposer.lastAudit.summary")
+    check('export: accessibility-report.html is in the ZIP, in the page language, with its disclaimer, the counts and a request log', '<html lang="en" dir="ltr">' in rep and 'not a certificate of compliance' in rep and f"To fix: {last['fail']}" in rep and rep.count('<th scope="col">') == 6, rep[:120])
+    posters = [n for n in names if n.startswith('studio-site/assets/poster-')]
+    pdata = z.read(posters[0]) if posters else b''
+    check('export: the 3D hero ships a poster image (WebP or JPEG)', len(posters) == 1 and len(pdata) > 1000 and (pdata[:4] == b'RIFF' and pdata[8:12] == b'WEBP' or pdata[:2] == b'\xff\xd8'), f'{posters} {len(pdata)}')
+    idx = z.read('studio-site/index.html').decode()
+    check('export: the page data points the hero at its poster', '"poster":{"src":"assets/poster-' in idx.replace(' ', ''), idx[:80])
+    tmp = tempfile.mkdtemp(prefix='studio-q-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    ctx.close()  # one 3D page at a time (software GL)
+    serrors = []
+    sctx, sp = new_page(browser, 1440, 900, serrors)
+    sctx.add_init_script(LCP_INIT)
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    sp.wait_for_function("(() => { const i = document.querySelector('.cx-poster__img'); return i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+    pi = sp.evaluate("(() => { const i = document.querySelector('.cx-poster__img'); return { fp: i.getAttribute('fetchpriority'), alt: i.alt, w: i.getAttribute('width'), h: i.getAttribute('height') }; })()")
+    check('exported site: the hero paints a poster first (high priority, sized, with the heading as its alt text)', pi['fp'] == 'high' and pi['alt'] == 'A product page, composed from parts' and int(pi['w'] or 0) > 0 and int(pi['h'] or 0) > 0, str(pi))
+    try:
+        sp.wait_for_function("document.querySelector('.cx-slot--poster').dataset.poster === 'live'", timeout=120000)
+    except Exception:
+        pass
+    lcp = sp.evaluate("window.__lcp")
+    print('INFO exported site LCP (synthetic, software GL):', lcp)
+    check('exported site: the poster is the largest contentful paint (an image, not a canvas)', bool(lcp) and lcp['tag'] == 'IMG' and 'cx-poster__img' in lcp['cls'], str(lcp))
+    check('exported site: the 3D view takes over after its first frame', sp.evaluate("document.querySelector('.cx-slot--poster').dataset.poster") == 'live' and sp.evaluate("document.querySelector('.cx-mount').dataset.engine") == 'three')
+    sp.keyboard.press('Tab')
+    f1 = sp.evaluate("[document.activeElement.className, document.activeElement.textContent]")
+    sp.keyboard.press('Enter'); sp.wait_for_timeout(300)
+    f2 = sp.evaluate("document.activeElement.id")
+    check('exported site: "Skip to content" is the first Tab stop and moves focus to the content (2.4.1)', f1 == ['cx-skip', 'Skip to content'] and f2 == 'cx-content', f'{f1} {f2}')
+    links = sp.evaluate("[...document.querySelectorAll('a.cx-a11y')].map(a => a.closest('.cx-sec').dataset.type + ' ' + a.getAttribute('href'))")
+    check('exported site: the header and footer link to the accessibility statement (regulation 35E)', links == ['header #accessibility', 'footer #accessibility'], str(links))
+    check('exported site: the statement has the real contact details', 'Dana Levi' in sp.locator('#accessibility').inner_text())
+    check('exported site: no console errors, no failed requests', not serrors, str(serrors[:4]))
+    sctx.close()
+    rerrors = []
+    rctx, rp = new_page(browser, 1440, 900, rerrors, reduced_motion='reduce')
+    rp.goto(url); rp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    rp.wait_for_timeout(2000)
+    still = rp.evaluate("[document.querySelector('.cx-slot--poster').dataset.poster, !!document.querySelector('.cx-poster__go'), performance.getEntriesByType('resource').some(r => r.name.includes('three.module.js'))]")
+    check('exported site, reduced motion: the poster stays with a "View in 3D" button and Three.js is not loaded', still[0] == 'still' and still[1] and not still[2], str(still))
+    rp.locator('.cx-poster__go').click()
+    try:
+        rp.wait_for_function("document.querySelector('.cx-slot--poster').dataset.poster === 'live'", timeout=120000)
+    except Exception:
+        pass
+    check('exported site, reduced motion: the button loads the 3D view on request', rp.evaluate("document.querySelector('.cx-slot--poster').dataset.poster") == 'live')
+    check('exported site, reduced motion: no console errors', not rerrors, str(rerrors[:4]))
+    rctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    check('quality: no console errors or failed requests in the composer', not errors, str(errors[:4]))
 
 
 def main():
@@ -2155,7 +2321,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

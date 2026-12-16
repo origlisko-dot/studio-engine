@@ -1,0 +1,330 @@
+// Quality check for composed pages (D-035). Automated accessibility checks mapped to the Israeli
+// standard SI 5568 part 1 (2023 edition, level AA: WCAG 2.0 with national changes), the
+// accessibility statement that regulation 35E requires, and content and loading checks.
+//
+// It runs on a rendered page (the composer preview) plus the site JSON. It is evidence for a
+// review, not a certificate: automated checks cover only part of the standard, and every result
+// lists the checks a person still has to do. Nothing here claims compliance.
+import { parseColor, over, contrast } from './color.js';
+import { SECTION_TYPES } from './sections.js';
+import { copyOf } from './render.js';
+
+const M = (en, he) => ({ en, he });
+export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 with the Israeli changes', 'ת״י 5568 חלק 1 (מהדורת 2023), רמה AA: WCAG 2.0 עם השינויים הישראליים');
+
+// Page chrome and the keyword ticker are not content sections for 2.4.10.
+const NO_HEADING_NEEDED = new Set(['header', 'footer', 'marquee']);
+// Text drawn over 3D views or images: its background is a picture, so contrast is checked by eye.
+const OVER_PICTURE = '.fe-studio3d__stage, .fe-story3d, .fe-compare, canvas, .cx-poster';
+const INTERACTIVE = 'a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=link], [role=slider], [role=tab], [role=checkbox], [role=switch], [tabindex]:not([tabindex="-1"])';
+const SAMPLE_RE = /\b(sample|placeholder|lorem ipsum|example)\b|לדוגמה|לדוגמא|להחלפה|ממלא/i;
+const GENERIC_LINK_RE = /^(click here|here|read more|more|learn more|לחצו כאן|לחץ כאן|כאן|קראו עוד|קרא עוד|עוד|לפרטים)$/i;
+const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;
+
+const uidOf = (n) => (n.closest('.cx-sec') ? n.closest('.cx-sec').dataset.uid || '' : '');
+const ariaHidden = (n) => !!n.closest('[aria-hidden="true"]');
+function shown(n) {
+  if (!n || n.closest('[hidden]')) return false;
+  const cs = getComputedStyle(n);
+  return cs.display !== 'none' && cs.visibility !== 'hidden' && n.getClientRects().length > 0;
+}
+const snippet = (s) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > 60 ? s.slice(0, 57) + '…' : s; };
+
+/** A simplified accessible-name computation (enough for the markup the engine produces). */
+export function accName(n) {
+  const by = n.getAttribute('aria-labelledby');
+  if (by) { const t = by.split(/\s+/).map((id) => (n.ownerDocument.getElementById(id) || {}).textContent || '').join(' ').trim(); if (t) return t; }
+  const al = (n.getAttribute('aria-label') || '').trim(); if (al) return al;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName)) {
+    if (n.id) { const l = n.ownerDocument.querySelector(`label[for="${CSS.escape(n.id)}"]`); if (l && l.textContent.trim()) return l.textContent.trim(); }
+    const wrap = n.closest('label'); if (wrap && wrap.textContent.trim()) return wrap.textContent.trim();
+    return (n.getAttribute('title') || '').trim();
+  }
+  if (n.tagName === 'IMG') return (n.getAttribute('alt') || '').trim();
+  const t = (n.textContent || '').trim(); if (t) return t;
+  const img = n.querySelector('img[alt]'); if (img && img.alt.trim()) return img.alt.trim();
+  return (n.getAttribute('title') || '').trim();
+}
+
+function headingsIn(root) {
+  return [...root.querySelectorAll('h1,h2,h3,h4,h5,h6,[role="heading"]')].filter((n) => shown(n) && !ariaHidden(n)).map((n) => ({
+    n, uid: uidOf(n), text: accName(n),
+    level: n.getAttribute('role') === 'heading' ? Number(n.getAttribute('aria-level') || 2) : Number(n.tagName[1]),
+  }));
+}
+
+/** The opaque colour behind an element, or {manual} when a picture or an unknown colour is involved. */
+function backdrop(n) {
+  const layers = [];
+  for (let el = n; el && el.nodeType === 1; el = el.parentElement) {
+    const cs = getComputedStyle(el);
+    if (cs.backgroundImage && cs.backgroundImage !== 'none') return { manual: true };
+    const c = parseColor(cs.backgroundColor);
+    if (!c) return { manual: true };
+    if (c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }
+  }
+  let bg = [255, 255, 255, 1];
+  for (let i = layers.length - 1; i >= 0; i--) bg = over(layers[i], bg);
+  return { color: bg };
+}
+
+/**
+ * The colour of an element at rest: a running animation can pass through other colours (the
+ * kinetic line flashes olive mid-move), so a moving element is measured by its still ancestor.
+ */
+function restingColor(el) {
+  let n = el;
+  while (n && n !== root0 && typeof n.getAnimations === 'function' && n.getAnimations().some((a) => a.playState === 'running' || a.playState === 'pending')) n = n.parentElement;
+  return getComputedStyle(n || el).color;
+}
+let root0 = null;
+
+/** WCAG 1.4.3 for every element that directly holds visible text. */
+function contrastCheck(root) {
+  root0 = root;
+  const seen = new Set(), fails = [];
+  let checked = 0, byEye = 0;
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (t) => (/[\p{L}\p{N}]/u.test(t.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
+  while (walk.nextNode()) {
+    // The kinetic line splits its text into animated letters; it is measured once, as one word.
+    const el = walk.currentNode.parentElement && (walk.currentNode.parentElement.closest('.fe-type__word') || walk.currentNode.parentElement);
+    if (!el || seen.has(el)) continue;
+    seen.add(el);
+    if (!shown(el)) continue;
+    if (el.closest(OVER_PICTURE)) { byEye++; continue; }
+    const cs = getComputedStyle(el), fg = parseColor(restingColor(el)), bd = backdrop(el);
+    if (!fg || fg[3] === 0 || bd.manual) { byEye++; continue; }
+    checked++;
+    const ratio = contrast(over(fg, bd.color), bd.color);
+    const size = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700;
+    const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
+    if (ratio < need) fails.push({ uid: uidOf(el), text: `${snippet(el.textContent)} (${ratio.toFixed(2)}:1, ${need}:1)` });
+  }
+  return { fails, checked, byEye };
+}
+
+/** The phone/email/name/date problems of a statement, in the page language. */
+function statementProblems(c) {
+  const out = [];
+  const name = String(c.contactName || '').trim();
+  if (!name || SAMPLE_RE.test(name)) out.push(M('a real contact name', 'שם אמיתי של איש/אשת קשר'));
+  const digits = String(c.contactPhone || '').replace(/\D/g, '');
+  const phoneOk = digits.length >= 9 && !/^0+$/.test(digits);
+  const email = String(c.contactEmail || '').trim();
+  const emailOk = EMAIL_RE.test(email) && !/@example\.(com|org|net)$/i.test(email);
+  if (!phoneOk && !emailOk) out.push(M('a working phone number or email for accessibility requests', 'טלפון או דוא״ל אמיתיים לפניות נגישות'));
+  const date = String(c.updated || '');
+  if (!/\d/.test(date) || /DD|YYYY|sample|דוגמה/i.test(date)) out.push(M('the date of the last review', 'תאריך הבדיקה האחרונה'));
+  if (SAMPLE_RE.test(String(c.body || ''))) out.push(M('your own opening text instead of the sample', 'נוסח פתיחה משלכם במקום הנוסח לדוגמה'));
+  return out;
+}
+
+const item = (id, group, sc, status, title, detail, found = []) => ({ id, group, sc, status, title, detail, found });
+
+/**
+ * Run the automated checks.
+ * @param {Object} site  composer state
+ * @param {HTMLElement} root  the rendered page (sections are .cx-sec[data-uid])
+ * @param {{lang:'en'|'he'}} opts
+ * @returns {{date:string, lang:string, items:Object[], summary:{fail:number, warn:number, pass:number, manual:number}}}
+ */
+export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
+  const items = [];
+  const secs = site.sections || [];
+  const label = (uid) => { const s = secs.find((x) => x.uid === uid); const d = s && SECTION_TYPES[s.type]; return d ? M(d.label, d.labelHe) : M(uid, uid); };
+
+  // ---- automated accessibility checks
+  items.push(item('lang', 'a11y', '3.1.1', root.lang === lang && /^(he|en)$/.test(lang) ? 'pass' : 'fail',
+    M('Page language is set', 'שפת העמוד מוגדרת'), M(`lang="${root.lang}" dir="${root.dir}"`, `lang="${root.lang}" dir="${root.dir}"`)));
+  const title = site.title && (site.title[lang] || site.title.en);
+  items.push(item('title', 'a11y', '2.4.2', title && String(title).trim() ? 'pass' : 'fail',
+    M('The page has a title', 'לעמוד יש כותרת (title)'), title ? M(snippet(title), snippet(title)) : M('Add a page title in the site settings.', 'הוסיפו כותרת לעמוד בהגדרות האתר.')));
+
+  const hs = headingsIn(root);
+  const h1 = hs.filter((x) => x.level === 1);
+  items.push(item('h1', 'a11y', '1.3.1', h1.length === 1 ? 'pass' : h1.length ? 'warn' : 'fail',
+    M('One main heading (h1)', 'כותרת ראשית אחת (h1)'),
+    h1.length === 1 ? M(snippet(h1[0].text), snippet(h1[0].text)) : h1.length ? M(`${h1.length} main headings; keep one.`, `${h1.length} כותרות ראשיות; השאירו אחת.`) : M('No main heading. A 3D hero with a heading gives the page its h1.', 'אין כותרת ראשית. פתיח תלת-ממד עם כותרת נותן לעמוד h1.'),
+    h1.length > 1 ? h1.map((x) => ({ uid: x.uid, text: snippet(x.text) })) : []));
+  const skips = [];
+  hs.forEach((x, i) => { const prev = i ? hs[i - 1].level : 0; if (prev && x.level > prev + 1) skips.push({ uid: x.uid, text: `h${prev} → h${x.level}: ${snippet(x.text)}` }); });
+  items.push(item('heading-order', 'a11y', '1.3.1', skips.length ? 'fail' : 'pass',
+    M('Heading levels follow in order', 'רמות הכותרות לפי הסדר'), skips.length ? M('A heading level is skipped. Give the section above it a heading.', 'יש דילוג ברמות הכותרות. הוסיפו כותרת למקטע שמעליה.') : null, skips));
+
+  const noHead = [...root.querySelectorAll('.cx-sec')].filter((s) => !NO_HEADING_NEEDED.has(s.dataset.type) && shown(s) && !hs.some((x) => x.uid === s.dataset.uid));
+  items.push(item('section-headings', 'a11y', '2.4.10', noHead.length ? 'fail' : 'pass',
+    M('Every content section has a heading', 'לכל מקטע תוכן יש כותרת'),
+    M('Required at level AA in Israel (SI 5568 raises 2.4.10 from AAA).', 'נדרש ברמה AA בישראל (ת״י 5568 מעלה את 2.4.10 מרמה AAA).'),
+    noHead.map((s) => ({ uid: s.dataset.uid, text: label(s.dataset.uid)[lang] }))));
+
+  const badImg = [];
+  for (const img of root.querySelectorAll('img')) {
+    if (!shown(img) || ariaHidden(img) || img.getAttribute('role') === 'presentation') continue;
+    if (!img.hasAttribute('alt') || !img.getAttribute('alt').trim()) badImg.push({ uid: uidOf(img), text: snippet(img.getAttribute('src')) });
+  }
+  for (const cv of root.querySelectorAll('canvas')) {
+    if (!shown(cv) || ariaHidden(cv)) continue;
+    // A canvas inside a labelled role="img" (the 3D story's stage) is covered by that label.
+    const labelled = (n) => n && (n.getAttribute('aria-label') || '').trim();
+    if (!labelled(cv) && !labelled(cv.closest('[role="img"]'))) badImg.push({ uid: uidOf(cv), text: 'canvas' });
+  }
+  items.push(item('images', 'a11y', '1.1.1', badImg.length ? 'fail' : 'pass',
+    M('Images and 3D views have a text alternative', 'לתמונות ולתצוגות התלת-ממד יש חלופת טקסט'), badImg.length ? M('Add a description (the compare section has an "Image description" field).', 'הוסיפו תיאור (במקטע לפני/אחרי יש שדה "תיאור התמונה").') : null, badImg));
+
+  const unnamed = [], tabOrder = [];
+  for (const n of root.querySelectorAll(INTERACTIVE)) {
+    if (ariaHidden(n) || (!shown(n) && !/^(INPUT|SELECT)$/.test(n.tagName))) continue;
+    if (!accName(n)) unnamed.push({ uid: uidOf(n), text: n.tagName.toLowerCase() + (n.className && typeof n.className === 'string' ? '.' + n.className.split(' ')[0] : '') });
+    if (Number(n.getAttribute('tabindex')) > 0) tabOrder.push({ uid: uidOf(n), text: `tabindex=${n.getAttribute('tabindex')}` });
+  }
+  items.push(item('names', 'a11y', '4.1.2', unnamed.length ? 'fail' : 'pass', M('Every control has a name', 'לכל פקד יש שם'), null, unnamed));
+  items.push(item('keyboard', 'a11y', '2.1.1', tabOrder.length ? 'fail' : 'pass', M('Keyboard order is not forced (no positive tabindex)', 'סדר המקלדת לא נכפה (אין tabindex חיובי)'), null, tabOrder));
+
+  const generic = [...root.querySelectorAll('a[href]')].filter((a) => shown(a) && GENERIC_LINK_RE.test(accName(a).trim())).map((a) => ({ uid: uidOf(a), text: snippet(accName(a)) }));
+  items.push(item('links', 'a11y', '2.4.4', generic.length ? 'warn' : 'pass', M('Link text says where it goes', 'טקסט הקישור אומר לאן הוא מוביל'), generic.length ? M('Words like "click here" do not say where a link goes.', 'מילים כמו "לחצו כאן" לא אומרות לאן הקישור מוביל.') : null, generic));
+
+  const ct = contrastCheck(root);
+  items.push(item('contrast', 'a11y', '1.4.3', ct.fails.length ? 'fail' : 'pass',
+    M('Text contrast (4.5:1, large text 3:1)', 'ניגודיות טקסט (4.5:1, טקסט גדול 3:1)'),
+    M(`${ct.checked} text elements measured; ${ct.byEye} over pictures or 3D views are left to a manual check.`, `נמדדו ${ct.checked} רכיבי טקסט; ${ct.byEye} שמעל תמונות או תלת-ממד נשארים לבדיקה ידנית.`), ct.fails.slice(0, 20)));
+
+  const stuck = [];
+  root.querySelectorAll('.fe-marquee').forEach((m) => { if (shown(m) && !m.querySelector('button')) stuck.push({ uid: uidOf(m), text: 'marquee' }); });
+  root.querySelectorAll('.fe-studio3d').forEach((m) => { if (shown(m) && m.dataset.engine === 'three' && !m.querySelector('.fe-studio3d__orbit')) stuck.push({ uid: uidOf(m), text: 'turntable' }); });
+  items.push(item('motion', 'a11y', '2.2.2', stuck.length ? 'fail' : 'pass', M('Moving content can be paused', 'אפשר לעצור תוכן נע'), M('The ticker and the turntable have pause buttons; the kinetic line and the figures run once, under 5 seconds.', 'לסרט הרץ ולפטיפון יש כפתורי עצירה; השורה בתנועה והמספרים רצים פעם אחת, פחות מ-5 שניות.'), stuck));
+
+  const media = [...root.querySelectorAll('video, audio, iframe')].filter(shown);
+  items.push(item('media', 'a11y', '1.2.1–1.2.3', media.length ? 'manual' : 'pass', M('Audio and video have captions or a transcript', 'לאודיו ולווידאו יש כתוביות או תמליל'),
+    media.length ? M('SI 5568 raises 1.2.1–1.2.3 to level AA: check captions, a transcript and audio description.', 'ת״י 5568 מעלה את 1.2.1–1.2.3 לרמה AA: בדקו כתוביות, תמליל ותיאור קולי.') : M('The page has no audio or video.', 'אין בעמוד אודיו או וידאו.'),
+    media.map((n) => ({ uid: uidOf(n), text: n.tagName.toLowerCase() }))));
+
+  // ---- the accessibility statement (regulation 35E)
+  const acc = secs.find((s) => s.type === 'access');
+  if (!acc) items.push(item('statement', 'law', '35E', 'fail', M('Accessibility statement', 'הצהרת נגישות'),
+    M('Add the "Accessibility statement" section. Regulation 35E requires one, in a prominent place, from anyone who must make the site accessible (an exempt dealer, or a turnover up to ILS 100,000, is exempt).', 'הוסיפו את המקטע "הצהרת נגישות". תקנה 35ה מחייבת הצהרה במקום בולט מכל מי שחייב להנגיש את האתר (עוסק פטור, או מחזור עד 100,000 ₪, פטורים).')));
+  else {
+    const probs = statementProblems(copyOf(acc, lang));
+    items.push(item('statement', 'law', '35E', probs.length ? 'fail' : 'pass', M('Accessibility statement', 'הצהרת נגישות'),
+      probs.length ? M('Still missing: ' + probs.map((p) => p.en).join('; ') + '.', 'חסר עדיין: ' + probs.map((p) => p.he).join('; ') + '.') : M('Contact details, a review date and your own text are filled in; the exported page links to it from the header and footer.', 'פרטי קשר, תאריך בדיקה ונוסח משלכם מולאו; העמוד המיוצא מקשר אליה מהכותרת העליונה והתחתונה.'),
+      [{ uid: acc.uid, text: label(acc.uid)[lang] }]));
+  }
+
+  // ---- content
+  const sample = new Map();
+  root.querySelectorAll('.cx-sec').forEach((s) => { if (SAMPLE_RE.test(s.textContent || '')) sample.set(s.dataset.uid, label(s.dataset.uid)[lang]); });
+  if (title && SAMPLE_RE.test(title)) sample.set('', lang === 'he' ? 'כותרת העמוד' : 'Page title');
+  items.push(item('sample', 'content', '', sample.size ? 'warn' : 'pass', M('No sample copy left', 'לא נשאר טקסט לדוגמה'),
+    sample.size ? M('Replace sample text, figures and contact details with real, checked content before publishing.', 'לפני פרסום החליפו טקסט, מספרים ופרטי קשר לדוגמה בתוכן אמיתי ובדוק.') : null, [...sample].map(([uid, text]) => ({ uid, text }))));
+  const bilingual = secs.some((s) => s.copy && s.copy.he && Object.values(s.copy.he).some((v) => v !== '' && v != null && !(Array.isArray(v) && !v.length)));
+  if (bilingual) {
+    const gaps = [];
+    for (const s of secs) {
+      const def = SECTION_TYPES[s.type]; if (!def) continue;
+      const has = (l, k) => { const v = s.copy && s.copy[l] && s.copy[l][k]; return v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length); };
+      const miss = def.copy.filter((f) => has('en', f.name) && !has('he', f.name)).map((f) => f.name);
+      if (miss.length) gaps.push({ uid: s.uid, text: `${label(s.uid)[lang]}: ${miss.join(', ')}` });
+    }
+    items.push(item('translation', 'content', '', gaps.length ? 'warn' : 'pass', M('Hebrew copy is complete', 'הטקסט בעברית מלא'),
+      gaps.length ? M('These fields have no Hebrew text, so the Hebrew page shows the English.', 'לשדות האלה אין טקסט בעברית, ולכן העמוד בעברית מציג את האנגלית.') : null, gaps));
+  }
+  const ctas = secs.filter((s) => s.type === 'cta' && !String(copyOf(s, lang).href || '').trim());
+  items.push(item('cta', 'content', '', ctas.length ? 'warn' : 'pass', M('Call-to-action buttons lead somewhere', 'כפתורי הקריאה לפעולה מובילים ליעד'),
+    ctas.length ? M('Add a link (a page, a phone tel:, an email mailto: or an #anchor).', 'הוסיפו קישור (עמוד, טלפון tel:, דוא״ל mailto: או #עוגן).') : null, ctas.map((s) => ({ uid: s.uid, text: label(s.uid)[lang] }))));
+
+  // ---- loading (D-037)
+  const threeD = secs.filter((s) => s.type === 'hero3d' || s.type === 'story');
+  items.push(item('webgl', 'perf', '', threeD.length > 2 ? 'warn' : 'pass', M('A reasonable number of 3D views', 'מספר סביר של תצוגות תלת-ממד'),
+    M(`${threeD.length} 3D section(s). Each one costs graphics memory and start-up time on phones; two is a sensible limit.`, `${threeD.length} מקטעי תלת-ממד. כל אחד עולה בזיכרון גרפי ובזמן עלייה בטלפון; שניים הם גבול הגיוני.`)));
+
+  // ---- built into every exported page (verified by the test suite, not measured here)
+  const engine = [
+    ['skip', '2.4.1', M('A "skip to content" link is the first thing a keyboard reaches', 'קישור "דילוג לתוכן" הוא הדבר הראשון שהמקלדת מגיעה אליו')],
+    ['focus', '2.4.7', M('Keyboard focus is always visible (an outline in the accent colour)', 'הפוקוס של המקלדת תמיד גלוי (מסגרת בצבע ההדגשה)')],
+    ['flash', '2.3.1', M('Nothing flashes', 'שום דבר לא מהבהב')],
+    ['reduced', '', M('Animation stops when the device asks for reduced motion (beyond the standard)', 'האנימציה נעצרת כשהמכשיר מבקש להפחית תנועה (מעבר לנדרש בתקן)')],
+    ['accent', '1.4.3', M('Text on and in the accent colour is adjusted to stay readable for any accent', 'טקסט על צבע ההדגשה ובצבע ההדגשה מותאם כך שיישאר קריא בכל צבע')],
+    ['poster', '', M('A 3D hero shows a still image first and loads its 3D view after the first paint', 'פתיח תלת-ממד מציג תמונה סטטית קודם, ואת התלת-ממד טוען אחרי הציור הראשון')],
+  ];
+  if (acc) engine.push(['statement-link', '35E', M('The header and footer link to the accessibility statement', 'הכותרת העליונה והתחתונה מקשרות להצהרת הנגישות')]);
+  for (const [id, sc, title2] of engine) items.push(item('engine-' + id, 'engine', sc, 'pass', title2, null));
+
+  // ---- what a person has to check (cannot be automated)
+  const manual = [
+    ['alt-quality', '1.1.1', M('Each text alternative describes what matters in the image', 'כל חלופת טקסט מתארת את מה שחשוב בתמונה')],
+    ['order', '1.3.2, 2.4.3', M('Reading order and Tab order make sense', 'סדר הקריאה וסדר המעבר ב-Tab הגיוניים')],
+    ['keyboard-walk', '2.1.1, 2.1.2', M('Everything works with a keyboard alone, with no trap', 'הכול עובד במקלדת בלבד, בלי מלכודת')],
+    ['colour-only', '1.4.1', M('Colour is never the only way information is given', 'צבע אף פעם אינו הדרך היחידה להעביר מידע')],
+    ['zoom', '1.4.4', M('The page works zoomed to 200%', 'העמוד עובד בהגדלה ל-200%')],
+    ['screen-reader', '4.1.2', M('A screen reader pass: NVDA with Chrome or Firefox on Windows, VoiceOver on an iPhone', 'מעבר עם קורא מסך: NVDA עם Chrome או Firefox ב-Windows, VoiceOver ב-iPhone')],
+    ['over-picture', '1.4.3', M('Contrast of text over pictures and 3D views', 'ניגודיות של טקסט מעל תמונות ותצוגות תלת-ממד')],
+    ['premises', '34(a)(4), 35E', M('If you serve the public at a place, the statement describes its accessibility arrangements', 'אם אתם מקבלים קהל במקום פיזי, ההצהרה מתארת את הסדרי הנגישות בו')],
+    ['coordinator', '§19MB', M('With 25 or more employees, the statement names the accessibility coordinator', 'עם 25 עובדים או יותר, ההצהרה מציינת את רכז/ת הנגישות')],
+    ['expert', '', M('A review by an accessibility professional before you rely on the result', 'בדיקה של איש/אשת מקצוע בתחום הנגישות לפני שמסתמכים על התוצאה')],
+  ];
+  for (const [id, sc, title3] of manual) items.push(item('manual-' + id, 'manual', sc, 'manual', title3, null));
+
+  const summary = { fail: 0, warn: 0, pass: 0, manual: 0 };
+  for (const it of items) summary[it.status] = (summary[it.status] || 0) + 1;
+  return { date: new Date().toISOString(), lang, items, summary };
+}
+
+// Sentences for the statement's "adjustments made" list, each kept only when every check behind it
+// passed: the statement then says what was verified, nothing more (D-036).
+const ADJUSTMENTS = [
+  [['lang'], M('The page language and reading direction are set in the code.', 'שפת העמוד וכיוון הקריאה מוגדרים בקוד.')],
+  [['h1', 'heading-order', 'section-headings'], M('Every section starts with a heading, and the headings follow in order.', 'כל מקטע נפתח בכותרת, והכותרות מסודרות לפי הסדר.')],
+  [['names', 'keyboard', 'engine-skip', 'engine-focus'], M('The site can be used with a keyboard alone: a "skip to content" link comes first, and the focus is always visible.', 'אפשר להשתמש באתר במקלדת בלבד: קישור "דילוג לתוכן" מגיע ראשון, והפוקוס תמיד גלוי.')],
+  [['images'], M('Images and 3D views have a text description.', 'לתמונות ולתצוגות התלת-ממד יש תיאור טקסט.')],
+  [['motion', 'engine-reduced'], M('Moving content has a pause button, and animation stops when the device asks for reduced motion.', 'לתוכן נע יש כפתור עצירה, והאנימציה נעצרת כשהמכשיר מבקש להפחית תנועה.')],
+  [['contrast'], M('Text contrast meets the minimum in the standard (4.5:1; large text 3:1), checked automatically.', 'ניגודיות הטקסט עומדת במינימום שבתקן (4.5:1; טקסט גדול 3:1), בבדיקה אוטומטית.')],
+];
+/** The adjustment sentences that a check result supports, in `lang`. */
+export function adjustmentsFrom(result, lang) {
+  const ok = new Set(result.items.filter((i) => i.status === 'pass').map((i) => i.id));
+  return ADJUSTMENTS.filter(([ids]) => ids.every((id) => ok.has(id))).map(([, m]) => m[lang === 'he' ? 'he' : 'en']);
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/** A standalone, accessible HTML report for the export folder (in the page language). */
+export function reportHtml(result, { site, lang = result.lang, version = '' } = {}) {
+  const he = lang === 'he', L = (m) => (m ? m[he ? 'he' : 'en'] : '');
+  const T = he ? {
+    title: 'דוח בדיקת איכות', page: 'עמוד', date: 'תאריך הבדיקה', engine: 'מנוע', standard: 'תקן', disclaimer: 'זה אינו אישור עמידה בתקן ואינו ייעוץ משפטי.',
+    note: 'בדיקות אוטומטיות מכסות רק חלק מהתקן. הפריטים בפרק "בדיקות ידניות" חייבים בדיקה של אדם, ומומלץ שאיש/אשת מקצוע בתחום הנגישות יבדקו את האתר לפני שמסתמכים על התוצאה.',
+    summary: 'סיכום', fail: 'לתיקון', warn: 'אזהרות', pass: 'עבר', manual: 'בדיקות ידניות', engine2: 'מובנה במנוע', where: 'איפה', sc: 'סעיף',
+    log: 'יומן פניות נגישות', logNote: 'לפי תקנה 35א(ד), סטייה מהתקן אינה הפרה אם תוקנה תוך זמן סביר ולא יאוחר מ-60 יום מקבלת הודעה, ובינתיים יש לתת התאמה חלופית. תיעוד כל פנייה הוא קו ההגנה הראשון. (מידע כללי, לא ייעוץ משפטי.)',
+    cols: ['תאריך קבלה', 'מאת', 'מה דווח', 'התאמה חלופית בינתיים', 'תוקן בתאריך', 'הערות'],
+  } : {
+    title: 'Quality check report', page: 'Page', date: 'Checked on', engine: 'Engine', standard: 'Standard', disclaimer: 'This is not a certificate of compliance and not legal advice.',
+    note: 'Automated checks cover only part of the standard. The items under "Manual checks" need a person, and an accessibility professional should review the site before you rely on the result.',
+    summary: 'Summary', fail: 'To fix', warn: 'Warnings', pass: 'Passed', manual: 'Manual checks', engine2: 'Built into the engine', where: 'Where', sc: 'Ref.',
+    log: 'Accessibility request log', logNote: 'Under regulation 35A(d), a deviation from the standard is not a breach if it is fixed within a reasonable time and no later than 60 days from receiving a notice; meanwhile an alternative arrangement must be offered. A record of each request is the first line of defence. (General information, not legal advice.)',
+    cols: ['Received on', 'From', 'What was reported', 'Interim arrangement', 'Fixed on', 'Notes'],
+  };
+  const title = (site && site.title && (site.title[lang] || site.title.en)) || '';
+  const row = (it) => `<li class="${it.status}"><b>${esc(L(it.title))}</b>${it.sc ? ` <span class="sc">${esc(T.sc)} ${esc(it.sc)}</span>` : ''}${it.detail ? `<br>${esc(L(it.detail))}` : ''}${it.found && it.found.length ? `<ul>${it.found.map((f) => `<li>${esc(f.text)}</li>`).join('')}</ul>` : ''}</li>`;
+  const block = (head, list) => (list.length ? `<h2>${esc(head)} (${list.length})</h2><ul class="items">${list.map(row).join('')}</ul>` : '');
+  const by = (pred) => result.items.filter(pred);
+  return `<!doctype html>
+<html lang="${he ? 'he' : 'en'}" dir="${he ? 'rtl' : 'ltr'}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(T.title)}${title ? ' · ' + esc(title) : ''}</title>
+<style>body{margin:0;background:#f6f5f1;color:#161714;font:16px/1.55 system-ui,"Segoe UI",Arial,sans-serif}main{max-width:860px;margin:0 auto;padding:32px 20px 64px}h1{font-size:30px;margin:0 0 8px}h2{font-size:20px;margin:32px 0 10px}.meta{color:#4a4b46;margin:0}.note{border-inline-start:4px solid #8a5a00;background:#fff4dd;padding:12px 14px;margin:20px 0}.items{list-style:none;padding:0;margin:0}.items>li{background:#fff;border:1px solid #dcdad2;border-radius:10px;padding:10px 14px;margin:8px 0}.items>li.fail{border-inline-start:6px solid #b3261e}.items>li.warn{border-inline-start:6px solid #8a5a00}.items>li.pass{border-inline-start:6px solid #1e6b34}.items>li.manual{border-inline-start:6px solid #34507a}.sc{color:#4a4b46;font-size:13px}table{border-collapse:collapse;width:100%;background:#fff}th,td{border:1px solid #b9b7ae;padding:8px;text-align:start;vertical-align:top;height:28px}th{background:#ecebe5}</style></head>
+<body><main>
+<h1>${esc(T.title)}</h1>
+<p class="meta">${esc(T.page)}: ${esc(title)} · ${esc(T.date)}: ${esc(new Date(result.date).toLocaleString(he ? 'he-IL' : 'en-GB'))} · ${esc(T.engine)}: Studio Engine ${esc(version)}</p>
+<p class="meta">${esc(T.standard)}: ${esc(L(STANDARD))}</p>
+<p class="note"><strong>${esc(T.disclaimer)}</strong> ${esc(T.note)}</p>
+<h2>${esc(T.summary)}</h2>
+<ul><li>${esc(T.fail)}: ${result.summary.fail}</li><li>${esc(T.warn)}: ${result.summary.warn}</li><li>${esc(T.pass)}: ${result.summary.pass}</li><li>${esc(T.manual)}: ${result.summary.manual}</li></ul>
+${block(T.fail, by((i) => i.status === 'fail'))}
+${block(T.warn, by((i) => i.status === 'warn'))}
+${block(T.pass, by((i) => i.status === 'pass' && i.group !== 'engine'))}
+${block(T.engine2, by((i) => i.group === 'engine'))}
+${block(T.manual, by((i) => i.status === 'manual'))}
+<h2>${esc(T.log)}</h2>
+<p>${esc(T.logNote)}</p>
+<table><thead><tr>${T.cols.map((c) => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${Array.from({ length: 8 }, () => `<tr>${T.cols.map(() => '<td></td>').join('')}</tr>`).join('')}</tbody></table>
+</main></body></html>
+`;
+}

@@ -5,7 +5,8 @@
 - v0.3 (branch `v0.3-upgrades`): four new components, upgraded params for the original seven, catalog live editor, dark/light theme, D-007 reduced-motion fix. Still Gate 1; Gate 2 not started.
 - v0.4.1: review fixes for the merged PRs #1–#3 (reduced motion, marquee wrap, compare/field cleanup, studio3d final render, PMREM disposal, zoom direction, resize fit, webgl param handoff). Merged as PR #4. See D-023.
 - v0.5: timeline engine, scroll-driven 3D story, page composer with static site export (D-024–D-027). Merged as PR #5.
-- v0.6 (branch `v0.6`): composer undo/redo, share links, specs/quote sections and a second template, three materials and two lighting rigs, turntable video export (D-028–D-034). PR #6 merged into the v0.5 branch after #5 had landed, so v0.6 is not on `main` yet; it needs its own pull request and the owner's approval. Still Gate 1; Gate 2 not started.
+- v0.6 (branch `v0.6`): composer undo/redo, share links, specs/quote sections and a second template, three materials and two lighting rigs, turntable video export (D-028–D-034). PR #6 merged into the v0.5 branch after #5 had landed, so v0.6 is not on `main` yet; it has its own pull request (#7), waiting for the owner's approval. Still Gate 1; Gate 2 not started.
+- v0.7 (branch `v0.7`, stacked on v0.6): the product direction from docs/research-v0.7.md, accessible and fast by construction for the Israeli market. It adds a quality check against SI 5568 level AA in the composer, an accessibility-statement section (regulation 35E), a dated report and request log in every export, poster-first 3D heroes and readable accent colours (D-035–D-037). Branch and pull request only; it needs the owner's approval, after #7.
 - Seven working demonstrations, local preview, fallback, basic browser tests, and role contracts.
 - Keep cost at zero for local development; commercial hosting and client assets are separately approved.
 

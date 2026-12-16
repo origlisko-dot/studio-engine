@@ -46,7 +46,7 @@ export function siteHtml(site, lang) {
 <script type="module">
 import { renderSite } from './src/composer/render.js';
 const site = JSON.parse(document.getElementById('site-data').textContent);
-renderSite(document.getElementById('site'), site, { lang: site.lang, langSwitch: true, setTitle: true, onLang: (l) => { document.documentElement.lang = l; document.documentElement.dir = l === 'he' ? 'rtl' : 'ltr'; } });
+renderSite(document.getElementById('site'), site, { lang: site.lang, langSwitch: true, setTitle: true, skipLink: true, posterFirst: true, onLang: (l) => { document.documentElement.lang = l; document.documentElement.dir = l === 'he' ? 'rtl' : 'ltr'; } });
 document.documentElement.dataset.ready = 'true';
 </script>
 </body>
@@ -63,7 +63,11 @@ then open http://localhost:8000/
 
 Opening index.html directly (file://) does not work: browsers block ES modules there.
 There is no build step and no network dependency; ${files.some((f) => f.startsWith('vendor/three/')) ? 'Three.js (MIT, see vendor/three/LICENSE) is included for the 3D sections.' : 'no third-party code is included.'}
-
+${files.includes('accessibility-report.html') ? `
+accessibility-report.html is the quality check of this page at export time (automated checks
+against SI 5568 level AA, plus the checks a person still has to do). It is evidence for a review,
+not a certificate of compliance. Keep it with your records; do not publish it as a claim.
+` : ''}
 The demo template's text is sample copy. Replace it, and check every claim, before publishing.
 Files: ${files.length}
 `;
@@ -72,10 +76,14 @@ Files: ${files.length}
 /**
  * Collect every file the exported site needs.
  * @param {Object} site     composer state ({sections, title, accent, theme, ...})
- * @param {{lang:string, base?:string, fetchFn?:typeof fetch}} opts
+ * @param {{lang:string, base?:string, fetchFn?:typeof fetch,
+ *          posters?:Record<string, {name:string, data:Uint8Array, w:number, h:number}>,
+ *          extra?:{name:string, data:Uint8Array|string}[]}} opts
+ *   posters: per section uid, an image shown before that section's 3D view loads (D-037);
+ *   extra: more files for the folder, e.g. accessibility-report.html (D-035).
  * @returns {Promise<{name:string, data:Uint8Array|string}[]>}
  */
-export async function collectSite(site, { lang, base = new URL('../../', import.meta.url).href, fetchFn = fetch }) {
+export async function collectSite(site, { lang, base = new URL('../../', import.meta.url).href, fetchFn = fetch, posters = {}, extra = [] }) {
   const files = new Map();
   const get = async (path) => {
     const r = await fetchFn(new URL(path, base).href, { cache: 'no-store' });
@@ -106,7 +114,12 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
     let path; try { path = decodeURIComponent(u.pathname.slice(root.pathname.length)); } catch { continue; }
     if (path && !path.split('/').some((seg) => !seg || seg === '.' || seg === '..' || /[\\:]/.test(seg))) files.set(path, await get(path));
   }
-  const out = [{ name: 'index.html', data: siteHtml(site, lang) }, { name: 'site.json', data: JSON.stringify({ ...site, lang }, null, 2) }];
+  // Posters ride along in the page data, so the exported page can paint an image before any 3D code.
+  const ok = (p) => p && /^assets\/poster-[\w-]+\.(webp|jpg|png)$/.test(p.name) && p.data && p.data.length;
+  for (const p of Object.values(posters)) if (ok(p)) files.set(p.name, p.data);
+  const outSite = { ...site, sections: site.sections.map((s) => (ok(posters[s.uid]) ? { ...s, poster: { src: posters[s.uid].name, w: posters[s.uid].w, h: posters[s.uid].h } } : s)) };
+  for (const f of extra) if (f && /^[\w-]+\.(html|json|txt)$/.test(f.name)) files.set(f.name, f.data);
+  const out = [{ name: 'index.html', data: siteHtml(outSite, lang) }, { name: 'site.json', data: JSON.stringify({ ...outSite, lang }, null, 2) }];
   for (const [name, data] of [...files.entries()].sort((a, b) => a[0].localeCompare(b[0]))) out.push({ name, data });
   out.push({ name: 'README.txt', data: readme(site, out.map((f) => f.name)) });
   return out;
