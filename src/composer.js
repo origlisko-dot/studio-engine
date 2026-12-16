@@ -319,7 +319,17 @@ async function heroPosters() {
   const out = {};
   for (const s of site.sections) {
     if (s.type !== 'hero3d') continue;
-    const part = parts.get(s.uid), handle = part && part.handle();
+    const part = parts.get(s.uid);
+    if (!part) continue;
+    // A preview that was just rebuilt (language or theme change) may still be starting its 3D view:
+    // wait for it to settle on an engine, up to 20 s on slow software GL.
+    await part.ready;
+    for (let t = 0; t < 200; t++) {
+      const fe = part.el.querySelector('[data-fe=studio3d]');
+      if (fe && ['three', 'basic', 'error'].includes(fe.dataset.engine)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const handle = part.handle();
     if (!handle || typeof handle.snapshot !== 'function') continue;
     try {
       const png = await handle.snapshot({ scale: 1.5 });

@@ -2261,17 +2261,20 @@ def test_quality(browser):
     sctx, sp = new_page(browser, 1440, 900, serrors)
     sctx.add_init_script(LCP_INIT)
     sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
-    sp.wait_for_function("(() => { const i = document.querySelector('.cx-poster__img'); return i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
-    pi = sp.evaluate("(() => { const i = document.querySelector('.cx-poster__img'); return { fp: i.getAttribute('fetchpriority'), alt: i.alt, w: i.getAttribute('width'), h: i.getAttribute('height') }; })()")
+    try:  # a missing poster is a failed check below, not a crashed run
+        sp.wait_for_function("(() => { const i = document.querySelector('.cx-poster__img'); return i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+    except Exception:
+        pass
+    pi = sp.evaluate("(() => { const i = document.querySelector('.cx-poster__img'); return i ? { fp: i.getAttribute('fetchpriority'), alt: i.alt, w: i.getAttribute('width'), h: i.getAttribute('height') } : { fp: null, alt: null, w: null, h: null }; })()")
     check('exported site: the hero paints a poster first (high priority, sized, with the heading as its alt text)', pi['fp'] == 'high' and pi['alt'] == 'A product page, composed from parts' and int(pi['w'] or 0) > 0 and int(pi['h'] or 0) > 0, str(pi))
     try:
-        sp.wait_for_function("document.querySelector('.cx-slot--poster').dataset.poster === 'live'", timeout=120000)
+        sp.wait_for_function("(document.querySelector('.cx-slot--poster') || { dataset: {} }).dataset.poster === 'live'", timeout=120000)
     except Exception:
         pass
     lcp = sp.evaluate("window.__lcp")
     print('INFO exported site LCP (synthetic, software GL):', lcp)
     check('exported site: the poster is the largest contentful paint (an image, not a canvas)', bool(lcp) and lcp['tag'] == 'IMG' and 'cx-poster__img' in lcp['cls'], str(lcp))
-    check('exported site: the 3D view takes over after its first frame', sp.evaluate("document.querySelector('.cx-slot--poster').dataset.poster") == 'live' and sp.evaluate("document.querySelector('.cx-mount').dataset.engine") == 'three')
+    check('exported site: the 3D view takes over after its first frame', sp.evaluate("(document.querySelector('.cx-slot--poster') || { dataset: {} }).dataset.poster") == 'live' and sp.evaluate("(document.querySelector('.cx-mount') || { dataset: {} }).dataset.engine") == 'three')
     sp.keyboard.press('Tab')
     f1 = sp.evaluate("[document.activeElement.className, document.activeElement.textContent]")
     sp.keyboard.press('Enter'); sp.wait_for_timeout(300)
@@ -2286,14 +2289,15 @@ def test_quality(browser):
     rctx, rp = new_page(browser, 1440, 900, rerrors, reduced_motion='reduce')
     rp.goto(url); rp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
     rp.wait_for_timeout(2000)
-    still = rp.evaluate("[document.querySelector('.cx-slot--poster').dataset.poster, !!document.querySelector('.cx-poster__go'), performance.getEntriesByType('resource').some(r => r.name.includes('three.module.js'))]")
+    still = rp.evaluate("[(document.querySelector('.cx-slot--poster') || { dataset: {} }).dataset.poster, !!document.querySelector('.cx-poster__go'), performance.getEntriesByType('resource').some(r => r.name.includes('three.module.js'))]")
     check('exported site, reduced motion: the poster stays with a "View in 3D" button and Three.js is not loaded', still[0] == 'still' and still[1] and not still[2], str(still))
-    rp.locator('.cx-poster__go').click()
+    if rp.locator('.cx-poster__go').count():
+        rp.locator('.cx-poster__go').click()
     try:
-        rp.wait_for_function("document.querySelector('.cx-slot--poster').dataset.poster === 'live'", timeout=120000)
+        rp.wait_for_function("(document.querySelector('.cx-slot--poster') || { dataset: {} }).dataset.poster === 'live'", timeout=120000)
     except Exception:
         pass
-    check('exported site, reduced motion: the button loads the 3D view on request', rp.evaluate("document.querySelector('.cx-slot--poster').dataset.poster") == 'live')
+    check('exported site, reduced motion: the button loads the 3D view on request', rp.evaluate("(document.querySelector('.cx-slot--poster') || { dataset: {} }).dataset.poster") == 'live')
     check('exported site, reduced motion: no console errors', not rerrors, str(rerrors[:4]))
     rctx.close()
     srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
@@ -2321,8 +2325,10 @@ def test_publish(browser):
     check('contact: the sample numbers give no links, and the check fails the contact details', a['contact']['status'] == 'fail' and page.locator('#cx-site #contact a[href^="https://wa.me"], #cx-site #contact a[href^="tel:"]').count() == 0, str(a['contact']))
     for k, v in (('whatsapp', '050-1234567'), ('phone', '04-8123456'), ('email', email), ('address', 'HaNamal 5, Haifa'), ('hours', 'Sun–Thu 08:00–18:00\nFri 08:00–13:00')):
         page.locator(f'#cx-editor [data-copy={k}][data-lang=en]').fill(v)
-    try:
-        page.wait_for_function("document.querySelectorAll('#cx-site #contact .cx-contact__hours li').length === 2 && !!document.querySelector('#cx-site #contact a[href^=\"mailto:\"]')", timeout=15000)
+    try:  # wait for the new values themselves: the samples also have two hour lines and a mailto link
+        page.wait_for_function("""(() => { const s = document.querySelector('#cx-site #contact'); if (!s) return false;
+          const a = s.querySelector('.cx-contact__addr'), m = s.querySelector('a[href^="mailto:"]'), hr = s.querySelector('.cx-contact__hours li');
+          return !!a && a.textContent === 'HaNamal 5, Haifa' && !!m && m.getAttribute('href').endsWith('levi-gas.co.il') && !!hr && hr.textContent.includes('08:00'); })()""", timeout=15000)
     except Exception:
         pass
     links = page.evaluate("[...document.querySelectorAll('#cx-site #contact a')].map(a => a.getAttribute('href'))")
