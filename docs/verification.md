@@ -14,6 +14,8 @@ Run on 16 Dec 2026, in the same environments as v0.7. Other programs again kept 
 | Local, `publish` step after the test fix | **21/21** |
 | Local, `publish` step with the `+972 (0)…` and `00972…` number formats | **22/22** |
 | CI, commit 7bf69a9 (push run 49862915008) | **success, 511/511 checks passed**. The exported page's LCP element was the poster at 44 ms (synthetic) |
+| Local, publish + quality steps, commit 2e36843 (phone number rules, star numbers, the statement's phone link) | **55/55** |
+| CI, commit 2e36843 (push run 49867034229) | **success, 513/513 checks passed**. The poster was the LCP element at 52 ms (synthetic) |
 
 Found and fixed:
 - **Poster requests from the composer.** Building the static copy put the poster `<img>` into the composer page, and the browser started loading it from a path that only exists in the exported folder (two 404s). The static copy now keeps the address in `data-static-src` and turns it into `src` only in the HTML text.
