@@ -49,7 +49,7 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - **Site settings:** page title, description (both per page language) and site address.
 
 ## Contact section (v0.8, D-039)
-Fields: heading, text, WhatsApp number (an Israeli `05X…` is converted to `972…` for wa.me), first WhatsApp message, phone, email, address (with Google Maps and Waze links) and opening hours (one per line). Values that are not usable (the zero-filled samples) show as text without a link. The quality check fails the section until one channel works.
+Fields: heading, text, WhatsApp number (an Israeli `05X…` is converted to `972…` for wa.me; `00972…` and `+972 (0)…` work too), first WhatsApp message, phone, email, address (with Google Maps and Waze links) and opening hours (one per line). Values that are not usable (the zero-filled samples) show as text without a link. The quality check fails the section until one channel works.
 
 ## Composer (`composer.html`, v0.5–v0.8)
 Section types: header, hero 3D (studio3d), story (story3d), statement (type, a level-2 heading since v0.7), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), contact (text only, v0.8), accessibility statement (text only, v0.7), footer. Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.

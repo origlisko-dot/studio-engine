@@ -2333,11 +2333,31 @@ def test_publish(browser):
         pass
     links = page.evaluate("[...document.querySelectorAll('#cx-site #contact a')].map(a => a.getAttribute('href'))")
     check('contact: WhatsApp link with the number made international (050… → 972…) and the first message', any(l.startswith('https://wa.me/972501234567?text=') for l in links), str(links))
+    nums = page.evaluate("""(async () => { const { waNumber, telDigits } = await import('/src/composer/render.js');
+      return [['050-1234567', '+972-50-123-4567', '+972 (0)50-1234567', '00972-50-1234567', '04-8123456', '+1 (415) 555-0100', '000-0000000', '123', '050-1234567 (Dana)', '*2345'].map(waNumber),
+              ['04-8123456', '+972 (0)4-8123456', '00972-4-8123456', '000-0000000', '*2345', '04-8123456 ext. 3', '*123456', '04-8123456 054-1234567'].map(telDigits)]; })()""")
+    check('contact: numbers written as 050…, +972…, +972 (0)…, 00972… or +1… reach wa.me and tel: without an extension or name after them; samples, short and star numbers, and two numbers in one field, get no link',
+          nums == [['972501234567'] * 4 + ['97248123456', '14155550100', '', '', '972501234567', ''], ['048123456', '+97248123456', '+97248123456', '', '', '048123456', '', '']], str(nums))
     check('contact: phone (tel:), email (mailto:), Google Maps and Waze links for the address', 'tel:048123456' in links and f'mailto:{email}' in links
           and 'https://www.google.com/maps/search/?api=1&query=HaNamal%205%2C%20Haifa' in links and 'https://waze.com/ul?q=HaNamal%205%2C%20Haifa&navigate=yes' in links, str(links))
     check('contact: numbers keep left-to-right inside the link, hours are a list', page.evaluate("[...document.querySelectorAll('#cx-site #contact .cx-contact__btn [dir=ltr]')].length") >= 3 and page.locator('#cx-site #contact .cx-contact__hours li').count() == 2)
     b = page.evaluate(AUDIT_JS)['by']
     check('publish: the description, the site address and the contact details pass the check', all(b[k]['status'] == 'pass' for k in ('description', 'site-url', 'contact')), str({k: b[k]['status'] for k in ('description', 'site-url', 'contact')}))
+    phone_en = page.locator('#cx-editor [data-copy=phone][data-lang=en]')
+    phone_en.fill('*2345')
+    try:
+        page.wait_for_function("(() => { const s = document.querySelector('#cx-site #contact'); return !!s && !s.querySelector('a[href^=\"tel:\"]') && s.textContent.includes('*2345'); })()", timeout=15000)
+    except Exception:
+        pass
+    st = page.evaluate(AUDIT_JS)['by']['contact']
+    check('contact: a star number (*2345) is shown as text with no tel: link, and the check says why and asks for a regular number',
+          st['status'] == 'warn' and 'star number' in (st['detail'] or '') and page.locator('#cx-site #contact a[href^="tel:"]').count() == 0
+          and '*2345' in page.locator('#cx-site #contact').inner_text(), str(st))
+    phone_en.fill('04-8123456')
+    try:
+        page.wait_for_function("!!document.querySelector('#cx-site #contact a[href=\"tel:048123456\"]')", timeout=15000)
+    except Exception:
+        pass
     with page.expect_download(timeout=180000) as dl:
         page.locator('#cx-export').click()
     z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))

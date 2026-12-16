@@ -2,6 +2,39 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.8 (branch `v0.8`)
+
+Run on 16 Dec 2026, in the same environments as v0.7. Other programs again kept the local machine's CPU busy.
+
+| Run | Result |
+|---|---|
+| Local, a one-off browser check of the export (a script outside the suite) | The head tags, files and contact links came out as designed. Without JavaScript, the page had one h1, five contact links, the poster, the statement and the skip link. It also found two failed requests in the composer (below) |
+| Local, publish + quality + composer + templates steps | Stopped: the export had no poster, then a 30 s timeout waiting for it (below) |
+| Local, the same steps after that fix | 99 passed, 1 failed: the contact-links check read the links before the new address had rendered (a test race, below) |
+| Local, `publish` step after the test fix | **21/21** |
+| Local, `publish` step with the `+972 (0)…` and `00972…` number formats | **22/22** |
+| CI, commit 7bf69a9 (push run 49862915008) | **success, 511/511 checks passed**. The exported page's LCP element was the poster at 44 ms (synthetic) |
+
+Found and fixed:
+- **Poster requests from the composer.** Building the static copy put the poster `<img>` into the composer page, and the browser started loading it from a path that only exists in the exported folder (two 404s). The static copy now keeps the address in `data-static-src` and turns it into `src` only in the HTML text.
+- **An export without a poster.** The quality test switches the page language just before exporting, which rebuilds the preview. On the loaded machine, the 3D hero had not started yet when the export asked it for the poster, so the export had none. The poster code did not change in v0.8. The export now waits up to 20 s for the hero's 3D view to start (or fail) before taking the poster. In the test, a missing poster is now a failed check instead of a crash.
+- **A test race in the contact check.** The wait was also satisfied by the sample contact details (two hours lines and a mailto link), so the links could be read before the new ones rendered. The test now waits for the new values themselves.
+- **Phone numbers as people write them** (found in review, not by a test). `+972 (0)50…` made a WhatsApp link that kept the 0, against WhatsApp's instructions, and `00972…` made none. An extension after the number (`04-8123456 ext. 3`) was dialled as extra digits, a different number. A star number gave a message that called it not a real number. The accessibility statement (v0.7) linked any six or more digits, including its sample `000-0000000`; it now uses the same rules. See D-039.
+
+What the new checks cover:
+- **Site settings:** the page title, description and site address are edited and saved.
+- **Contact section:** the sample numbers give no links and fail the check. The WhatsApp link turns 050… into 972… and carries the first message. Numbers written as `+972…`, `+972 (0)…`, `00972…` or `+1…` reach wa.me and tel:, without an extension or a name after them. Short numbers, star numbers and two numbers in one field get no link. A star number is shown as text, and the check says why and asks for a regular number. Phone, email, Google Maps and Waze links are built from the entered values. Numbers stay left-to-right inside the links, and hours are a list. With real values, the description, the site address and the contact details pass the check.
+- **Head of the exported page:** the description, the canonical address, and Open Graph title, description and locale. The hero poster is the preview image, as an absolute URL, with a large Twitter card. schema.org LocalBusiness is built from the contact section.
+- **Files:** `favicon.svg` in the accent colour with the brand initial, linked from the head; `robots.txt` pointing at the sitemap; `sitemap.xml` listing the site address.
+- **The page as HTML:** `index.html` contains the h1, the contact links, the statement and the skip link. With JavaScript off, the heading, poster, contact links and statement are all shown. With JavaScript on, the script replaces the static copy (one h1, one skip link, one contact section) and adds the language switch.
+- **Errors:** no console errors or failed requests, in the composer or on the exported site.
+
+## Not verified (v0.8)
+- **Link previews in the real apps.** WhatsApp, Facebook and LinkedIn previews were not tried, because that needs the site on a public address. The tags were checked in the HTML only.
+- **Search engines.** The LocalBusiness data was not run through Google's Rich Results Test, and nothing was indexed.
+- **The contact links on phones.** The wa.me, tel:, Waze and Google Maps links were checked as addresses. None was opened on a phone.
+- Inherited from v0.7: real devices, screen readers, and proofreading of the Hebrew copy.
+
 ## v0.7 (branch `v0.7`)
 
 Run on 16 Dec 2026. Same environments as v0.6 below (local Windows 11, Chromium headless shell 151; CI ubuntu-latest, Chromium headless shell 160.0.8195.19). Other programs kept the local machine's CPU busy, so local timing is not meaningful.

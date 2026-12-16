@@ -30,16 +30,35 @@ export const STATEMENT_ID = 'accessibility';
 export const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;
 
 /**
+ * The first number in a field: an optional "+", then digits with spaces, dashes, dots or brackets
+ * between them. What follows (an extension, a name, a second number) is not part of it.
+ */
+const firstNumber = (s) => (String(s || '').match(/\+?\d[\d\s().-]*/) || [''])[0];
+/** A star or hash number such as *1234: iPhones do not dial these from a tel: link (D-039). */
+export const isStarNumber = (s) => /^\s*[*#]\s*\d/.test(String(s || ''));
+/**
  * Digits for a wa.me link: international format, no "+" and no leading zero. An Israeli local
- * number (05X…, 0X…) becomes 972…. Returns '' for anything that cannot be a number (all zeros).
+ * number (05X…, 0X…) becomes 972…; "00972…" loses the call prefix and "+972 (0)5X…" the trunk 0,
+ * as WhatsApp's click-to-chat instructions ask. Returns '' for anything that cannot be a number (all zeros).
  */
 export function waNumber(s) {
-  let d = String(s || '').replace(/\D/g, '');
-  if (/^0\d{8,9}$/.test(d)) d = '972' + d.slice(1);
+  if (isStarNumber(s)) return '';
+  let d = firstNumber(s).replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (/^9720\d{8,9}$/.test(d)) d = '972' + d.slice(4);
+  else if (/^0\d{8,9}$/.test(d)) d = '972' + d.slice(1);
   return d.length >= 10 && d.length <= 15 && !d.startsWith('0') && !/^(972)?0+$/.test(d) ? d : '';
 }
-/** Digits of a dialable phone number, or '' (too short, or all zeros as in the samples). */
-export const telDigits = (s) => { const d = String(s || '').replace(/\D/g, ''); return d.length >= 6 && !/^0+$/.test(d) ? String(s).replace(/[^\d+]/g, '') : ''; };
+/**
+ * A dialable phone number for tel:, or '' (too short or too long, or all zeros as in the samples).
+ * Only the first number counts, so an extension is not dialled as part of it. "00…" becomes "+…",
+ * and the trunk 0 in "+972 (0)4…" is dropped because phones dial it. A star number (*1234) gives ''.
+ */
+export const telDigits = (s) => {
+  const n = firstNumber(s), d = n.replace(/\D/g, '');
+  if (isStarNumber(s) || d.length < 6 || d.length > 15 || /^0+$/.test(d)) return '';
+  return n.replace(/[^\d+]/g, '').replace(/^00/, '+').replace(/^\+9720/, '+972');
+};
 
 const txt = (v) => (typeof v === 'string' ? v : '');
 
@@ -131,8 +150,8 @@ export function renderSection(sec, lang, opts = {}) {
       if (txt(c.arrangements).trim()) inner.append(h('h3', {}, ui.arrangements), h('p', {}, txt(c.arrangements)));
       const contact = [];
       if (txt(c.contactName).trim()) contact.push(h('li', {}, txt(c.contactName)));
-      const phone = txt(c.contactPhone).trim(), tel = phone.replace(/[^\d+]/g, '');
-      if (phone) contact.push(h('li', {}, `${ui.phone} `, tel.replace(/\D/g, '').length >= 6 ? h('a', { href: `tel:${tel}`, dir: 'ltr' }, phone) : h('span', { dir: 'ltr' }, phone)));
+      const phone = txt(c.contactPhone).trim(), tel = telDigits(phone);
+      if (phone) contact.push(h('li', {}, `${ui.phone} `, tel ? h('a', { href: `tel:${tel}`, dir: 'ltr' }, phone) : h('span', { dir: 'ltr' }, phone)));
       const email = txt(c.contactEmail).trim();
       if (email) contact.push(h('li', {}, `${ui.email} `, EMAIL_RE.test(email) ? h('a', { href: `mailto:${email}`, dir: 'ltr' }, email) : h('span', { dir: 'ltr' }, email)));
       if (txt(c.coordinator).trim()) contact.push(h('li', {}, `${ui.coordinator} `, txt(c.coordinator)));

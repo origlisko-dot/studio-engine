@@ -7,7 +7,7 @@
 // lists the checks a person still has to do. Nothing here claims compliance.
 import { parseColor, over, contrast } from './color.js';
 import { SECTION_TYPES } from './sections.js';
-import { copyOf, waNumber, telDigits } from './render.js';
+import { copyOf, waNumber, telDigits, isStarNumber } from './render.js';
 
 const M = (en, he) => ({ en, he });
 export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 with the Israeli changes', 'ת״י 5568 חלק 1 (מהדורת 2023), רמה AA: WCAG 2.0 עם השינויים הישראליים');
@@ -108,8 +108,8 @@ function statementProblems(c) {
   const out = [];
   const name = String(c.contactName || '').trim();
   if (!name || SAMPLE_RE.test(name)) out.push(M('a real contact name', 'שם אמיתי של איש/אשת קשר'));
-  const digits = String(c.contactPhone || '').replace(/\D/g, '');
-  const phoneOk = digits.length >= 9 && !/^0+$/.test(digits);
+  // Same rules as the link (first number only, no star numbers, not all zeros), plus a full-length number.
+  const phoneOk = telDigits(c.contactPhone).replace(/\D/g, '').length >= 9;
   const email = String(c.contactEmail || '').trim();
   const emailOk = EMAIL_RE.test(email) && !/@example\.(com|org|net)$/i.test(email);
   if (!phoneOk && !emailOk) out.push(M('a working phone number or email for accessibility requests', 'טלפון או דוא״ל אמיתיים לפניות נגישות'));
@@ -244,7 +244,10 @@ export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
     if (mail && !mailOk) bad.push(M('email address', 'כתובת דוא״ל'));
     const usable = !!waNumber(c.whatsapp) || !!telDigits(c.phone) || mailOk;
     items.push(item('contact', 'content', '', usable && !bad.length ? 'pass' : usable ? 'warn' : 'fail', M('Contact details work', 'פרטי הקשר עובדים'),
-      bad.length ? M('Not usable yet: ' + bad.map((b) => b.en).join(', ') + '. Visitors only get a link for a real number or address.', 'עדיין לא שמישים: ' + bad.map((b) => b.he).join(', ') + '. מבקרים מקבלים קישור רק למספר או כתובת אמיתיים.') : null,
+      bad.length ? M('No link for: ' + bad.map((b) => b.en).join(', ') + '. Visitors get a link only for a real, complete number or address.'
+          + (isStarNumber(c.phone) ? ' A star number such as *1234 is shown as text, because iPhones do not dial one from a link: add a regular number for the call button.' : ''),
+        'אין קישור עבור: ' + bad.map((b) => b.he).join(', ') + '. מבקרים מקבלים קישור רק למספר או לכתובת אמיתיים ומלאים.'
+          + (isStarNumber(c.phone) ? ' מספר כוכבית מוצג כטקסט, כי אייפון לא מחייג אותו מקישור: הוסיפו מספר רגיל לכפתור החיוג.' : '')) : null,
       [{ uid: contactSec.uid, text: label(contactSec.uid)[lang] }]));
   }
   const ctas = secs.filter((s) => s.type === 'cta' && !String(copyOf(s, lang).href || '').trim());
