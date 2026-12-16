@@ -193,7 +193,9 @@ export function renderSection(sec, lang, opts = {}) {
       .finally(() => resolveReady());
   }
   const poster = (opts.posterFirst || opts.static) && sec.type === 'hero3d' && sec.poster && typeof sec.poster.src === 'string' ? sec.poster : null;
-  const posterImg = () => h('img', { class: 'cx-poster__img', src: poster.src, alt: params.label || '', width: String(poster.w || ''), height: String(poster.h || ''), fetchpriority: 'high', decoding: 'async' });
+  // In the static copy the address goes into data-static-src: an <img> with a src starts loading even
+  // while detached, and the poster only exists inside the exported folder. renderStatic() renames it.
+  const posterImg = () => h('img', { class: 'cx-poster__img', [opts.static ? 'data-static-src' : 'src']: poster.src, alt: params.label || '', width: String(poster.w || ''), height: String(poster.h || ''), fetchpriority: 'high', decoding: 'async' });
   if (opts.static && def.component) {
     // Export-time HTML (D-038): the page without scripts, for search engines, link previews and
     // readers without JavaScript. The page script replaces it with the interactive page.
@@ -333,7 +335,7 @@ export function renderSite(root, site, opts = {}) {
 export function renderStatic(site, lang) {
   const root = document.createElement('main');
   const ctl = renderSite(root, site, { lang, static: true, skipLink: true });
-  const html = root.innerHTML;
+  const html = root.innerHTML.replace(/ data-static-src="/g, ' src="');
   ctl.destroy();
   return html;
 }
