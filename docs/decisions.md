@@ -137,3 +137,39 @@ WhatsApp, phone, email, address and opening hours, as text with links. No form, 
 - **Directions:** Google Maps (`/maps/search/?api=1&query=`) and Waze (`waze.com/ul?q=…&navigate=yes`). Both are documented link formats; nothing is embedded and nothing tracks the visitor.
 
 Buttons are at least 48 px tall, numbers sit in `dir="ltr"` spans so they read correctly in Hebrew, and hours are a list. A value that cannot be a number or address (the zero-filled samples) is shown as text without a link. The quality check fails the section until one channel works, and warns about any entered value that does not. Numbers are typed once: the Hebrew page falls back to the English value of an empty field. The section's sample copy lives in `SECTION_SAMPLES` and is used when the section is added, so the templates and their section counts did not change.
+
+## D-040 — Multi-page sites (v0.9)
+A small-business site is rarely one page: it has About, Services and Contact pages, and many sites keep the accessibility statement on a page of its own, linked from every page. Until now everything had to go on one long page.
+
+**The model.** The home page stays in `site.sections`, so a site saved by v0.8 or earlier opens as a one-page site and nothing about it changes. Other pages are `site.pages[]` (`uid`, `slug`, `name` and `description` per language, `sections`), up to 12 pages in all (`src/composer/pages.js`).
+- **Shared header and footer.** Every page shows the home page's header and footer, so they are edited once. With two or more pages the header lists them: a `nav` of links at least 44 px tall, with `aria-current="page"` on the current one. Other pages cannot add a header or footer of their own.
+- **One h1 per page.** A page without a 3D hero gets its name as its main heading, which is also where "Skip to content" lands.
+- **Addresses.** Lower-case Latin letters, digits and hyphens (`about-us`), unique, and not a name the export uses for its own files (`index`, `accessibility-report`, `assets`…). A refused address leaves the page on its last good one, and the message suggests a usable form.
+- **Page types.** About, Services, Contact, Accessibility statement and Blank, all with labelled sample copy, plus a new Text section (paragraphs). The accessibility page moves a statement that is already on the site into itself, so a site never has two. When the statement has its own page in the header's list, the header drops its separate statement link; the footer keeps it.
+
+**The export.** One HTML file per page (`index.html`, `<slug>.html`), each with:
+- its own title ("About us | Brand"), description, canonical address and `og:url`;
+- the home page's poster as the preview image when the page has no 3D hero of its own;
+- its own static copy.
+
+The LocalBusiness data is written on the home page only, and the sitemap lists every page. The site address is normalised to a folder, so `…/site` and `…/index.html` both resolve page files correctly. A visitor's language choice carries over to the next page (sessionStorage: this tab only, nothing stored on a server).
+
+**The composer.**
+- **Pages panel:** pick, move, delete, and add by type.
+- **Page settings:** name and description per language, and the address with its full published form shown.
+- **Undo** covers page changes, including a statement that moved.
+- **Links in the preview** no longer leave the composer: a page link opens that page here, an `#anchor` scrolls, and any other link says it opens in the exported site.
+
+**The quality check covers every page.** It renders each page in turn (the one on screen first, then back to it) and merges the results:
+- **Per-page checks** take the status of the worst page, and each finding names its page.
+- **Site-wide checks** look at every page: the statement, contact details, translations, CTAs and the site address.
+- **Go to section** opens the page the section is on.
+- **The report** lists the pages checked.
+
+Share links carry the pages, cleaned the same way as sections. Bad, reserved or duplicate addresses are dropped, and section uids stay unique across pages.
+
+Not done:
+- separate addresses per language and `hreflang`;
+- a page with its own header or footer;
+- sub-folders, and redirects after an address changes;
+- addresses without `.html`, which depend on the host.

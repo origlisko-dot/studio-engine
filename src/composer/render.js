@@ -19,12 +19,12 @@ const LOADERS = {
 // Section types whose copy is not only a heading block in front of the component.
 const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story', 'specs', 'quote', 'access', 'contact']);
 
-// Fixed page strings of an exported site (v0.7, D-036/D-037; v0.8 contact, D-039), in the page language.
+// Fixed page strings of an exported site (v0.7, D-036/D-037; v0.8 contact, D-039; v0.9 pages, D-040), in the page language.
 export const PAGE_UI = {
   en: { skip: 'Skip to content', statement: 'Accessibility statement', updated: 'Last reviewed:', adjustments: 'Accessibility adjustments on this site', limitations: 'Known limitations', arrangements: 'Accessibility arrangements at our premises', contact: 'Contact us about accessibility', phone: 'Phone:', email: 'Email:', coordinator: 'Accessibility coordinator:', view3d: 'View in 3D',
-    whatsapp: 'WhatsApp', call: 'Call', mail: 'Email', address: 'Address', directions: 'Directions:', hours: 'Opening hours' },
+    whatsapp: 'WhatsApp', call: 'Call', mail: 'Email', address: 'Address', directions: 'Directions:', hours: 'Opening hours', nav: 'Site pages' },
   he: { skip: 'דילוג לתוכן העיקרי', statement: 'הצהרת נגישות', updated: 'עודכן לאחרונה:', adjustments: 'התאמות הנגישות באתר', limitations: 'מגבלות ידועות', arrangements: 'הסדרי נגישות במקום', contact: 'פנייה בנושא נגישות', phone: 'טלפון:', email: 'דוא״ל:', coordinator: 'רכז/ת נגישות:', view3d: 'תצוגה בתלת-ממד',
-    whatsapp: 'וואטסאפ', call: 'חיוג', mail: 'דוא״ל', address: 'כתובת', directions: 'ניווט:', hours: 'שעות פתיחה' },
+    whatsapp: 'וואטסאפ', call: 'חיוג', mail: 'דוא״ל', address: 'כתובת', directions: 'ניווט:', hours: 'שעות פתיחה', nav: 'עמודי האתר' },
 };
 export const STATEMENT_ID = 'accessibility';
 export const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;
@@ -111,6 +111,11 @@ export function renderSection(sec, lang, opts = {}) {
   switch (sec.type) {
     case 'header': {
       inner.append(h('b', { class: 'cx-brand' }, txt(c.brand)), c.note ? h('span', { class: 'cx-note' }, txt(c.note)) : '');
+      // The site's pages (D-040): a list of links, the current one marked for assistive technology.
+      if (Array.isArray(opts.nav) && opts.nav.length > 1) {
+        inner.append(h('nav', { class: 'cx-nav', 'aria-label': ui.nav }, h('ul', {}, ...opts.nav.map((it) => h('li', {},
+          h('a', { href: it.href, 'data-page': it.page, 'aria-current': it.current ? 'page' : false }, txt(it.name && (it.name[lang] || it.name.en))))))));
+      }
       if (opts.headerExtra) inner.append(h('span', { class: 'cx-headlinks' }, ...opts.headerExtra));
       if (opts.langSwitch) inner.append(opts.langSwitch);
       break;
@@ -135,6 +140,12 @@ export function renderSection(sec, lang, opts = {}) {
     }
     case 'quote': {
       inner.append(h('figure', { class: 'cx-quote' }, h('blockquote', {}, h('p', {}, txt(c.text))), c.cite ? h('figcaption', {}, txt(c.cite)) : ''));
+      break;
+    }
+    case 'text': {
+      if (c.heading) inner.append(h('div', { class: 'cx-head' }, h('h2', { class: 'cx-h' }, txt(c.heading))));
+      const paras = txt(c.body).split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean).slice(0, 40);
+      if (paras.length) inner.append(h('div', { class: 'cx-prose' }, ...paras.map((p) => h('p', {}, p))));
       break;
     }
     case 'access': {
@@ -298,12 +309,20 @@ export function renderSection(sec, lang, opts = {}) {
   };
 }
 
+/** The main heading of a page that has no 3D hero (D-040): the page's name, as its h1. */
+export function renderPageHead(name, lang) {
+  const el = h('section', { class: 'cx-sec cx-sec--pagehead', 'data-type': 'pagehead', 'data-uid': '' },
+    h('div', { class: 'cx-inner' }, h('h1', { class: 'cx-h' }, txt(name && (name[lang] || name.en)))));
+  return { el, ready: Promise.resolve(), handle: () => null, patchCopy: () => false, destroy() { el.remove(); } };
+}
+
 /**
  * Render a whole site into root (sets lang/dir on root). Returns a controller.
  * opts.skipLink / opts.posterFirst are set by exported pages; when the site has an accessibility
  * statement, the header and footer link to it (regulation 35E: "in a prominent place").
  * @param {HTMLElement} root
- * @param {{sections:Object[], lang?:string, accent?:string, theme?:string, title?:Object}} site
+ * @param {{sections:Object[], lang?:string, accent?:string, theme?:string, title?:Object, nav?:Object[], pageName?:Object, statementHref?:string}} site
+ *   One page; pageView() in pages.js adds nav, pageName and statementHref for multi-page sites.
  * @param {{lang?:string, langSwitch?:boolean, setTitle?:boolean, skipLink?:boolean, posterFirst?:boolean, onLang?:(l:string)=>void}} [opts]
  */
 export function renderSite(root, site, opts = {}) {
@@ -320,12 +339,18 @@ export function renderSite(root, site, opts = {}) {
       sw = h('button', { type: 'button', class: 'cx-lang', lang: lang === 'he' ? 'en' : 'he' }, lang === 'he' ? 'English' : 'עברית');
       sw.addEventListener('click', () => { lang = lang === 'he' ? 'en' : 'he'; build(); if (opts.onLang) opts.onLang(lang); });
     }
-    const hasStatement = site.sections.some((s) => s.type === 'access');
-    const statementLink = () => h('a', { class: 'cx-a11y', href: `#${STATEMENT_ID}` }, ui.statement);
+    // On a multi-page site the statement may be on another page: site.statementHref points there (D-040).
+    const hasStatement = site.sections.some((s) => s.type === 'access') || !!site.statementHref;
+    const statementLink = () => h('a', { class: 'cx-a11y', href: site.statementHref || `#${STATEMENT_ID}` }, ui.statement);
+    // A statement on a page of its own is already in the header's page list; the footer still links to it.
+    const statementInNav = Array.isArray(site.nav) && site.nav.length > 1 && !!site.statementPage && site.statementPage !== 'home' && site.nav.some((n) => n.page === site.statementPage);
+    const ph = site.pageName && !site.sections.some((s) => s.type === 'hero3d') ? renderPageHead(site.pageName, lang) : null;
+    if (ph && !site.sections.some((s) => s.type === 'header')) { parts.push(ph); root.append(ph.el); }
     for (const sec of site.sections) {
       const extra = hasStatement && sec.type !== 'access' ? [statementLink()] : null;
-      const part = renderSection(sec, lang, { langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst, static: !!opts.static });
+      const part = renderSection(sec, lang, { nav: sec.type === 'header' ? site.nav : null, langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' && !statementInNav ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst, static: !!opts.static });
       parts.push(part); root.append(part.el);
+      if (ph && sec.type === 'header' && !parts.includes(ph)) { parts.push(ph); root.append(ph.el); }
     }
     if (opts.skipLink) {
       // WCAG 2.4.1: the first focusable element jumps past the header to the first content section.

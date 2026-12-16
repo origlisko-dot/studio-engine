@@ -1,4 +1,4 @@
-# Component registry v0.8
+# Component registry v0.9
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -38,6 +38,22 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - A 3D story mounts when it comes within 1.5 screens.
 - `applyLook()` sets the theme, the direction and the accent variables: `--accent`, `--fe-accent`, `--cx-accent-text` and `--fe-accent-ink`. See D-036 and D-037.
 
+## Pages (v0.9, D-040)
+`src/composer/pages.js`: the site's pages and their addresses.
+- **Inputs:** the site. The home page is `site.sections`; other pages are `site.pages[]` with `uid`, `slug`, `name` and `description` per language, and `sections`.
+- **Functions:**
+  - `pagesOf` and `pageView` (one page as a renderable site, with `nav`, `pageName` and `statementHref`);
+  - `slugProblem`, `freeSlug` and `slugify` for page addresses;
+  - `cleanPages`, used for stored sites and share links;
+  - `allSections` and `pageOfSection`.
+- **Rendering:**
+  - the header lists the pages (`.cx-nav`, `aria-current="page"`);
+  - `renderPageHead()` gives a page without a 3D hero its h1;
+  - the Text section (`text`) holds plain paragraphs.
+- **Cleanup:** the composer destroys every part of the page on screen before it shows another page.
+- **Fallback:** a site without `pages` is a one-page site, as before.
+- **Tests:** the `pages` step in `tests/smoke.py`.
+
 ## Publishing (v0.8, D-038)
 - **`index.html` holds the page as real HTML** (`renderStatic()`), so it reads without JavaScript; the script replaces it with the interactive page.
 - **The head carries:**
@@ -51,8 +67,8 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 ## Contact section (v0.8, D-039)
 Fields: heading, text, WhatsApp number (an Israeli `05X…` is converted to `972…` for wa.me; `00972…` and `+972 (0)…` work too), first WhatsApp message, phone, email, address (with Google Maps and Waze links) and opening hours (one per line). Values that are not usable (the zero-filled samples) show as text without a link. The quality check fails the section until one channel works.
 
-## Composer (`composer.html`, v0.5–v0.8)
-Section types: header, hero 3D (studio3d), story (story3d), statement (type, a level-2 heading since v0.7), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), contact (text only, v0.8), accessibility statement (text only, v0.7), footer. Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.
+## Composer (`composer.html`, v0.5–v0.9)
+Section types: header, hero 3D (studio3d), story (story3d), statement (type, a level-2 heading since v0.7), text (v0.9), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), contact (text only, v0.8), accessibility statement (text only, v0.7), footer. Pages other than the home page cannot add a header or footer (v0.9). Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.
 
 ## Contract every component follows
 

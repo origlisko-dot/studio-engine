@@ -93,6 +93,12 @@ export const SECTION_TYPES = {
     copy: [{ name: 'text', kind: 'textarea', label: 'Quote' }, { name: 'cite', kind: 'text', label: 'Who said it' }],
     copyParams: [], toParams: () => ({}),
   },
+  // v0.9 (D-040): plain text, for pages such as About. An empty line starts a new paragraph.
+  text: {
+    type: 'text', label: 'Text', labelHe: 'טקסט', component: null,
+    copy: [{ name: 'heading', kind: 'text', label: 'Heading' }, { name: 'body', kind: 'textarea', label: 'Text (an empty line starts a new paragraph)' }],
+    copyParams: [], toParams: () => ({}),
+  },
   // v0.8 (D-039): how a local business is reached: WhatsApp, phone, email, address (Google Maps and
   // Waze links) and opening hours. Text only; numbers are entered once (the Hebrew page falls back
   // to the English value of a field that is empty in Hebrew).
@@ -136,4 +142,6 @@ export const SECTION_TYPES = {
   },
 };
 
-export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'story', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'access', 'footer'];
+export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'text', 'story', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'access', 'footer'];
+// Every page shares the home page's header and footer, so other pages cannot add their own (D-040).
+export const PAGE_SECTION_ORDER = SECTION_ORDER.filter((t) => t !== 'header' && t !== 'footer');

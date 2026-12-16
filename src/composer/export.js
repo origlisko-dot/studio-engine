@@ -5,6 +5,7 @@ import { SECTION_TYPES } from './sections.js';
 import { zipFiles } from './zip.js';
 import { copyOf, renderStatic, telDigits, EMAIL_RE } from './render.js';
 import { accentVars, inkOn, parseColor } from './color.js';
+import { HOME, pagesOf, pageView, allSections } from './pages.js';
 
 const STATIC_RE = /(?:^|[;\s])(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|(?:^|[;\s])import\s*['"]([^'"]+)['"]/g;
 const DYNAMIC_RE = /import\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -26,9 +27,17 @@ export function importsOf(src, { dynamic = true } = {}) {
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const THEME_BG = { dark: '#111312', light: '#f2f0ea' }; // matches .cx-site in site.css
 
-/** The site's own address (https://…), normalised, or '' when none or not http(s). */
+/**
+ * The site's own address (https://…/), normalised to its folder so page files resolve inside it
+ * (…/site → …/site/, …/index.html → …/), or '' when none or not http(s).
+ */
 export function siteUrl(site) {
-  try { const u = new URL(String(site.url || '').trim()); return /^https?:$/.test(u.protocol) ? u.origin + u.pathname : ''; } catch { return ''; }
+  try {
+    const u = new URL(String(site.url || '').trim());
+    if (!/^https?:$/.test(u.protocol)) return '';
+    const path = /\.html?$/i.test(u.pathname) ? u.pathname.replace(/[^/]*$/, '') : u.pathname.replace(/\/?$/, '/');
+    return u.origin + path;
+  } catch { return ''; }
 }
 const textOf = (site, lang, key) => (site[key] && (site[key][lang] || site[key].en)) || '';
 const brandOf = (site, lang) => { const hd = site.sections.find((s) => s.type === 'header'); return hd ? String(copyOf(hd, lang).brand || '').trim() : ''; };
@@ -38,11 +47,17 @@ const brandOf = (site, lang) => { const hd = site.sections.find((s) => s.type ==
  * Open Graph / Twitter cards (the hero's poster as the preview image when the site address is
  * known, since previews need an absolute URL), a schema.org LocalBusiness from the contact
  * section, the generated favicon and the theme colour.
+ * @param {Object} site  a one-page site, or one page of a site (pageView() in pages.js)
+ * @param {string} lang
+ * @param {{path?:string, poster?:Object|null, contact?:Object|null}} [page]  For a page of a multi-page
+ *   site (D-040): path is its file ('' for home); poster its preview image (default: its own hero's);
+ *   contact the section the LocalBusiness data comes from (default: its own; null for none).
  */
-export function headMeta(site, lang) {
-  const title = textOf(site, lang, 'title') || 'Site', desc = textOf(site, lang, 'description'), url = siteUrl(site);
-  const poster = (site.sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster;
-  const image = url && poster ? new URL(poster.src, url).href : '';
+export function headMeta(site, lang, { path = '', poster: pagePoster, contact: pageContact } = {}) {
+  const title = textOf(site, lang, 'title') || 'Site', desc = textOf(site, lang, 'description'), base = siteUrl(site);
+  const url = base ? new URL(path, base).href : '';
+  const poster = pagePoster !== undefined ? pagePoster : (site.sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster;
+  const image = base && poster ? new URL(poster.src, base).href : '';
   const m = (k, v, attr = 'property') => (v ? `<meta ${attr}="${k}" content="${esc(v)}">` : '');
   const lines = [
     m('description', desc, 'name'),
@@ -53,7 +68,7 @@ export function headMeta(site, lang) {
     '<link rel="icon" href="favicon.svg" type="image/svg+xml">',
     m('theme-color', THEME_BG[site.theme === 'light' ? 'light' : 'dark'], 'name'),
   ];
-  const contact = site.sections.find((s) => s.type === 'contact');
+  const contact = pageContact !== undefined ? pageContact : site.sections.find((s) => s.type === 'contact');
   if (contact) {
     const c = copyOf(contact, lang), mail = String(c.email || '').trim();
     const ld = { '@context': 'https://schema.org', '@type': 'LocalBusiness', name: brandOf(site, lang) || title, description: desc || undefined, url: url || undefined, image: image || undefined,
@@ -70,8 +85,12 @@ export function faviconSvg(site, lang) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${esc(acc)}"/><text x="32" y="44" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="34" font-weight="700" fill="${inkOn(parseColor(acc))}">${esc(letter.toUpperCase())}</text></svg>\n`;
 }
 
-/** The exported index.html: real HTML content first (readable without JavaScript), then the page script. */
-export function siteHtml(site, lang, staticHtml = '') {
+/**
+ * One exported page: real HTML content first (readable without JavaScript), then the page script.
+ * `page` goes to headMeta(). The visitor's language choice is kept for the site's other pages
+ * (sessionStorage, this tab only; D-040).
+ */
+export function siteHtml(site, lang, staticHtml = '', page = {}) {
   const title = textOf(site, lang, 'title') || 'Site';
   const theme = site.theme === 'light' ? 'light' : 'dark';
   const look = Object.entries(accentVars(site.accent || '#d8fc83', THEME_BG[theme])).map(([k, v]) => `${k}:${v}`).join(';');
@@ -82,7 +101,7 @@ export function siteHtml(site, lang, staticHtml = '') {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>
-${headMeta(site, lang)}
+${headMeta(site, lang, page)}
 <link rel="stylesheet" href="src/styles/components.css">
 <link rel="stylesheet" href="src/styles/site.css">
 </head>
@@ -95,7 +114,12 @@ ${headMeta(site, lang)}
 <script type="module">
 import { renderSite } from './src/composer/render.js';
 const site = JSON.parse(document.getElementById('site-data').textContent);
-renderSite(document.getElementById('site'), site, { lang: site.lang, langSwitch: true, setTitle: true, skipLink: true, posterFirst: true, onLang: (l) => { document.documentElement.lang = l; document.documentElement.dir = l === 'he' ? 'rtl' : 'ltr'; } });
+const both = site.sections.some((s) => s.copy && s.copy.he && Object.keys(s.copy.he).length);
+let lang = site.lang;
+try { const l = sessionStorage.getItem('studio-site-lang'); if (both && (l === 'en' || l === 'he')) lang = l; } catch (e) { /* storage blocked */ }
+const setDoc = (l) => { document.documentElement.lang = l; document.documentElement.dir = l === 'he' ? 'rtl' : 'ltr'; };
+setDoc(lang);
+renderSite(document.getElementById('site'), site, { lang, langSwitch: true, setTitle: true, skipLink: true, posterFirst: true, onLang: (l) => { setDoc(l); try { sessionStorage.setItem('studio-site-lang', l); } catch (e) { /* storage blocked */ } } });
 document.documentElement.dataset.ready = 'true';
 </script>
 </body>
@@ -118,7 +142,7 @@ against SI 5568 level AA, plus the checks a person still has to do). It is evide
 not a certificate of compliance. Keep it with your records; do not publish it as a claim.
 ` : ''}
 The demo template's text is sample copy. Replace it, and check every claim, before publishing.
-Files: ${files.length}
+${files.filter((f) => f.endsWith('.html') && f !== 'accessibility-report.html').length > 1 ? `Pages: ${files.filter((f) => f.endsWith('.html') && f !== 'accessibility-report.html').join(', ')}\n` : ''}Files: ${files.length}
 `;
 }
 
@@ -148,14 +172,15 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
   }
   // render.js holds a loader map for every component: crawl its static imports only.
   await crawl('src/composer/render.js', false);
-  const keys = new Set(site.sections.map((s) => SECTION_TYPES[s.type] && SECTION_TYPES[s.type].component).filter(Boolean));
+  const every = allSections(site); // all pages (D-040)
+  const keys = new Set(every.map((s) => SECTION_TYPES[s.type] && SECTION_TYPES[s.type].component).filter(Boolean));
   for (const k of keys) await crawl(`src/components/${k}.js`, true);
   for (const css of ['src/styles/components.css', 'src/styles/site.css']) files.set(css, await get(css));
   if ([...files.keys()].some((f) => f.startsWith('vendor/three/'))) files.set('vendor/three/LICENSE', await get('vendor/three/LICENSE'));
   // A GLB referenced by a hero section is shipped too when it is a file of this site. Its ZIP path is
   // the resolved path below the site folder, so "../" or "/\host" cannot write or fetch outside it.
   const root = new URL(base);
-  for (const s of site.sections) {
+  for (const s of every) {
     const src = s.params && s.params.modelSrc;
     if (typeof src !== 'string' || !src.trim()) continue;
     let u; try { u = new URL(src, root); } catch { continue; }
@@ -166,15 +191,26 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
   // Posters ride along in the page data, so the exported page can paint an image before any 3D code.
   const ok = (p) => p && /^assets\/poster-[\w-]+\.(webp|jpg|png)$/.test(p.name) && p.data && p.data.length;
   for (const p of Object.values(posters)) if (ok(p)) files.set(p.name, p.data);
-  const outSite = { ...site, sections: site.sections.map((s) => (ok(posters[s.uid]) ? { ...s, poster: { src: posters[s.uid].name, w: posters[s.uid].w, h: posters[s.uid].h } } : s)) };
+  const withPosters = (list) => list.map((s) => (ok(posters[s.uid]) ? { ...s, poster: { src: posters[s.uid].name, w: posters[s.uid].w, h: posters[s.uid].h } } : s));
+  const outSite = { ...site, sections: withPosters(site.sections), pages: (Array.isArray(site.pages) ? site.pages : []).map((p) => ({ ...p, sections: withPosters(p.sections) })) };
   for (const f of extra) if (f && /^[\w-]+\.(html|json|txt)$/.test(f.name)) files.set(f.name, f.data);
-  // Publishing files (D-038): favicon, robots.txt, and a sitemap when the site address is known.
-  const url = siteUrl(site);
+  // Publishing files (D-038): favicon, robots.txt, and a sitemap of every page when the site address is known.
+  const url = siteUrl(site), day = new Date().toISOString().slice(0, 10);
+  const pages = pagesOf(outSite);
   files.set('favicon.svg', faviconSvg(outSite, lang));
   files.set('robots.txt', `User-agent: *\nAllow: /\n${url ? `Sitemap: ${new URL('sitemap.xml', url).href}\n` : ''}`);
-  if (url) files.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${esc(url)}</loc><lastmod>${new Date().toISOString().slice(0, 10)}</lastmod></url></urlset>\n`);
-  const staticHtml = typeof document !== 'undefined' ? renderStatic(outSite, lang) : '';
-  const out = [{ name: 'index.html', data: siteHtml(outSite, lang, staticHtml) }, { name: 'site.json', data: JSON.stringify({ ...outSite, lang }, null, 2) }];
+  if (url) files.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map((p) => `<url><loc>${esc(new URL(p.id === HOME ? '' : p.file, url).href)}</loc><lastmod>${day}</lastmod></url>`).join('')}</urlset>\n`);
+  // One HTML file per page (D-040), each with its own head tags and static copy. A page without a 3D
+  // hero uses the home page's poster as its preview image; the LocalBusiness data is on the home page.
+  const homePoster = (outSite.sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster || null;
+  const contact = allSections(outSite).find((s) => s.type === 'contact') || null;
+  const out = pages.map((p) => {
+    const view = pageView(outSite, p.id);
+    const own = (view.sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster;
+    const staticHtml = typeof document !== 'undefined' ? renderStatic(view, lang) : '';
+    return { name: p.file, data: siteHtml(view, lang, staticHtml, { path: p.id === HOME ? '' : p.file, poster: own || homePoster, contact: p.id === HOME ? contact : null }) };
+  });
+  out.push({ name: 'site.json', data: JSON.stringify({ ...outSite, lang }, null, 2) });
   for (const [name, data] of [...files.entries()].sort((a, b) => a[0].localeCompare(b[0]))) out.push({ name, data });
   out.push({ name: 'README.txt', data: readme(site, out.map((f) => f.name)) });
   return out;
