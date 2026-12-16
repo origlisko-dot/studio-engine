@@ -798,12 +798,15 @@ def test_features(browser):
     host.scroll_into_view_if_needed()
     bb = host.bounding_box()
     page.mouse.move(bb['x'] + bb['width'] * .2, bb['y'] + bb['height'] * .3)
-    page.wait_for_timeout(700)
+    try:  # the light moves a step per frame: wait until it arrives, not a fixed 700 ms (a loaded machine draws fewer frames)
+        page.wait_for_function("Math.abs(parseFloat(document.querySelector('#host-spotlight').style.getPropertyValue('--sx')) - 20) < 3", timeout=8000)
+    except Exception:
+        pass
     sx = float(host.evaluate("e=>e.style.getPropertyValue('--sx')").rstrip('%'))
     check('spotlight: light eases to the pointer', abs(sx - 20) < 3 and host.get_attribute('data-active') == 'true', str(sx))
     out_y = bb['y'] - 20 if bb['y'] > 40 else bb['y'] + bb['height'] + 20
     page.mouse.move(bb['x'] + bb['width'] * .2, out_y, steps=4)
-    wait_state(page, '#host-spotlight', ['static'], 3000)
+    wait_state(page, '#host-spotlight', ['static'], 10000)  # 3 s was not enough on a fully loaded machine (35% of the way back)
     sx2 = host.evaluate("e=>e.style.getPropertyValue('--sx')")
     check('spotlight: returns to centre on leave and its loop stops', abs(float(sx2.rstrip('%')) - 50) < 1 and host.get_attribute('data-fe-state') == 'static', f"{sx2} {host.get_attribute('data-fe-state')}")
     set_reduced(page, True)
@@ -2029,13 +2032,7 @@ def test_composer_history(browser):
         print('INFO share: clipboard not readable here:', e)
     SIG = "JSON.stringify({t: studioComposer.site.theme, a: studioComposer.site.accent, l: studioComposer.site.lang, s: studioComposer.site.sections.map(x => [x.uid, x.type, x.copy.en, x.copy.he || {}, x.params])})"
     want = page.evaluate(SIG)
-    ctx2, p2 = new_page(browser, 1440, 900, errors)
-    p2.goto(url); p2.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=15000)
-    check('share: opening the link loads that exact page (sections, copy, theme)', p2.evaluate(SIG) == want and p2.locator('#cx-theme').input_value() == 'light')
-    check('share: the fragment is cleared after loading and the status says so', '#' not in p2.url and 'share link' in p2.locator('#status').inner_text().lower())
-    check('share: the visitor can Undo back to their own saved page', not p2.locator('#cx-undo').is_disabled())
-    ctx2.close()
-    # hostile / broken links
+    # hostile / broken links (module-level checks; they run here, before this page is closed)
     bad = page.evaluate("""async () => { const m = await import('/src/composer/share.js');
       const evil = { sections: [ { type: 'hero3d', uid: 'a', copy: { en: { heading: '<img src=x onerror=alert(1)>' } }, params: { modelSrc: 'https://evil.example/x.glb', shape: 'bottle' } }, { type: 'nope', uid: 'b' } ], accent: 'red;}' };
       const h = await m.encodeSite(evil); const d = await m.decodeSite('#' + h);
@@ -2061,13 +2058,21 @@ def test_composer_history(browser):
       return { glbs: names.filter((n) => n.endsWith('.glb')), offsite: fetched.filter((u) => !u.startsWith('http://studio.test/app/')) }; }""")
     check('composer export: a modelSrc outside the site folder ("../", "/\\host", another host) is neither fetched nor written outside it; a site GLB is shipped',
           slip['glbs'] == ['assets/models/gas-cylinder.glb'] and not slip['offsite'], str(slip))
+    # One composer page at a time from here: its 3D hero keeps rendering, and on software GL (CI's
+    # SwiftShader) a second page waited behind it for the one GPU process; a query on that page once
+    # took more than 30 s. Closing the context also discards its saved page.
+    ctx.close()
+    ctx2, p2 = new_page(browser, 1440, 900, errors)
+    p2.goto(url); p2.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=45000)
+    check('share: opening the link loads that exact page (sections, copy, theme)', p2.evaluate(SIG) == want and p2.locator('#cx-theme').input_value() == 'light')
+    check('share: the fragment is cleared after loading and the status says so', '#' not in p2.url and 'share link' in p2.locator('#status').inner_text().lower())
+    check('share: the visitor can Undo back to their own saved page', not p2.locator('#cx-undo').is_disabled())
+    ctx2.close()
     ctx3, p3 = new_page(browser, 1440, 900, errors)
-    p3.goto(BASE + '/composer.html#s=not-valid-data'); p3.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=15000)
+    p3.goto(BASE + '/composer.html#s=not-valid-data'); p3.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=45000)
     check('share: a broken link keeps the saved page and says so', p3.evaluate("studioComposer.site.sections.length") > 0 and 'could not be read' in p3.locator('#status').inner_text())
     ctx3.close()
-    page.evaluate("localStorage.clear()")
     check('history/share: no console errors or failed requests', not errors, '; '.join(errors[:3]))
-    ctx.close()
 
 
 def test_composer_templates(browser):
