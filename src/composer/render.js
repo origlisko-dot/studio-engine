@@ -1,6 +1,7 @@
 // Renders a composed site (from the composer or an exported site.json) into a root element.
 // Each section mounts its component lazily; destroy() releases every component.
 import { SECTION_TYPES } from './sections.js';
+import { accentVars } from './color.js';
 import { h } from '../core.js';
 
 // Literal paths so an exported site only ships the modules its sections use (the exporter
@@ -16,7 +17,15 @@ const LOADERS = {
 };
 
 // Section types whose copy is not only a heading block in front of the component.
-const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story', 'specs', 'quote']);
+const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story', 'specs', 'quote', 'access']);
+
+// Fixed page strings of an exported site (v0.7, D-036/D-037), in the page language.
+export const PAGE_UI = {
+  en: { skip: 'Skip to content', statement: 'Accessibility statement', updated: 'Last reviewed:', adjustments: 'Accessibility adjustments on this site', limitations: 'Known limitations', arrangements: 'Accessibility arrangements at our premises', contact: 'Contact us about accessibility', phone: 'Phone:', email: 'Email:', coordinator: 'Accessibility coordinator:', view3d: 'View in 3D' },
+  he: { skip: 'דילוג לתוכן העיקרי', statement: 'הצהרת נגישות', updated: 'עודכן לאחרונה:', adjustments: 'התאמות הנגישות באתר', limitations: 'מגבלות ידועות', arrangements: 'הסדרי נגישות במקום', contact: 'פנייה בנושא נגישות', phone: 'טלפון:', email: 'דוא״ל:', coordinator: 'רכז/ת נגישות:', view3d: 'תצוגה בתלת-ממד' },
+};
+export const STATEMENT_ID = 'accessibility';
+const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;
 
 const txt = (v) => (typeof v === 'string' ? v : '');
 
@@ -29,13 +38,32 @@ export function copyOf(sec, lang) {
 }
 
 /**
+ * Theme, accent and direction on a site root. The accent reaches the components through --accent
+ * (their own --fe-accent is derived from it), and two derived colours keep text readable for any
+ * accent: --cx-accent-text (the accent as text on the page) and --fe-accent-ink (text on accent).
+ */
+export function applyLook(root, site, lang) {
+  root.lang = lang; root.dir = lang === 'he' ? 'rtl' : 'ltr';
+  root.dataset.theme = site.theme === 'light' ? 'light' : 'dark';
+  for (const [k, v] of Object.entries(accentVars(site.accent || '#d8fc83', getComputedStyle(root).backgroundColor))) root.style.setProperty(k, v);
+}
+
+const idle = (fn) => (typeof requestIdleCallback === 'function' ? { id: requestIdleCallback(fn, { timeout: 2500 }), idle: true } : { id: setTimeout(fn, 300), idle: false });
+const cancelIdle = (t) => { if (!t) return; if (t.idle) cancelIdleCallback(t.id); else clearTimeout(t.id); };
+const prefersStill = () => (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) || !!(navigator.connection && navigator.connection.saveData);
+
+/**
  * Build one section. Returns immediately; the component mounts when its module has loaded.
+ * opts.posterFirst (exported sites, D-037): a hero with a poster shows that image first and loads
+ * its 3D view when it is near the viewport and the browser is idle, or on request under reduced
+ * motion / Save-Data; a story mounts when it comes within a screen and a half of the viewport.
  * @returns {{el:HTMLElement, ready:Promise<void>, destroy:()=>void, handle:()=>Object|null}}
  */
 export function renderSection(sec, lang, opts = {}) {
   const def = SECTION_TYPES[sec.type];
   const el = h('section', { class: `cx-sec cx-sec--${sec.type}`, 'data-type': sec.type, 'data-uid': sec.uid || '' });
   if (!def) { el.append(h('p', {}, `Unknown section type: ${sec.type}`)); return { el, ready: Promise.resolve(), destroy() {}, handle: () => null }; }
+  const ui = PAGE_UI[lang === 'he' ? 'he' : 'en'];
   const c = copyOf(sec, lang);
   const inner = h('div', { class: 'cx-inner' });
   el.append(inner);
@@ -50,6 +78,7 @@ export function renderSection(sec, lang, opts = {}) {
   switch (sec.type) {
     case 'header': {
       inner.append(h('b', { class: 'cx-brand' }, txt(c.brand)), c.note ? h('span', { class: 'cx-note' }, txt(c.note)) : '');
+      if (opts.headerExtra) inner.append(h('span', { class: 'cx-headlinks' }, ...opts.headerExtra));
       if (opts.langSwitch) inner.append(opts.langSwitch);
       break;
     }
@@ -59,7 +88,11 @@ export function renderSection(sec, lang, opts = {}) {
       inner.append(h('ul', { class: 'cx-features' }, ...items.slice(0, 6).map((it, i) => h('li', {}, h('span', { class: 'cx-num' }, String(i + 1).padStart(2, '0')), h('h3', {}, txt(it && it.title)), h('p', {}, txt(it && it.body))))));
       break;
     }
-    case 'footer': inner.append(h('p', {}, txt(c.text))); break;
+    case 'footer': {
+      inner.append(h('p', {}, txt(c.text)));
+      if (opts.footerExtra) inner.append(h('p', { class: 'cx-footlinks' }, ...opts.footerExtra));
+      break;
+    }
     case 'specs': {
       const hd = head(); if (hd) inner.append(hd);
       const rows = (Array.isArray(c.rows) ? c.rows : []).slice(0, 24).filter((r) => r && (r.label || r.value));
@@ -69,6 +102,31 @@ export function renderSection(sec, lang, opts = {}) {
     }
     case 'quote': {
       inner.append(h('figure', { class: 'cx-quote' }, h('blockquote', {}, h('p', {}, txt(c.text))), c.cite ? h('figcaption', {}, txt(c.cite)) : ''));
+      break;
+    }
+    case 'access': {
+      // Regulation 35E: what was made accessible, who to contact and how. Phone and email stay
+      // left-to-right inside a Hebrew page.
+      el.id = STATEMENT_ID;
+      inner.append(h('h2', { class: 'cx-h' }, txt(c.heading) || ui.statement));
+      if (c.updated) inner.append(h('p', { class: 'cx-access__updated' }, `${ui.updated} `, h('span', { dir: 'auto' }, txt(c.updated))));
+      if (c.body) inner.append(h('p', { class: 'cx-body' }, txt(c.body)));
+      const adj = (Array.isArray(c.adjustments) ? c.adjustments : []).map((s) => String(s ?? '').trim()).filter(Boolean).slice(0, 30);
+      if (adj.length) inner.append(h('h3', {}, ui.adjustments), h('ul', { class: 'cx-access__list' }, ...adj.map((s) => h('li', {}, s))));
+      if (txt(c.limitations).trim()) inner.append(h('h3', {}, ui.limitations), h('p', {}, txt(c.limitations)));
+      if (txt(c.arrangements).trim()) inner.append(h('h3', {}, ui.arrangements), h('p', {}, txt(c.arrangements)));
+      const contact = [];
+      if (txt(c.contactName).trim()) contact.push(h('li', {}, txt(c.contactName)));
+      const phone = txt(c.contactPhone).trim(), tel = phone.replace(/[^\d+]/g, '');
+      if (phone) contact.push(h('li', {}, `${ui.phone} `, tel.replace(/\D/g, '').length >= 6 ? h('a', { href: `tel:${tel}`, dir: 'ltr' }, phone) : h('span', { dir: 'ltr' }, phone)));
+      const email = txt(c.contactEmail).trim();
+      if (email) contact.push(h('li', {}, `${ui.email} `, EMAIL_RE.test(email) ? h('a', { href: `mailto:${email}`, dir: 'ltr' }, email) : h('span', { dir: 'ltr' }, email)));
+      if (txt(c.coordinator).trim()) contact.push(h('li', {}, `${ui.coordinator} `, txt(c.coordinator)));
+      if (contact.length || txt(c.response).trim()) {
+        inner.append(h('h3', {}, ui.contact));
+        if (txt(c.response).trim()) inner.append(h('p', {}, txt(c.response)));
+        if (contact.length) inner.append(h('ul', { class: 'cx-access__contact' }, ...contact));
+      }
       break;
     }
     case 'statement': {
@@ -86,11 +144,62 @@ export function renderSection(sec, lang, opts = {}) {
       slot = h('div', { class: 'cx-slot' }); inner.append(slot);
     }
   }
-  let handle = null, dead = false;
+  let handle = null, dead = false, io = null, mo = null, idleT = null;
   let params = def.component ? def.toParams(c, sec.params || {}, lang) : null;
-  const ready = !def.component ? Promise.resolve() : (LOADERS[def.component] ? LOADERS[def.component]() : Promise.reject(new Error('no loader')))
-    .then((mod) => { if (dead) return; handle = mod.mount(slot, params); })
-    .catch((e) => { if (!dead) { console.error(`composer: ${sec.type} failed`, e); slot.textContent = `${def.label} could not load.`; } });
+  let resolveReady;
+  const ready = new Promise((r) => { resolveReady = r; });
+  function load(target) {
+    return (LOADERS[def.component] ? LOADERS[def.component]() : Promise.reject(new Error('no loader')))
+      .then((mod) => { if (dead) return; handle = mod.mount(target, params); })
+      .catch((e) => { if (!dead) { console.error(`composer: ${sec.type} failed`, e); target.textContent = `${def.label} could not load.`; } })
+      .finally(() => resolveReady());
+  }
+  const poster = opts.posterFirst && sec.type === 'hero3d' && sec.poster && typeof sec.poster.src === 'string' ? sec.poster : null;
+  if (!def.component) resolveReady();
+  else if (poster) {
+    // The poster is a real <img> (an LCP candidate, unlike a canvas) in a box of the same size as the
+    // 3D view, so nothing moves when the view takes over. The view replaces it after its first frame.
+    slot.classList.add('cx-slot--poster');
+    const mountEl = h('div', { class: 'cx-mount' });
+    const img = h('img', { class: 'cx-poster__img', src: poster.src, alt: params.label || '', width: String(poster.w || ''), height: String(poster.h || ''), fetchpriority: 'high', decoding: 'async' });
+    const fig = h('div', { class: 'cx-poster' }, img);
+    slot.append(mountEl, fig);
+    const live = () => { slot.dataset.poster = 'live'; img.alt = ''; fig.setAttribute('aria-hidden', 'true'); setTimeout(() => { if (!dead) fig.hidden = true; }, 700); };
+    const start = () => {
+      if (dead || slot.dataset.poster === 'loading' || slot.dataset.poster === 'live') return;
+      slot.dataset.poster = 'loading';
+      const btn = fig.querySelector('.cx-poster__go'); if (btn) btn.remove();
+      load(mountEl).then(() => {
+        if (dead) return;
+        const check = () => {
+          const eng = mountEl.dataset.engine;
+          if (eng === 'error') { slot.dataset.poster = 'failed'; if (mo) { mo.disconnect(); mo = null; } }
+          else if (eng === 'basic' || (eng === 'three' && Number(mountEl.dataset.feFrames || 0) >= 1)) { live(); if (mo) { mo.disconnect(); mo = null; } }
+        };
+        mo = new MutationObserver(check); mo.observe(mountEl, { attributes: true, attributeFilter: ['data-engine', 'data-fe-frames'] }); check();
+      });
+    };
+    // Start the 3D only after the poster has loaded and been painted (two frames later): parsing
+    // Three.js and compiling shaders before that delayed the poster's paint by seconds.
+    const painted = new Promise((res) => {
+      if (img.complete) res(); else { img.addEventListener('load', res, { once: true }); img.addEventListener('error', res, { once: true }); }
+    }).then(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
+    if (prefersStill()) {
+      const btn = h('button', { type: 'button', class: 'cx-poster__go' }, ui.view3d);
+      btn.addEventListener('click', start);
+      fig.append(btn); slot.dataset.poster = 'still';
+    } else if (typeof IntersectionObserver === 'function') {
+      slot.dataset.poster = 'waiting';
+      io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); io = null; painted.then(() => { if (!dead) idleT = idle(start); }); } }, { rootMargin: '200px' });
+      io.observe(slot);
+    } else painted.then(start);
+  } else if (opts.posterFirst && sec.type === 'story' && typeof IntersectionObserver === 'function') {
+    // Below the fold: no WebGL context or lighting work during the first paint; it mounts when it
+    // comes within a screen and a half of the viewport and the browser is idle.
+    slot.dataset.deferred = 'true';
+    io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); io = null; idleT = idle(() => { if (dead) return; delete slot.dataset.deferred; load(slot); }); } }, { rootMargin: '150% 0px' });
+    io.observe(slot);
+  } else load(slot);
   /**
    * Apply a copy edit without remounting the component when only the heading block (and the
    * component's accessible label) changed. Remounting a 3D section creates a new WebGL context,
@@ -112,14 +221,19 @@ export function renderSection(sec, lang, opts = {}) {
     params = np;
     return true;
   }
-  return { el, ready, handle: () => handle, patchCopy, destroy() { dead = true; if (handle) { handle.destroy(); handle = null; } el.remove(); } };
+  return {
+    el, ready, handle: () => handle, patchCopy,
+    destroy() { dead = true; if (io) { io.disconnect(); io = null; } if (mo) { mo.disconnect(); mo = null; } cancelIdle(idleT); idleT = null; if (handle) { handle.destroy(); handle = null; } el.remove(); },
+  };
 }
 
 /**
  * Render a whole site into root (sets lang/dir on root). Returns a controller.
+ * opts.skipLink / opts.posterFirst are set by exported pages; when the site has an accessibility
+ * statement, the header and footer link to it (regulation 35E: "in a prominent place").
  * @param {HTMLElement} root
  * @param {{sections:Object[], lang?:string, accent?:string, theme?:string, title?:Object}} site
- * @param {{lang?:string, langSwitch?:boolean}} [opts]
+ * @param {{lang?:string, langSwitch?:boolean, setTitle?:boolean, skipLink?:boolean, posterFirst?:boolean, onLang?:(l:string)=>void}} [opts]
  */
 export function renderSite(root, site, opts = {}) {
   let lang = opts.lang || site.lang || 'en';
@@ -128,17 +242,28 @@ export function renderSite(root, site, opts = {}) {
     parts.forEach((p) => p.destroy()); parts = [];
     root.replaceChildren();
     root.classList.add('cx-site');
-    root.lang = lang; root.dir = lang === 'he' ? 'rtl' : 'ltr';
-    root.dataset.theme = site.theme === 'light' ? 'light' : 'dark';
-    if (site.accent) root.style.setProperty('--fe-accent', site.accent);
+    applyLook(root, site, lang);
+    const ui = PAGE_UI[lang === 'he' ? 'he' : 'en'];
     let sw = null;
     if (opts.langSwitch && site.sections.some((s) => s.copy && s.copy.he && Object.keys(s.copy.he).length)) {
       sw = h('button', { type: 'button', class: 'cx-lang', lang: lang === 'he' ? 'en' : 'he' }, lang === 'he' ? 'English' : 'עברית');
       sw.addEventListener('click', () => { lang = lang === 'he' ? 'en' : 'he'; build(); if (opts.onLang) opts.onLang(lang); });
     }
+    const hasStatement = site.sections.some((s) => s.type === 'access');
+    const statementLink = () => h('a', { class: 'cx-a11y', href: `#${STATEMENT_ID}` }, ui.statement);
     for (const sec of site.sections) {
-      const part = renderSection(sec, lang, { langSwitch: sec.type === 'header' ? sw : null });
+      const extra = hasStatement && sec.type !== 'access' ? [statementLink()] : null;
+      const part = renderSection(sec, lang, { langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst });
       parts.push(part); root.append(part.el);
+    }
+    if (opts.skipLink) {
+      // WCAG 2.4.1: the first focusable element jumps past the header to the first content section.
+      const first = parts.find((p) => p.el.dataset.type !== 'header');
+      if (first) {
+        if (!first.el.id) first.el.id = 'cx-content';
+        first.el.tabIndex = -1;
+        root.prepend(h('a', { class: 'cx-skip', href: `#${first.el.id}` }, ui.skip));
+      }
     }
     const t = site.title && (site.title[lang] || site.title.en);
     if (t && opts.setTitle) document.title = t;

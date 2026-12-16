@@ -2,10 +2,12 @@
 // and component params, preview live, and export a standalone static site as a ZIP.
 import { registry } from './composer/registry-lite.js';
 import { SECTION_TYPES, SECTION_ORDER } from './composer/sections.js';
-import { renderSection, copyOf } from './composer/render.js';
+import { renderSection, copyOf, applyLook } from './composer/render.js';
 import { DEMO_TEMPLATE, TEMPLATES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
 import { encodeSite, decodeSite } from './composer/share.js';
+import { auditSite, reportHtml } from './composer/audit.js';
+import { VERSION } from './registry.js';
 import { initControls } from './controls.js';
 import { t } from './i18n.js';
 import { h } from './core.js';
@@ -65,12 +67,7 @@ const secLabel = (s) => { const d = SECTION_TYPES[s.type]; return d ? (L() === '
 const secTitle = (s) => { const c = copyOf(s, site.lang); return c.heading || c.brand || c.text || c.label || c.button || ''; };
 
 // ------------------------------------------------------------------ preview
-function applySiteLook() {
-  const root = preview();
-  root.lang = site.lang; root.dir = site.lang === 'he' ? 'rtl' : 'ltr';
-  root.dataset.theme = site.theme === 'light' ? 'light' : 'dark';
-  root.style.setProperty('--fe-accent', site.accent || '#d8fc83');
-}
+function applySiteLook() { applyLook(preview(), site, site.lang); }
 function mountPart(sec, before) {
   const part = renderSection(sec, site.lang);
   parts.set(sec.uid, part);
@@ -255,6 +252,79 @@ function renderEditor() {
   const pe = paramsEditor(sec); if (pe) box.append(pe);
 }
 
+// ------------------------------------------------------------------ quality check (D-035)
+let lastAudit = null;
+async function runAudit({ quiet = false } = {}) {
+  const btn = $('cx-audit'); btn.disabled = true;
+  try {
+    // Sections mount their components asynchronously; check the page once they are in (or after 8 s).
+    await Promise.race([Promise.all([...parts.values()].map((p) => p.ready)), new Promise((r) => setTimeout(r, 8000))]);
+    lastAudit = auditSite(site, preview(), { lang: site.lang });
+    renderAudit();
+    if (!quiet) page.report(`${T('cx.auditDone')}: ${lastAudit.summary.fail} ${T('cx.aFail')} · ${lastAudit.summary.warn} ${T('cx.aWarn')}`);
+    return lastAudit;
+  } finally { btn.disabled = false; }
+}
+function renderAudit() {
+  const out = $('cx-audit-out'); out.replaceChildren();
+  if (!lastAudit) return;
+  const ui = L() === 'he' ? 'he' : 'en', s = lastAudit.summary;
+  out.append(h('ul', { class: 'cx-audit__sum', 'data-audit-summary': '' },
+    h('li', { class: 'is-fail' }, `${s.fail} ${T('cx.aFail')}`), h('li', { class: 'is-warn' }, `${s.warn} ${T('cx.aWarn')}`),
+    h('li', {}, `${s.pass} ${T('cx.aPass')}`), h('li', {}, `${s.manual} ${T('cx.aManual')}`)));
+  const card = (it) => {
+    const li = h('li', { class: `cx-a is-${it.status}`, 'data-audit-id': it.id }, h('b', {}, it.title[ui]), it.sc ? h('span', { class: 'sc' }, it.sc) : '');
+    if (it.detail) li.append(h('p', {}, it.detail[ui]));
+    if (it.found && it.found.length) li.append(h('ul', {}, ...it.found.map((f) => {
+      const row = h('li', { dir: 'auto' }, f.text);
+      if (f.uid && site.sections.some((x) => x.uid === f.uid)) { const go = h('button', { type: 'button', class: 'cx-btn cx-go', 'data-go': f.uid }, T('cx.go')); go.addEventListener('click', () => select(f.uid, true)); row.append(go); }
+      return row;
+    })));
+    return li;
+  };
+  const group = (key, list, open) => {
+    if (!list.length) return;
+    const d = h('details', { 'data-audit-group': key }, h('summary', {}, `${T(key)} (${list.length})`), h('ul', { class: 'cx-a-list' }, ...list.map(card)));
+    d.open = open; out.append(d);
+  };
+  const it = lastAudit.items;
+  group('cx.aFail', it.filter((x) => x.status === 'fail'), true);
+  group('cx.aWarn', it.filter((x) => x.status === 'warn'), true);
+  group('cx.aPass', it.filter((x) => x.status === 'pass' && x.group !== 'engine'), false);
+  group('cx.aEngine', it.filter((x) => x.group === 'engine'), false);
+  group('cx.aManual', it.filter((x) => x.status === 'manual'), false);
+}
+
+// A still of each 3D hero, taken from the live preview, becomes its poster in the exported page
+// (D-037). WebP where the browser can encode it, else JPEG; at most 1600 px wide.
+async function heroPosters() {
+  const out = {};
+  for (const s of site.sections) {
+    if (s.type !== 'hero3d') continue;
+    const part = parts.get(s.uid), handle = part && part.handle();
+    if (!handle || typeof handle.snapshot !== 'function') continue;
+    try {
+      const png = await handle.snapshot({ scale: 1.5 });
+      if (!png) continue;
+      const bmp = await createImageBitmap(png), k = Math.min(1, 1600 / bmp.width);
+      const cv = new OffscreenCanvas(Math.max(1, Math.round(bmp.width * k)), Math.max(1, Math.round(bmp.height * k)));
+      cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close();
+      let blob = await cv.convertToBlob({ type: 'image/webp', quality: 0.82 });
+      if (blob.type !== 'image/webp') blob = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.86 });
+      out[s.uid] = { name: `assets/poster-${s.uid}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`, data: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height };
+    } catch (e) { console.warn('composer: no poster for', s.uid, e); }
+  }
+  return out;
+}
+/** The export: the site, a poster per 3D hero and the quality report of this moment. */
+async function buildExport() {
+  const audit = await runAudit({ quiet: true });
+  const posters = await heroPosters();
+  const report = reportHtml(audit, { site, lang: site.lang, version: VERSION });
+  const res = await exportZip(site, { lang: site.lang, posters, extra: [{ name: 'accessibility-report.html', data: report }] });
+  return { ...res, audit };
+}
+
 // ------------------------------------------------------------------ site settings + export
 function wireSettings() {
   const lang = $('cx-lang'), theme = $('cx-theme'), accent = $('cx-accent');
@@ -276,7 +346,7 @@ function wireSettings() {
   $('cx-export').addEventListener('click', async () => {
     const btn = $('cx-export'); btn.disabled = true; page.report(T('cx.exporting'));
     try {
-      const { files, zip } = await exportZip(site, { lang: site.lang });
+      const { files, zip, audit } = await buildExport();
       const blob = new Blob([zip], { type: 'application/zip' });
       const url = URL.createObjectURL(blob);
       const a = h('a', { href: url, download: 'studio-site.zip' }); document.body.append(a); a.click(); a.remove();
@@ -285,10 +355,11 @@ function wireSettings() {
       $('cx-filesbox').hidden = false;
       $('cx-filesum').textContent = `${files.length} ${T('cx.files')} · ${(zip.length / 1024 / 1024).toFixed(2)} MB`;
       window.studioComposer.lastExport = { names: files.map((f) => f.name), bytes: zip.length };
-      page.report(`${T('cx.exported')} (${files.length} ${T('cx.files')}, ${(zip.length / 1024 / 1024).toFixed(2)} MB)`);
+      page.report(`${T('cx.exported')} (${files.length} ${T('cx.files')}, ${(zip.length / 1024 / 1024).toFixed(2)} MB) · ${T('cx.auditShort')}: ${audit.summary.fail} ${T('cx.aFail')}, ${audit.summary.warn} ${T('cx.aWarn')} · ${T('cx.reportIn')}`);
     } catch (e) { console.error(e); page.report(`${T('cx.exportFailed')}: ${e.message}`); }
     finally { btn.disabled = false; }
   });
+  $('cx-audit').addEventListener('click', () => { runAudit(); });
   $('cx-undo').addEventListener('click', undo);
   $('cx-redo').addEventListener('click', redo);
   document.addEventListener('keydown', (e) => {
@@ -318,9 +389,9 @@ function fillAddTypes() {
   const sel = $('cx-add-type'); const v = sel.value; sel.replaceChildren(...SECTION_ORDER.map((k) => h('option', { value: k }, L() === 'he' ? SECTION_TYPES[k].labelHe : SECTION_TYPES[k].label))); if (v) sel.value = v;
 }
 
-page = initControls({ onDir: () => { fillAddTypes(); renderList(); renderEditor(); }, onTheme: () => {} });
+page = initControls({ onDir: () => { fillAddTypes(); renderList(); renderEditor(); renderAudit(); }, onTheme: () => {} });
 fillAddTypes(); wireSettings(); wireList(); renderList(); renderEditor(); rebuildPreview(); histButtons();
 if (linkState === 'loaded') { save(); page.report(T('cx.shareLoaded')); }
 else if (linkState === 'bad') page.report(T('cx.shareBad'));
-window.studioComposer = { get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: () => exportZip(site, { lang: site.lang }) };
+window.studioComposer = { get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: buildExport, audit: runAudit, get lastAudit() { return lastAudit; } };
 document.documentElement.dataset.ready = 'true';

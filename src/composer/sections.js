@@ -50,7 +50,8 @@ export const SECTION_TYPES = {
     type: 'statement', label: 'Kinetic statement', labelHe: 'משפט בתנועה', component: 'type',
     copy: [{ name: 'text', kind: 'text', label: 'Statement' }, { name: 'body', kind: 'textarea', label: 'Body' }, { name: 'replayLabel', kind: 'text', label: 'Replay button' }],
     copyParams: ['text', 'replayLabel'],
-    toParams: (c, p) => ({ autoplay: true, ...p, text: c.text || ' ', replayLabel: c.replayLabel || 'Replay' }),
+    // The line titles its section, so it is a level-2 heading (SI 5568 2.4.10, section headings, is AA in Israel).
+    toParams: (c, p) => ({ autoplay: true, headingLevel: 2, ...p, text: c.text || ' ', replayLabel: c.replayLabel || 'Replay' }),
   },
   features: {
     type: 'features', label: 'Feature grid', labelHe: 'רשת יתרונות', component: null,
@@ -92,6 +93,25 @@ export const SECTION_TYPES = {
     copy: [{ name: 'text', kind: 'textarea', label: 'Quote' }, { name: 'cite', kind: 'text', label: 'Who said it' }],
     copyParams: [], toParams: () => ({}),
   },
+  // v0.7 (D-036): the accessibility statement that regulation 35E requires on the site of anyone who
+  // must make it accessible. Text only; the exported page links to it from the header and footer.
+  access: {
+    type: 'access', label: 'Accessibility statement', labelHe: 'הצהרת נגישות', component: null,
+    copy: [
+      { name: 'heading', kind: 'text', label: 'Heading' },
+      { name: 'updated', kind: 'text', label: 'Last reviewed (date)' },
+      { name: 'body', kind: 'textarea', label: 'Opening paragraph' },
+      { name: 'adjustments', kind: 'json', label: 'Adjustments made (JSON array of sentences; keep only what is true for this site)' },
+      { name: 'limitations', kind: 'textarea', label: 'Known limitations (empty = none listed)' },
+      { name: 'arrangements', kind: 'textarea', label: 'Accessibility arrangements at your premises (if you serve the public there)' },
+      { name: 'contactName', kind: 'text', label: 'Contact person for accessibility' },
+      { name: 'contactPhone', kind: 'text', label: 'Phone' },
+      { name: 'contactEmail', kind: 'text', label: 'Email' },
+      { name: 'coordinator', kind: 'text', label: 'Accessibility coordinator (required with 25 or more employees)' },
+      { name: 'response', kind: 'textarea', label: 'How accessibility requests are handled' },
+    ],
+    copyParams: [], toParams: () => ({}),
+  },
   footer: {
     type: 'footer', label: 'Footer', labelHe: 'כותרת תחתונה', component: null,
     copy: [{ name: 'text', kind: 'textarea', label: 'Text' }],
@@ -99,4 +119,4 @@ export const SECTION_TYPES = {
   },
 };
 
-export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'story', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'footer'];
+export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'story', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'access', 'footer'];
