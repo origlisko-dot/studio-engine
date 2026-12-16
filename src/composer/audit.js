@@ -7,7 +7,7 @@
 // lists the checks a person still has to do. Nothing here claims compliance.
 import { parseColor, over, contrast } from './color.js';
 import { SECTION_TYPES } from './sections.js';
-import { copyOf } from './render.js';
+import { copyOf, waNumber, telDigits, isStarNumber } from './render.js';
 
 const M = (en, he) => ({ en, he });
 export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 with the Israeli changes', 'ת״י 5568 חלק 1 (מהדורת 2023), רמה AA: WCAG 2.0 עם השינויים הישראליים');
@@ -108,8 +108,8 @@ function statementProblems(c) {
   const out = [];
   const name = String(c.contactName || '').trim();
   if (!name || SAMPLE_RE.test(name)) out.push(M('a real contact name', 'שם אמיתי של איש/אשת קשר'));
-  const digits = String(c.contactPhone || '').replace(/\D/g, '');
-  const phoneOk = digits.length >= 9 && !/^0+$/.test(digits);
+  // Same rules as the link (first number only, no star numbers, not all zeros), plus a full-length number.
+  const phoneOk = telDigits(c.contactPhone).replace(/\D/g, '').length >= 9;
   const email = String(c.contactEmail || '').trim();
   const emailOk = EMAIL_RE.test(email) && !/@example\.(com|org|net)$/i.test(email);
   if (!phoneOk && !emailOk) out.push(M('a working phone number or email for accessibility requests', 'טלפון או דוא״ל אמיתיים לפניות נגישות'));
@@ -213,6 +213,8 @@ export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
   const sample = new Map();
   root.querySelectorAll('.cx-sec').forEach((s) => { if (SAMPLE_RE.test(s.textContent || '')) sample.set(s.dataset.uid, label(s.dataset.uid)[lang]); });
   if (title && SAMPLE_RE.test(title)) sample.set('', lang === 'he' ? 'כותרת העמוד' : 'Page title');
+  const desc = String((site.description && (site.description[lang] || site.description.en)) || '').trim();
+  if (desc && SAMPLE_RE.test(desc)) sample.set('desc', lang === 'he' ? 'תיאור העמוד' : 'Page description');
   items.push(item('sample', 'content', '', sample.size ? 'warn' : 'pass', M('No sample copy left', 'לא נשאר טקסט לדוגמה'),
     sample.size ? M('Replace sample text, figures and contact details with real, checked content before publishing.', 'לפני פרסום החליפו טקסט, מספרים ופרטי קשר לדוגמה בתוכן אמיתי ובדוק.') : null, [...sample].map(([uid, text]) => ({ uid, text }))));
   const bilingual = secs.some((s) => s.copy && s.copy.he && Object.values(s.copy.he).some((v) => v !== '' && v != null && !(Array.isArray(v) && !v.length)));
@@ -226,6 +228,27 @@ export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
     }
     items.push(item('translation', 'content', '', gaps.length ? 'warn' : 'pass', M('Hebrew copy is complete', 'הטקסט בעברית מלא'),
       gaps.length ? M('These fields have no Hebrew text, so the Hebrew page shows the English.', 'לשדות האלה אין טקסט בעברית, ולכן העמוד בעברית מציג את האנגלית.') : null, gaps));
+  }
+  // ---- publishing (D-038, D-039)
+  items.push(item('description', 'content', '', desc.length >= 50 && desc.length <= 160 ? 'pass' : 'warn', M('A description for search results and link previews', 'תיאור לתוצאות חיפוש ולתצוגה מקדימה של קישורים'),
+    desc ? M(`${desc.length} characters; 50–160 shows best in search results.`, `${desc.length} תווים; 50–160 מוצגים הכי טוב בתוצאות חיפוש.`) : M('Add one or two sentences in the Site settings.', 'הוסיפו משפט או שניים בהגדרות האתר.')));
+  let url = ''; try { const u = new URL(String(site.url || '').trim()); if (/^https?:$/.test(u.protocol)) url = u.href; } catch { /* no address */ }
+  items.push(item('site-url', 'content', '', url ? 'pass' : 'warn', M('The site address is set', 'כתובת האתר מוגדרת'),
+    url ? M(url, url) : M('Without it there is no canonical address, no sitemap and no preview image when the link is shared.', 'בלעדיה אין כתובת קנונית, אין מפת אתר ואין תמונה בתצוגה המקדימה כשמשתפים את הקישור.')));
+  const contactSec = secs.find((s) => s.type === 'contact');
+  if (contactSec) {
+    const c = copyOf(contactSec, lang), bad = [];
+    const mail = String(c.email || '').trim(), mailOk = EMAIL_RE.test(mail) && !/@example\.(com|org|net)$/i.test(mail);
+    if (String(c.whatsapp || '').trim() && !waNumber(c.whatsapp)) bad.push(M('WhatsApp number', 'מספר וואטסאפ'));
+    if (String(c.phone || '').trim() && !telDigits(c.phone)) bad.push(M('phone number', 'מספר טלפון'));
+    if (mail && !mailOk) bad.push(M('email address', 'כתובת דוא״ל'));
+    const usable = !!waNumber(c.whatsapp) || !!telDigits(c.phone) || mailOk;
+    items.push(item('contact', 'content', '', usable && !bad.length ? 'pass' : usable ? 'warn' : 'fail', M('Contact details work', 'פרטי הקשר עובדים'),
+      bad.length ? M('No link for: ' + bad.map((b) => b.en).join(', ') + '. Visitors get a link only for a real, complete number or address.'
+          + (isStarNumber(c.phone) ? ' A star number such as *1234 is shown as text, because iPhones do not dial one from a link: add a regular number for the call button.' : ''),
+        'אין קישור עבור: ' + bad.map((b) => b.he).join(', ') + '. מבקרים מקבלים קישור רק למספר או לכתובת אמיתיים ומלאים.'
+          + (isStarNumber(c.phone) ? ' מספר כוכבית מוצג כטקסט, כי אייפון לא מחייג אותו מקישור: הוסיפו מספר רגיל לכפתור החיוג.' : '')) : null,
+      [{ uid: contactSec.uid, text: label(contactSec.uid)[lang] }]));
   }
   const ctas = secs.filter((s) => s.type === 'cta' && !String(copyOf(s, lang).href || '').trim());
   items.push(item('cta', 'content', '', ctas.length ? 'warn' : 'pass', M('Call-to-action buttons lead somewhere', 'כפתורי הקריאה לפעולה מובילים ליעד'),
@@ -244,6 +267,7 @@ export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
     ['reduced', '', M('Animation stops when the device asks for reduced motion (beyond the standard)', 'האנימציה נעצרת כשהמכשיר מבקש להפחית תנועה (מעבר לנדרש בתקן)')],
     ['accent', '1.4.3', M('Text on and in the accent colour is adjusted to stay readable for any accent', 'טקסט על צבע ההדגשה ובצבע ההדגשה מותאם כך שיישאר קריא בכל צבע')],
     ['poster', '', M('A 3D hero shows a still image first and loads its 3D view after the first paint', 'פתיח תלת-ממד מציג תמונה סטטית קודם, ואת התלת-ממד טוען אחרי הציור הראשון')],
+    ['publish', '', M('The exported page is real HTML that reads without JavaScript, with a description, link-preview tags, business details for search engines, a favicon, robots.txt and (with the site address) a sitemap', 'העמוד המיוצא הוא HTML אמיתי שנקרא גם בלי JavaScript, עם תיאור, תגיות לתצוגה מקדימה, פרטי עסק למנועי חיפוש, סמליל, robots.txt ו(עם כתובת האתר) מפת אתר')],
   ];
   if (acc) engine.push(['statement-link', '35E', M('The header and footer link to the accessibility statement', 'הכותרת העליונה והתחתונה מקשרות להצהרת הנגישות')]);
   for (const [id, sc, title2] of engine) items.push(item('engine-' + id, 'engine', sc, 'pass', title2, null));

@@ -5,7 +5,7 @@ export const LANGS = { ltr: 'en', rtl: 'he' };
 
 const ui = {
   en: {
-    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.7', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
+    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.8', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
     'cx.sections': 'Sections', 'cx.addType': 'Section type', 'cx.add': 'Add section', 'cx.export': 'Export site (.zip)', 'cx.json': 'Download site.json', 'cx.reset': 'Apply template', 'cx.template': 'Template', 'cx.tplDemo': 'Product page (demo)', 'cx.tplLaunch': 'Dark launch', 'cx.undo': 'Undo', 'cx.redo': 'Redo', 'cx.history': 'History', 'cx.undone': 'Undone', 'cx.redone': 'Redone', 'cx.share': 'Copy share link', 'cx.shareLabel': 'Share link (the whole page is inside the link; nothing is uploaded)', 'cx.shareCopied': 'Share link copied', 'cx.shareReady': 'Share link ready (copy it from the field)', 'cx.shareLoaded': 'Page loaded from a share link', 'cx.shareBad': 'The share link could not be read; your saved page was kept', 'cx.shareLong': 'The link is long; some apps may cut it',
     'cx.exportNote': 'The ZIP is a static folder: unzip it and serve it with any static server (python3 -m http.server). Nothing is uploaded or deployed.',
     'cx.preview': 'Live preview', 'cx.width': 'Preview width', 'cx.desktop': 'Desktop', 'cx.mobile': 'Mobile', 'cx.up': 'Move up', 'cx.down': 'Move down', 'cx.remove': 'Remove',
@@ -14,6 +14,7 @@ const ui = {
     'cx.resetConfirm': 'Replace the current page with the selected template? (Undo can bring it back.)', 'cx.resetDone': 'Template restored', 'cx.exporting': 'Building the ZIP…', 'cx.exported': 'Site exported', 'cx.exportFailed': 'Export failed', 'cx.files': 'files',
     'cx.quality': 'Quality check', 'cx.qualityNote': 'Automated checks against SI 5568 (level AA), the accessibility statement and the content. Not a certificate: the report also lists what a person has to check.', 'cx.audit': 'Run the check', 'cx.auditDone': 'Quality check done', 'cx.auditShort': 'quality check',
     'cx.aFail': 'to fix', 'cx.aWarn': 'warnings', 'cx.aPass': 'passed', 'cx.aManual': 'manual checks', 'cx.aEngine': 'built into the engine', 'cx.go': 'Go to section', 'cx.reportIn': 'the ZIP includes accessibility-report.html', 'cx.fillAdj': 'Fill the adjustments from the quality check (only what passed)', 'cx.filledAdj': 'Adjustments filled from the quality check',
+    'cx.pageTitle': 'Page title (browser tab and search results)', 'cx.desc': 'Description (search results and link previews)', 'cx.url': 'Site address (makes link previews and search work)',
     'doc.title': 'FORM / Studio Engine — Motion Lab',
     'catalog.title': 'FORM / Studio Engine — Component catalog',
     'nav.lab': 'Lab', 'nav.catalog': 'Catalog', 'nav.composer': 'Composer',
@@ -60,7 +61,7 @@ const ui = {
     'cat.destroy': 'Destroy', 'cat.mount': 'Mount', 'cat.mounted': 'mounted', 'cat.destroyed': 'destroyed',
   },
   he: {
-    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.7', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
+    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.8', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
     'cx.sections': 'מקטעים', 'cx.addType': 'סוג מקטע', 'cx.add': 'הוספת מקטע', 'cx.export': 'ייצוא אתר (zip)', 'cx.json': 'הורדת site.json', 'cx.reset': 'החלת תבנית', 'cx.template': 'תבנית', 'cx.tplDemo': 'עמוד מוצר (הדגמה)', 'cx.tplLaunch': 'השקה כהה', 'cx.undo': 'ביטול', 'cx.redo': 'חזרה על פעולה', 'cx.history': 'היסטוריה', 'cx.undone': 'הפעולה בוטלה', 'cx.redone': 'הפעולה שוחזרה', 'cx.share': 'העתקת קישור לשיתוף', 'cx.shareLabel': 'קישור לשיתוף (כל העמוד נמצא בתוך הקישור; שום דבר לא מועלה)', 'cx.shareCopied': 'הקישור הועתק', 'cx.shareReady': 'הקישור מוכן (אפשר להעתיק מהשדה)', 'cx.shareLoaded': 'העמוד נטען מקישור שיתוף', 'cx.shareBad': 'לא ניתן לקרוא את קישור השיתוף; העמוד השמור נשאר', 'cx.shareLong': 'הקישור ארוך; אפליקציות מסוימות עלולות לקצר אותו',
     'cx.exportNote': 'קובץ ה-ZIP הוא תיקייה סטטית: חלצו אותה והריצו עם כל שרת סטטי (python3 -m http.server). שום דבר לא מועלה או נפרס.',
     'cx.preview': 'תצוגה חיה', 'cx.width': 'רוחב תצוגה', 'cx.desktop': 'מחשב', 'cx.mobile': 'נייד', 'cx.up': 'הזזה למעלה', 'cx.down': 'הזזה למטה', 'cx.remove': 'הסרה',
@@ -69,6 +70,7 @@ const ui = {
     'cx.resetConfirm': 'להחליף את העמוד הנוכחי בתבנית שנבחרה? (אפשר לבטל עם "ביטול")', 'cx.resetDone': 'התבנית שוחזרה', 'cx.exporting': 'בונה את קובץ ה-ZIP…', 'cx.exported': 'האתר יוצא', 'cx.exportFailed': 'הייצוא נכשל', 'cx.files': 'קבצים',
     'cx.quality': 'בדיקת איכות', 'cx.qualityNote': 'בדיקות אוטומטיות מול ת״י 5568 (רמה AA), הצהרת הנגישות והתוכן. זה לא אישור: הדוח מפרט גם מה אדם צריך לבדוק.', 'cx.audit': 'הרצת הבדיקה', 'cx.auditDone': 'בדיקת האיכות הסתיימה', 'cx.auditShort': 'בדיקת איכות',
     'cx.aFail': 'לתיקון', 'cx.aWarn': 'אזהרות', 'cx.aPass': 'עברו', 'cx.aManual': 'בדיקות ידניות', 'cx.aEngine': 'מובנה במנוע', 'cx.go': 'מעבר למקטע', 'cx.reportIn': 'קובץ ה-ZIP כולל את accessibility-report.html', 'cx.fillAdj': 'מילוי ההתאמות מבדיקת האיכות (רק מה שעבר)', 'cx.filledAdj': 'ההתאמות מולאו מבדיקת האיכות',
+    'cx.pageTitle': 'כותרת העמוד (בלשונית הדפדפן ובתוצאות חיפוש)', 'cx.desc': 'תיאור (בתוצאות חיפוש ובתצוגה מקדימה של קישורים)', 'cx.url': 'כתובת האתר (מאפשרת תצוגה מקדימה וחיפוש)',
     'doc.title': 'FORM / Studio Engine — מעבדת תנועה',
     'catalog.title': 'FORM / Studio Engine — קטלוג רכיבים',
     'nav.lab': 'מעבדה', 'nav.catalog': 'קטלוג', 'nav.composer': 'בונה עמודים',

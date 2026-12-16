@@ -1,4 +1,4 @@
-"""Studio Engine v0.7 browser tests.
+"""Studio Engine v0.8 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -2261,17 +2261,20 @@ def test_quality(browser):
     sctx, sp = new_page(browser, 1440, 900, serrors)
     sctx.add_init_script(LCP_INIT)
     sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
-    sp.wait_for_function("(() => { const i = document.querySelector('.cx-poster__img'); return i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
-    pi = sp.evaluate("(() => { const i = document.querySelector('.cx-poster__img'); return { fp: i.getAttribute('fetchpriority'), alt: i.alt, w: i.getAttribute('width'), h: i.getAttribute('height') }; })()")
+    try:  # a missing poster is a failed check below, not a crashed run
+        sp.wait_for_function("(() => { const i = document.querySelector('.cx-poster__img'); return i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+    except Exception:
+        pass
+    pi = sp.evaluate("(() => { const i = document.querySelector('.cx-poster__img'); return i ? { fp: i.getAttribute('fetchpriority'), alt: i.alt, w: i.getAttribute('width'), h: i.getAttribute('height') } : { fp: null, alt: null, w: null, h: null }; })()")
     check('exported site: the hero paints a poster first (high priority, sized, with the heading as its alt text)', pi['fp'] == 'high' and pi['alt'] == 'A product page, composed from parts' and int(pi['w'] or 0) > 0 and int(pi['h'] or 0) > 0, str(pi))
     try:
-        sp.wait_for_function("document.querySelector('.cx-slot--poster').dataset.poster === 'live'", timeout=120000)
+        sp.wait_for_function("(document.querySelector('.cx-slot--poster') || { dataset: {} }).dataset.poster === 'live'", timeout=120000)
     except Exception:
         pass
     lcp = sp.evaluate("window.__lcp")
     print('INFO exported site LCP (synthetic, software GL):', lcp)
     check('exported site: the poster is the largest contentful paint (an image, not a canvas)', bool(lcp) and lcp['tag'] == 'IMG' and 'cx-poster__img' in lcp['cls'], str(lcp))
-    check('exported site: the 3D view takes over after its first frame', sp.evaluate("document.querySelector('.cx-slot--poster').dataset.poster") == 'live' and sp.evaluate("document.querySelector('.cx-mount').dataset.engine") == 'three')
+    check('exported site: the 3D view takes over after its first frame', sp.evaluate("(document.querySelector('.cx-slot--poster') || { dataset: {} }).dataset.poster") == 'live' and sp.evaluate("(document.querySelector('.cx-mount') || { dataset: {} }).dataset.engine") == 'three')
     sp.keyboard.press('Tab')
     f1 = sp.evaluate("[document.activeElement.className, document.activeElement.textContent]")
     sp.keyboard.press('Enter'); sp.wait_for_timeout(300)
@@ -2286,18 +2289,120 @@ def test_quality(browser):
     rctx, rp = new_page(browser, 1440, 900, rerrors, reduced_motion='reduce')
     rp.goto(url); rp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
     rp.wait_for_timeout(2000)
-    still = rp.evaluate("[document.querySelector('.cx-slot--poster').dataset.poster, !!document.querySelector('.cx-poster__go'), performance.getEntriesByType('resource').some(r => r.name.includes('three.module.js'))]")
+    still = rp.evaluate("[(document.querySelector('.cx-slot--poster') || { dataset: {} }).dataset.poster, !!document.querySelector('.cx-poster__go'), performance.getEntriesByType('resource').some(r => r.name.includes('three.module.js'))]")
     check('exported site, reduced motion: the poster stays with a "View in 3D" button and Three.js is not loaded', still[0] == 'still' and still[1] and not still[2], str(still))
-    rp.locator('.cx-poster__go').click()
+    if rp.locator('.cx-poster__go').count():
+        rp.locator('.cx-poster__go').click()
     try:
-        rp.wait_for_function("document.querySelector('.cx-slot--poster').dataset.poster === 'live'", timeout=120000)
+        rp.wait_for_function("(document.querySelector('.cx-slot--poster') || { dataset: {} }).dataset.poster === 'live'", timeout=120000)
     except Exception:
         pass
-    check('exported site, reduced motion: the button loads the 3D view on request', rp.evaluate("document.querySelector('.cx-slot--poster').dataset.poster") == 'live')
+    check('exported site, reduced motion: the button loads the 3D view on request', rp.evaluate("(document.querySelector('.cx-slot--poster') || { dataset: {} }).dataset.poster") == 'live')
     check('exported site, reduced motion: no console errors', not rerrors, str(rerrors[:4]))
     rctx.close()
     srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
     check('quality: no console errors or failed requests in the composer', not errors, str(errors[:4]))
+
+
+def test_publish(browser):
+    """v0.8: publishing files and tags (D-038) and the contact section (D-039)."""
+    import io, zipfile, tempfile, shutil, json as _j
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    site_url = 'https://www.levi-gas.example.co.il'
+    email = 'orders@' + 'levi-gas.co.il'
+    page.locator('#cx-title').fill('Levi Gas · Cooking gas delivery in Haifa')
+    page.locator('#cx-desc').fill('Cooking gas cylinders delivered across Haifa and the Krayot. Order by WhatsApp or phone; we confirm the delivery time.')
+    page.locator('#cx-url').fill(site_url)
+    saved = page.evaluate("[studioComposer.site.title.en, studioComposer.site.description.en.length, studioComposer.site.url]")
+    check('publish: page title, description and site address are edited in the Site settings and saved', saved[0] == 'Levi Gas · Cooking gas delivery in Haifa' and 50 <= saved[1] <= 160 and saved[2] == site_url, str(saved))
+    page.locator('#cx-add-type').select_option('contact'); page.locator('#cx-add').click()
+    page.wait_for_function("!!document.querySelector('#cx-site #contact')", timeout=10000)
+    a = page.evaluate(AUDIT_JS)['by']
+    check('contact: the sample numbers give no links, and the check fails the contact details', a['contact']['status'] == 'fail' and page.locator('#cx-site #contact a[href^="https://wa.me"], #cx-site #contact a[href^="tel:"]').count() == 0, str(a['contact']))
+    for k, v in (('whatsapp', '050-1234567'), ('phone', '04-8123456'), ('email', email), ('address', 'HaNamal 5, Haifa'), ('hours', 'Sun–Thu 08:00–18:00\nFri 08:00–13:00')):
+        page.locator(f'#cx-editor [data-copy={k}][data-lang=en]').fill(v)
+    try:  # wait for the new values themselves: the samples also have two hour lines and a mailto link
+        page.wait_for_function("""(() => { const s = document.querySelector('#cx-site #contact'); if (!s) return false;
+          const a = s.querySelector('.cx-contact__addr'), m = s.querySelector('a[href^="mailto:"]'), hr = s.querySelector('.cx-contact__hours li');
+          return !!a && a.textContent === 'HaNamal 5, Haifa' && !!m && m.getAttribute('href').endsWith('levi-gas.co.il') && !!hr && hr.textContent.includes('08:00'); })()""", timeout=15000)
+    except Exception:
+        pass
+    links = page.evaluate("[...document.querySelectorAll('#cx-site #contact a')].map(a => a.getAttribute('href'))")
+    check('contact: WhatsApp link with the number made international (050… → 972…) and the first message', any(l.startswith('https://wa.me/972501234567?text=') for l in links), str(links))
+    nums = page.evaluate("""(async () => { const { waNumber, telDigits } = await import('/src/composer/render.js');
+      return [['050-1234567', '+972-50-123-4567', '+972 (0)50-1234567', '00972-50-1234567', '04-8123456', '+1 (415) 555-0100', '000-0000000', '123', '050-1234567 (Dana)', '*2345'].map(waNumber),
+              ['04-8123456', '+972 (0)4-8123456', '00972-4-8123456', '000-0000000', '*2345', '04-8123456 ext. 3', '*123456', '04-8123456 054-1234567'].map(telDigits)]; })()""")
+    check('contact: numbers written as 050…, +972…, +972 (0)…, 00972… or +1… reach wa.me and tel: without an extension or name after them; samples, short and star numbers, and two numbers in one field, get no link',
+          nums == [['972501234567'] * 4 + ['97248123456', '14155550100', '', '', '972501234567', ''], ['048123456', '+97248123456', '+97248123456', '', '', '048123456', '', '']], str(nums))
+    check('contact: phone (tel:), email (mailto:), Google Maps and Waze links for the address', 'tel:048123456' in links and f'mailto:{email}' in links
+          and 'https://www.google.com/maps/search/?api=1&query=HaNamal%205%2C%20Haifa' in links and 'https://waze.com/ul?q=HaNamal%205%2C%20Haifa&navigate=yes' in links, str(links))
+    check('contact: numbers keep left-to-right inside the link, hours are a list', page.evaluate("[...document.querySelectorAll('#cx-site #contact .cx-contact__btn [dir=ltr]')].length") >= 3 and page.locator('#cx-site #contact .cx-contact__hours li').count() == 2)
+    b = page.evaluate(AUDIT_JS)['by']
+    check('publish: the description, the site address and the contact details pass the check', all(b[k]['status'] == 'pass' for k in ('description', 'site-url', 'contact')), str({k: b[k]['status'] for k in ('description', 'site-url', 'contact')}))
+    phone_en = page.locator('#cx-editor [data-copy=phone][data-lang=en]')
+    phone_en.fill('*2345')
+    try:
+        page.wait_for_function("(() => { const s = document.querySelector('#cx-site #contact'); return !!s && !s.querySelector('a[href^=\"tel:\"]') && s.textContent.includes('*2345'); })()", timeout=15000)
+    except Exception:
+        pass
+    st = page.evaluate(AUDIT_JS)['by']['contact']
+    check('contact: a star number (*2345) is shown as text with no tel: link, and the check says why and asks for a regular number',
+          st['status'] == 'warn' and 'star number' in (st['detail'] or '') and page.locator('#cx-site #contact a[href^="tel:"]').count() == 0
+          and '*2345' in page.locator('#cx-site #contact').inner_text(), str(st))
+    phone_en.fill('04-8123456')
+    try:
+        page.wait_for_function("!!document.querySelector('#cx-site #contact a[href=\"tel:048123456\"]')", timeout=15000)
+    except Exception:
+        pass
+    with page.expect_download(timeout=180000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    rd = lambda n: z.read('studio-site/' + n).decode() if 'studio-site/' + n in z.namelist() else ''
+    idx = rd('index.html'); head = idx.split('</head>')[0]
+    check('export head: description, canonical address and Open Graph title/description/locale', '<meta name="description" content="Cooking gas cylinders delivered' in head and f'<link rel="canonical" href="{site_url}/">' in head
+          and '<meta property="og:title" content="Levi Gas · Cooking gas delivery in Haifa">' in head and '<meta property="og:locale" content="en_US">' in head, head[-600:])
+    og = re.search(r'<meta property="og:image" content="([^"]+)">', head)
+    check('export head: the hero poster is the preview image, as an absolute URL, with a large Twitter card', bool(og) and og.group(1).startswith(f'{site_url}/assets/poster-') and '<meta name="twitter:card" content="summary_large_image">' in head, og.group(1) if og else 'no og:image')
+    ld = re.search(r'<script type="application/ld\+json">(.*?)</script>', head, re.S)
+    ldj = _j.loads(ld.group(1)) if ld else {}
+    check('export head: schema.org LocalBusiness from the contact section', ldj.get('@type') == 'LocalBusiness' and ldj.get('telephone') == '04-8123456' and ldj.get('email') == email and ldj.get('address') == 'HaNamal 5, Haifa' and ldj.get('url') == f'{site_url}/', str(ldj))
+    fav = rd('favicon.svg')
+    check('export: favicon.svg in the accent colour with the brand initial, linked from the head', fav.startswith('<svg') and 'fill="#d8fc83"' in fav and '>S</text>' in fav and '<link rel="icon" href="favicon.svg" type="image/svg+xml">' in head, fav[:120])
+    check('export: robots.txt points at the sitemap, and sitemap.xml lists the site address', f'Sitemap: {site_url}/sitemap.xml' in rd('robots.txt') and f'<loc>{site_url}/</loc>' in rd('sitemap.xml'), rd('robots.txt'))
+    main_html = (re.search(r'<main id="site"[^>]*>(.*?)</main>', idx, re.S) or [None, ''])[1]
+    check('export: the page content is in the HTML itself (h1, contact links, statement, skip link; no script inside)', '<h1' in main_html and 'id="contact"' in main_html and 'id="accessibility"' in main_html and 'class="cx-skip"' in main_html and '<script' not in main_html, str(len(main_html)))
+    tmp = tempfile.mkdtemp(prefix='studio-pub-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    ctx.close()  # one 3D page at a time (software GL)
+    nctx, nqp = new_page(browser, 1440, 900, [], java_script_enabled=False)
+    nqp.goto(url)
+    # Locators, not page scripts: this page runs with JavaScript off.
+    nojs = [nqp.locator('h1').first.inner_text() if nqp.locator('h1').count() else '', nqp.locator('#contact a').count(), nqp.locator('.cx-poster__img').count(), nqp.locator('#accessibility').count()]
+    check('exported site without JavaScript: the heading, the poster, the contact links and the statement are all there', nojs[0] == 'A product page, composed from parts' and nojs[1] >= 5 and nojs[2] == 1 and nojs[3] == 1, str(nojs))
+    nctx.close()
+    serrors = []
+    sctx, sp = new_page(browser, 1440, 900, serrors)
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    counts = sp.evaluate("[document.querySelectorAll('h1').length, document.querySelectorAll('.cx-skip').length, document.querySelectorAll('#contact').length, document.querySelectorAll('.cx-lang').length]")
+    check('exported site with JavaScript: the script replaces the static copy (one h1, one skip link, one contact section) and adds the language switch', counts == [1, 1, 1, 1], str(counts))
+    check('exported site: no console errors, no failed requests', not serrors, str(serrors[:4]))
+    sctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    check('publish: no console errors or failed requests in the composer', not errors, str(errors[:4]))
 
 
 def main():
@@ -2321,7 +2426,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

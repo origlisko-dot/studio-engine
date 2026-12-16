@@ -1,4 +1,4 @@
-# Component registry v0.7
+# Component registry v0.8
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -38,8 +38,21 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - A 3D story mounts when it comes within 1.5 screens.
 - `applyLook()` sets the theme, the direction and the accent variables: `--accent`, `--fe-accent`, `--cx-accent-text` and `--fe-accent-ink`. See D-036 and D-037.
 
-## Composer (`composer.html`, v0.5–v0.7)
-Section types: header, hero 3D (studio3d), story (story3d), statement (type, a level-2 heading since v0.7), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), accessibility statement (text only, v0.7), footer. Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.
+## Publishing (v0.8, D-038)
+- **`index.html` holds the page as real HTML** (`renderStatic()`), so it reads without JavaScript; the script replaces it with the interactive page.
+- **The head carries:**
+  - the description and the canonical address;
+  - Open Graph and Twitter tags, with the hero poster as the preview image once the site address is set;
+  - a schema.org `LocalBusiness` built from the contact section;
+  - `favicon.svg` (accent colour and brand initial) and `theme-color`.
+- **Extra files:** `robots.txt`, and `sitemap.xml` when the address is known.
+- **Site settings:** page title, description (both per page language) and site address.
+
+## Contact section (v0.8, D-039)
+Fields: heading, text, WhatsApp number (an Israeli `05X…` is converted to `972…` for wa.me; `00972…` and `+972 (0)…` work too), first WhatsApp message, phone, email, address (with Google Maps and Waze links) and opening hours (one per line). Values that are not usable (the zero-filled samples) show as text without a link. The quality check fails the section until one channel works.
+
+## Composer (`composer.html`, v0.5–v0.8)
+Section types: header, hero 3D (studio3d), story (story3d), statement (type, a level-2 heading since v0.7), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), contact (text only, v0.8), accessibility statement (text only, v0.7), footer. Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.
 
 ## Contract every component follows
 

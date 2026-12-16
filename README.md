@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.7
+# FORM / Studio Engine v0.8
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -81,6 +81,21 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.8 makes the exported site ready to publish:
+- **Real content:** the page is real HTML, readable without JavaScript.
+- **Search and sharing:** a description, a canonical address, link-preview tags with the 3D poster as the image, and business details for search engines.
+- **Files:** a favicon in the brand colour, plus `robots.txt` and `sitemap.xml`.
+- **Contact section:** WhatsApp (an Israeli number is converted for wa.me), phone, email, Google Maps and Waze directions, and opening hours.
+- **Composer:** the page title, description and site address can now be edited.
+
+D-038, D-039.
+
+בעברית: גרסה 0.8 הופכת את האתר המיוצא למוכן לפרסום:
+- התוכן הוא HTML אמיתי שנקרא גם בלי JavaScript.
+- יש תיאור לחיפוש ותצוגה מקדימה עם תמונת התלת-ממד כשמשתפים קישור בוואטסאפ או בפייסבוק.
+- פרטי העסק כתובים כך שמנועי חיפוש קוראים אותם, ויש סמליל בצבע המותג.
+- נוסף מקטע יצירת קשר עם וואטסאפ, חיוג, דוא״ל, ניווט ב-Waze וב-Google Maps ושעות פתיחה.
+
 v0.7 makes accessibility and speed part of how pages are built, aimed at the Israeli requirement (SI 5568 level AA plus an accessibility statement, regulation 35E). Sources are in docs/research-v0.7.md.
 - A quality check in the composer runs automated checks against the standard, including the Israeli requirement for section headings. It also checks the statement and the content (sample text, missing Hebrew, CTA links), and lists the ten checks that need a person.
 - Every export includes the dated `accessibility-report.html`, with a request log for the 60-day process.
