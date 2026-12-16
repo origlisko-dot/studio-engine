@@ -272,6 +272,11 @@ Every site looked the same: one grotesk, monospace details, dark first. Hebrew t
 
 **Contrast.** Secondary text is a little stronger in the two new styles (68% and 72% ink instead of 62%). By calculation, the friendly style's light background would otherwise give 4.4:1, under 4.5:1. The test runs the quality check's contrast measurement in every style, dark and light.
 
+**Found while comparing the styles in screenshots, and fixed:**
+- **Studio tools on visitors' screens.** The 3D hero and the configurator showed the studio's "Final render", "Export PNG" and "Export video" buttons to the site's visitors. studio3d gains `tools` (default on, as before). Site sections turn it off, keeping only the pause button that moving content needs.
+- **Hebrew letter spacing.** Small titles, numbers, the brand and the note were letter-spaced. That suits Latin capitals, not Hebrew, so Hebrew pages now set almost no tracking.
+- **The composer's styles reaching the preview.** The composer's own `nav a` rule (monospace, capitals, letter spacing) reached the site's page list in the preview, so the preview did not match the export. The page list now sets its own type.
+
 Not done: a fourth style, per-section style choices, custom fonts uploaded by the owner, and a style editor.
 
 ## D-045 — Sections rise into view on exported pages (v0.12)

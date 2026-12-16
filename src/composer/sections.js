@@ -55,8 +55,9 @@ export const SECTION_TYPES = {
   hero3d: {
     type: 'hero3d', label: 'Hero 3D', labelHe: 'פתיח תלת-ממד', component: 'studio3d',
     copy: [{ name: 'eyebrow', kind: 'text', label: 'Eyebrow' }, { name: 'heading', kind: 'text', label: 'Heading' }, { name: 'body', kind: 'textarea', label: 'Body' }],
-    copyParams: ['label', 'ui'],
-    toParams: (c, p, lang) => ({ controls: false, allowDrop: false, ...p, label: c.heading || '3D product view', ...(lang === 'he' ? { ui: STUDIO_UI_HE } : {}) }),
+    // A site's visitors get the view and its pause button, not the studio's render and export tools (D-044).
+    copyParams: ['label', 'ui', 'tools'],
+    toParams: (c, p, lang) => ({ controls: false, allowDrop: false, ...p, tools: false, label: c.heading || '3D product view', ...(lang === 'he' ? { ui: STUDIO_UI_HE } : {}) }),
   },
   story: {
     type: 'story', label: '3D scroll story', labelHe: 'סיפור גלילה בתלת-ממד', component: 'story3d',
@@ -78,11 +79,11 @@ export const SECTION_TYPES = {
       { name: 'askLabel', kind: 'text', label: 'Button (empty = "Ask about this one on WhatsApp")' },
       { name: 'askText', kind: 'text', label: 'Message ({product} and {option} are filled in; empty = a standard sentence)' },
     ],
-    copyParams: ['label', 'ui', 'color', 'material', 'controls', 'allowDrop'],
+    copyParams: ['label', 'ui', 'color', 'material', 'controls', 'allowDrop', 'tools'],
     toParams: (c, p, lang) => {
       const o = configOptions(c)[0] || {};
       const name = String(c.product || c.heading || '3D product').trim();
-      return { turntable: true, ...p, controls: false, allowDrop: false, label: o.label ? `${name}: ${o.label}` : name,
+      return { turntable: true, ...p, controls: false, allowDrop: false, tools: false, label: o.label ? `${name}: ${o.label}` : name,
         ...(o.color ? { color: o.color } : {}), ...(o.material ? { material: o.material } : {}), ...(lang === 'he' ? { ui: STUDIO_UI_HE } : {}) };
     },
   },

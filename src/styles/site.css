@@ -218,3 +218,11 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 .cx-site[data-reveal] .cx-sec[data-reveal-item].is-in{transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
 @media (prefers-reduced-motion:reduce){.cx-site[data-reveal] .cx-sec[data-reveal-item]:not(.is-in){opacity:1;transform:none}}
 @media print{.cx-site[data-reveal] .cx-sec[data-reveal-item]{opacity:1!important;transform:none!important}}
+/* The page list keeps its own type wherever the page is shown (the composer's own nav rules must not reach it). */
+.cx-site .cx-nav{display:block}
+.cx-site .cx-nav a{font-family:var(--cx-font);letter-spacing:normal;text-transform:none;color:inherit;padding:0}
+.cx-site .cx-nav a[aria-current=page]{color:inherit}
+/* Hebrew is not letter-spaced: wide tracking is for Latin capitals (D-044). */
+.cx-site:lang(he) :is(.cx-eyebrow,.cx-num,.cx-brand,.cx-note,.cx-specs dt){letter-spacing:.01em}
+/* Phones: the page list stays on one row (scrolling sideways when it is long), so the sticky header stays short. */
+@media (max-width:859px){.cx-site .cx-nav ul{flex-wrap:nowrap;overflow-x:auto;gap:0 16px;padding:4px 2px;scrollbar-width:thin;overscroll-behavior-x:contain}.cx-site .cx-nav li{flex:none}}

@@ -11,6 +11,8 @@
 - v0.9 (branch `v0.9`, stacked on v0.8): sites with several pages (D-040). Pages share the home page's header and footer, the header lists the pages, and each page is exported to its own HTML file with its own head tags; the sitemap lists every page. The quality check runs on every page. It needs the owner's approval, after #7, #8 and #9.
 - v0.10 (branch `v0.10`, stacked on v0.9): a contact form with no server (D-041). It sends to WhatsApp, to email, or to a form service the owner chooses (https only; choosing a paid service is the owner's decision). The section 11 privacy notice sits next to the button, and the quality check fails a form that cannot send or keeps the sample notice. It needs the owner's approval, after #7–#10.
 - v0.11 (branch `v0.11`, stacked on v0.10): a 3D product configurator (D-042) and a "Local business" template with five pages, Hebrew first; buttons can link to the site's own pages (D-043). `docs/clients/dabach-gas-intake.md` lists what to collect from Dabach Gas. It needs the owner's approval, after #7–#11.
+- Status on 17 Dec 2026: #7–#12 are merged into `main` (the owner merged #7–#10; #11 and #12 were merged with the owner's approval). CI on `main` d834e3f: success, 563/563. Nothing is deployed.
+- v0.12 (branch `v0.12`, from `main`): three visual styles (studio, magazine, friendly) with self-hosted Hebrew and Latin fonts under the SIL Open Font License (D-044), and sections that rise into view on exported pages (D-045). It needs the owner's approval; the owner picks the style for the Dabach Gas site.
 - Seven working demonstrations, local preview, fallback, basic browser tests, and role contracts.
 - Keep cost at zero for local development; commercial hosting and client assets are separately approved.
 
