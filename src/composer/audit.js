@@ -268,6 +268,22 @@ export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
   return { date: new Date().toISOString(), lang, items, summary };
 }
 
+// Sentences for the statement's "adjustments made" list, each kept only when every check behind it
+// passed: the statement then says what was verified, nothing more (D-036).
+const ADJUSTMENTS = [
+  [['lang'], M('The page language and reading direction are set in the code.', 'שפת העמוד וכיוון הקריאה מוגדרים בקוד.')],
+  [['h1', 'heading-order', 'section-headings'], M('Every section starts with a heading, and the headings follow in order.', 'כל מקטע נפתח בכותרת, והכותרות מסודרות לפי הסדר.')],
+  [['names', 'keyboard', 'engine-skip', 'engine-focus'], M('The site can be used with a keyboard alone: a "skip to content" link comes first, and the focus is always visible.', 'אפשר להשתמש באתר במקלדת בלבד: קישור "דילוג לתוכן" מגיע ראשון, והפוקוס תמיד גלוי.')],
+  [['images'], M('Images and 3D views have a text description.', 'לתמונות ולתצוגות התלת-ממד יש תיאור טקסט.')],
+  [['motion', 'engine-reduced'], M('Moving content has a pause button, and animation stops when the device asks for reduced motion.', 'לתוכן נע יש כפתור עצירה, והאנימציה נעצרת כשהמכשיר מבקש להפחית תנועה.')],
+  [['contrast'], M('Text contrast meets the minimum in the standard (4.5:1; large text 3:1), checked automatically.', 'ניגודיות הטקסט עומדת במינימום שבתקן (4.5:1; טקסט גדול 3:1), בבדיקה אוטומטית.')],
+];
+/** The adjustment sentences that a check result supports, in `lang`. */
+export function adjustmentsFrom(result, lang) {
+  const ok = new Set(result.items.filter((i) => i.status === 'pass').map((i) => i.id));
+  return ADJUSTMENTS.filter(([ids]) => ids.every((id) => ok.has(id))).map(([, m]) => m[lang === 'he' ? 'he' : 'en']);
+}
+
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /** A standalone, accessible HTML report for the export folder (in the page language). */

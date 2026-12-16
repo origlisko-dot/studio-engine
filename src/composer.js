@@ -6,7 +6,7 @@ import { renderSection, copyOf, applyLook } from './composer/render.js';
 import { DEMO_TEMPLATE, TEMPLATES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
 import { encodeSite, decodeSite } from './composer/share.js';
-import { auditSite, reportHtml } from './composer/audit.js';
+import { auditSite, reportHtml, adjustmentsFrom } from './composer/audit.js';
 import { VERSION } from './registry.js';
 import { initControls } from './controls.js';
 import { t } from './i18n.js';
@@ -209,6 +209,17 @@ function copyEditor(sec) {
       ctrl.addEventListener('input', () => { cur[f.name] = ctrl.value; changed(sec.uid); });
     }
     box.append(field(f.label, ctrl, id));
+  }
+  if (sec.type === 'access') {
+    // The statement claims only what the quality check verified (D-036).
+    const fill = h('button', { type: 'button', class: 'cx-btn', 'data-fill-adjustments': '' }, T('cx.fillAdj'));
+    fill.addEventListener('click', async () => {
+      const r = await runAudit({ quiet: true });
+      cur.adjustments = adjustmentsFrom(r, editLang);
+      renderEditor(); changed(sec.uid, true);
+      page.report(`${T('cx.filledAdj')} (${cur.adjustments.length})`);
+    });
+    box.append(fill);
   }
   return box;
 }

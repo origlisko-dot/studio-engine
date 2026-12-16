@@ -2211,6 +2211,13 @@ def test_quality(browser):
     st = page.evaluate("""(() => { const s = document.querySelector('#cx-site #accessibility'); return { h2: s.querySelector('h2').textContent, h3: [...s.querySelectorAll('h3')].map(h => h.textContent),
       links: [...s.querySelectorAll('a')].map(a => [a.getAttribute('href'), a.dir]) }; })()""")
     check('statement: renders a heading, sub-headings and tel:/mailto: links that stay left-to-right', st['h2'] == 'Accessibility statement' and 'Contact us about accessibility' in st['h3'] and ['tel:031234567', 'ltr'] in st['links'] and ['mailto:dana@shop.co.il', 'ltr'] in st['links'], str(st))
+    page.locator('#cx-editor [data-fill-adjustments]').click()
+    try:  # a wrong count is a failed check below, not a crashed run
+        page.wait_for_function("(studioComposer.site.sections.find(s=>s.type==='access').copy.en.adjustments || []).length === 6 && document.querySelectorAll('#cx-site #accessibility .cx-access__list li').length === 6", timeout=30000)
+    except Exception:
+        pass
+    adj = page.evaluate("studioComposer.site.sections.find(s=>s.type==='access').copy.en.adjustments")
+    check('statement: "Fill the adjustments" writes only what the check verified (all 6 sentences when everything passes)', len(adj) == 6 and any('heading' in x for x in adj) and any('contrast' in x.lower() for x in adj), str(adj))
     # Hebrew page: translation gaps are reported
     page.locator('#cx-lang').select_option('he')
     feat = page.evaluate("studioComposer.site.sections.findIndex(s=>s.type==='features')")
