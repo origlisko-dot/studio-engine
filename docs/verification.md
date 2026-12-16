@@ -2,6 +2,36 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.7 (branch `v0.7`)
+
+Run on 16 Dec 2026. Same environments as v0.6 below (local Windows 11, Chromium headless shell 151; CI ubuntu-latest, Chromium headless shell 160.0.8195.19). Other programs kept the local machine's CPU busy, so local timing is not meaningful.
+
+| Run | Result |
+|---|---|
+| Local, `quality` step | **37/37** |
+| Local, composer + history + templates + quality steps | 81 passed, 0 failed (all of composer, history and templates, and the first quality checks), then the quality step stopped on a test bug: one Undo was expected to restore two edits made more than 400 ms apart. The test now undoes until the heading is back, and the quality step passes on its own (above) |
+| CI, commit 96c7f91 (push run 49835726260) | **success, 494/494 checks passed** |
+| CI, commit 8900d48 (adds the statement fill button and its check; push run 49840528850) | **success, 495/495 checks passed** |
+
+What the 37 quality checks cover:
+- **On the demo template:** every automated accessibility check passes. The statement fails while its contact details are samples. Sample copy and the unlinked CTA are warnings. The counts add up and the panel's "Go to section" works.
+- **The check finds real problems:** an injected low-contrast line (named, with its ratio), an image without alt text, and a section without a heading (2.4.10).
+- **Accents:** a pale accent on the light theme is darkened for text and contrast passes. The site accent reaches the CTA button, which it never did before. Text on a dark accent turns white.
+- **Statement:** it passes once a real contact, a channel and a date are in. Its preview has h2/h3 and `tel:`/`mailto:` links kept left-to-right, and Hebrew headings on the Hebrew page. The fill button writes the six verified sentences.
+- **Hebrew gaps:** a field without Hebrew text is reported.
+- **Export:** `accessibility-report.html` (page language, disclaimer, counts, a request log with 6 columns), a WebP/JPEG poster, and the page data pointing at the poster.
+- **Exported page:** the poster is painted first (high priority, sized, heading as alt text) and is the LCP element. The 3D view takes over after its first frame. "Skip to content" is the first Tab stop and moves focus. The header and footer link to the statement. No console errors. Under reduced motion the poster stays, with "View in 3D", and Three.js is not requested until it is pressed.
+
+LCP of the exported page's poster (synthetic: headless Chromium with software GL, one run each): 64 ms and 44 ms on CI, 0.6–1.4 s locally on the loaded machine. In an earlier local run, before the 3D load was made to wait for the poster's paint, the same poster painted at 5.5 s (D-037). None of these are field data.
+
+Found by the new check and fixed: the kinetic statement line was dark text on the dark theme (1.18:1) since v0.5, and the accent picked in the composer never reached the components.
+
+## Not verified (v0.7)
+- **Not a legal opinion.** The check has not been compared with a review by an accessibility professional, and nobody has confirmed that its SI 5568 mapping or the statement template meets the regulations. docs/research-v0.7.md lists the sources; they are secondary sources.
+- **Screen readers.** The statement's links and headings were checked in the DOM, not with NVDA or VoiceOver.
+- **Real devices.** Real GPUs, phones, Safari and Firefox are not covered, so the poster-first timing on real devices is unknown.
+- **Hebrew copy** (statement template, UI strings) has not been proofread.
+
 ## v0.6 (branch `v0.6`)
 
 Run on 15–16 Dec 2026.
