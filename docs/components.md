@@ -1,4 +1,4 @@
-# Component registry v0.10
+# Component registry v0.11
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -37,6 +37,15 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - A 3D hero with a poster shows the poster first and loads the 3D view after the poster has painted, when the hero is near and the browser is idle. Under reduced motion or Save-Data it loads on a "View in 3D" button.
 - A 3D story mounts when it comes within 1.5 screens.
 - `applyLook()` sets the theme, the direction and the accent variables: `--accent`, `--fe-accent`, `--cx-accent-text` and `--fe-accent-ink`. See D-036 and D-037.
+
+## 3D configurator (v0.11, D-042)
+The `configurator` section type mounts studio3d with `controls: false`.
+- **Inputs (copy):** heading, text, product name, question, options (JSON, up to 8: `label` with `color` and/or `material`), WhatsApp number, button text and message.
+- **Handle:** studio3d's handle gains `setLook({material, color})`. Three.js changes the material; the lightweight renderer is remounted.
+- **Behaviour:** options form a radio group (fieldset and legend, swatch plus name). A choice changes the view and its `aria-label`, is announced through a polite live line, and goes into the WhatsApp link.
+- **Fallback:** the exported page mounts the 3D view when the section comes near the screen. Without JavaScript, the options, the first choice and the link are in the HTML.
+- **Cleanup:** the same as any 3D section (destroy disposes the view).
+- **Tests:** the `configurator` step, which also checks that the materials list matches the component's own.
 
 ## Contact form (v0.10, D-041)
 The `form` section type, rendered in `src/composer/render.js`.
@@ -81,8 +90,10 @@ The `form` section type, rendered in `src/composer/render.js`.
 ## Contact section (v0.8, D-039)
 Fields: heading, text, WhatsApp number (an Israeli `05X…` is converted to `972…` for wa.me; `00972…` and `+972 (0)…` work too), first WhatsApp message, phone, email, address (with Google Maps and Waze links) and opening hours (one per line). Values that are not usable (the zero-filled samples) show as text without a link. The quality check fails the section until one channel works.
 
-## Composer (`composer.html`, v0.5–v0.10)
-Section types: header, hero 3D (studio3d), story (story3d), statement (type, a level-2 heading since v0.7), text (v0.9), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), contact (text only, v0.8), contact form (v0.10), accessibility statement (text only, v0.7), footer. Pages other than the home page cannot add a header or footer (v0.9). Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.
+## Composer (`composer.html`, v0.5–v0.11)
+Templates: demo, launch, and local business (v0.11: five pages, Hebrew first).
+
+Section types: header, hero 3D (studio3d), story (story3d), 3D configurator (studio3d, v0.11), statement (type, a level-2 heading since v0.7), text (v0.9), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), contact (text only, v0.8), contact form (v0.10), accessibility statement (text only, v0.7), footer. Pages other than the home page cannot add a header or footer (v0.9). Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.
 
 ## Contract every component follows
 

@@ -326,7 +326,9 @@ export function renderSection(sec, lang, opts = {}) {
       const product = txt(c.product).trim() || txt(c.heading).trim() || '3D';
       const wa = waNumber(c.whatsapp);
       const baseMaterial = (sec.params && sec.params.material) || undefined;
-      slot = h('div', { class: 'cx-slot cx-config__view' });
+      // The static copy has no 3D, so its empty view box is hidden. The live box must keep its size even while
+      // empty: the exported page mounts the 3D view when this box comes near the screen.
+      slot = h('div', { class: 'cx-slot cx-config__view', 'data-static': !!opts.static });
       const group = `${sec.uid || 'cfg'}-opt`;
       const fs = h('fieldset', { class: 'cx-config__options' }, h('legend', {}, txt(c.optionsLabel).trim() || ui.cfgLegend));
       options.forEach((o, i) => {
