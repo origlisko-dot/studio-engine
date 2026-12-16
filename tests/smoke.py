@@ -17,6 +17,7 @@ import socketserver
 import struct
 import sys
 import threading
+import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -798,12 +799,14 @@ def test_features(browser):
     host.scroll_into_view_if_needed()
     bb = host.bounding_box()
     page.mouse.move(bb['x'] + bb['width'] * .2, bb['y'] + bb['height'] * .3)
+    t_wait = time.time()
     try:  # the light moves a step per frame: wait until it arrives, not a fixed 700 ms (a loaded machine draws fewer frames)
         page.wait_for_function("Math.abs(parseFloat(document.querySelector('#host-spotlight').style.getPropertyValue('--sx')) - 20) < 3", timeout=8000)
-    except Exception:
-        pass
+    except Exception as e:
+        print('INFO spotlight wait:', repr(e)[:120])
     sx = float(host.evaluate("e=>e.style.getPropertyValue('--sx')").rstrip('%'))
-    check('spotlight: light eases to the pointer', abs(sx - 20) < 3 and host.get_attribute('data-active') == 'true', str(sx))
+    check('spotlight: light eases to the pointer', abs(sx - 20) < 3 and host.get_attribute('data-active') == 'true',
+          f"{sx} after {time.time() - t_wait:.1f}s, loop {host.get_attribute('data-fe-state')}, {host.get_attribute('data-fe-frames')} frames, {page.evaluate('document.visibilityState')}")
     out_y = bb['y'] - 20 if bb['y'] > 40 else bb['y'] + bb['height'] + 20
     page.mouse.move(bb['x'] + bb['width'] * .2, out_y, steps=4)
     wait_state(page, '#host-spotlight', ['static'], 10000)  # 3 s was not enough on a fully loaded machine (35% of the way back)
@@ -1906,6 +1909,14 @@ def test_composer(browser, shots):
     check('composer export: every relative import in the exported JS resolves inside the ZIP', not zip_relative_imports_ok(z, 'studio-site/'), str(zip_relative_imports_ok(z, 'studio-site/')[:4]))
     idx = z.read('studio-site/index.html').decode()
     check('composer export: index.html is Hebrew/RTL and embeds the site config', 'lang="he" dir="rtl"' in idx and 'id="site-data"' in idx and 'src="http' not in idx and "from 'http" not in idx)
+    # Export without 3D sections ships no Three.js. This runs before the exported site opens below:
+    # removing the 3D sections also stops this page's rendering, so on software GL (CI's SwiftShader)
+    # the site's 3D does not queue behind it for the one GPU process (a click there once waited 30 s).
+    page.evaluate("(()=>{const c=window.studioComposer; for (const s of [...c.site.sections]) if (s.type==='hero3d'||s.type==='story') c.remove(s.uid);})()")
+    with page.expect_download(timeout=60000) as dl2:
+        page.locator('#cx-export').click()
+    z2 = zipfile.ZipFile(io.BytesIO(Path(dl2.value.path()).read_bytes()))
+    check('composer export: a page without 3D sections ships without Three.js', not any('vendor/three' in n or 'stage.js' in n for n in z2.namelist()) and not zip_relative_imports_ok(z2, 'studio-site/'), str(len(z2.namelist())))
     # serve the extracted site and open it
     tmp = tempfile.mkdtemp(prefix='studio-site-')
     z.extractall(tmp)
@@ -1922,7 +1933,7 @@ def test_composer(browser, shots):
     url = f'http://127.0.0.1:{srv.server_address[1]}/'
     serrors = []
     sctx, sp = new_page(browser, 1440, 900, serrors)
-    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=15000)
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
     try:
         sp.wait_for_function("document.querySelector('.fe-studio3d')?.dataset.engine==='three' && document.querySelector('.fe-story3d')?.dataset.engine==='three'", timeout=60000)
     except Exception:
@@ -1932,24 +1943,18 @@ def test_composer(browser, shots):
     check('exported site: Hebrew RTL page', sp.evaluate("document.documentElement.dir") == 'rtl' and sp.locator('h1').first.inner_text() == 'עמוד מוצר שמורכב מחלקים')
     if shots:
         sp.screenshot(path=str(Path(shots) / 'export-1440-he.png'))
-    sp.locator('.cx-lang').click(); sp.wait_for_timeout(500)
+    sp.locator('.cx-lang').click(timeout=60000); sp.wait_for_timeout(500)  # waits for the button to be stable, which needs frames from the 3D page
     check('exported site: the language switch rebuilds it in English/LTR', sp.evaluate("document.documentElement.dir") == 'ltr' and sp.locator('h1').first.inner_text() == 'Edited heading for the test')
     check('exported site: no console errors, no failed requests (fully offline-capable)', not serrors, str(serrors[:5]))
     sctx.close()
     # mobile export view
     m_errors = []
     mctx, mp = new_page(browser, 390, 844, m_errors)
-    mp.goto(url); mp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=15000)
+    mp.goto(url); mp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
     mp.wait_for_timeout(1500)
     check('exported site 390px: no horizontal overflow', not mp.evaluate("document.documentElement.scrollWidth > innerWidth"))
     mctx.close()
     srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
-    # export without 3D sections ships no Three.js
-    page.evaluate("(()=>{const c=window.studioComposer; for (const s of [...c.site.sections]) if (s.type==='hero3d'||s.type==='story') c.remove(s.uid);})()")
-    with page.expect_download(timeout=60000) as dl2:
-        page.locator('#cx-export').click()
-    z2 = zipfile.ZipFile(io.BytesIO(Path(dl2.value.path()).read_bytes()))
-    check('composer export: a page without 3D sections ships without Three.js', not any('vendor/three' in n or 'stage.js' in n for n in z2.namelist()) and not zip_relative_imports_ok(z2, 'studio-site/'), str(len(z2.namelist())))
     page.locator('#cx-reset').click(); page.wait_for_timeout(400)
     check('composer: reset restores the template', page.locator('#cx-sections > li').count() == 10 and page.locator('#cx-lang').input_value() == 'en')
     check('composer: no console errors or failed requests', not errors, str(errors[:5]))
