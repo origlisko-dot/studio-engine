@@ -142,17 +142,23 @@ function refreshChrome() {
 }
 function reorderPreview() { for (const it of viewItems()) { const p = parts.get(it.key); if (p) preview().append(p.el); } }
 function markSelected() { parts.forEach((p, u) => p.el.toggleAttribute('data-selected', u === selected)); }
-// Links in the preview do not leave the composer: page links open that page here, #anchors scroll.
+// Links in the preview do not leave the composer: a page of the site (index.html, contact.html#form)
+// opens here, an #anchor scrolls, anything else is reported. Buttons hand their links over the same way.
+function followPreviewLink(href) {
+  const [file, hash] = href.split('#');
+  const pg2 = file ? pagesOf(site).find((p) => p.file === file) : null;
+  if (file && !pg2) { page.report(`${T('cx.linkHere')}: ${href}`); return; }
+  if (pg2 && pg2.id !== currentPage) showPage(pg2.id);
+  if (hash) { const n = preview().querySelector(`[id="${CSS.escape(hash)}"]`); if (n) n.scrollIntoView({ block: 'start' }); }
+}
 function wirePreviewLinks() {
   preview().addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href]');
     if (!a || !preview().contains(a)) return;
     e.preventDefault();
-    if (a.dataset.page) { showPage(a.dataset.page); return; }
-    const href = a.getAttribute('href');
-    if (href.startsWith('#')) { const n = preview().querySelector(`[id="${CSS.escape(href.slice(1))}"]`); if (n) n.scrollIntoView({ block: 'start' }); return; }
-    page.report(`${T('cx.linkHere')}: ${href}`);
+    if (a.dataset.page) showPage(a.dataset.page); else followPreviewLink(a.getAttribute('href'));
   });
+  preview().addEventListener('cx-preview-link', (e) => followPreviewLink(String(e.detail && e.detail.href || '')));
 }
 
 // ------------------------------------------------------------------ pages (D-040)
