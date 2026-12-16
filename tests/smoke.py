@@ -1,4 +1,4 @@
-"""Studio Engine v0.4.1 browser tests.
+"""Studio Engine v0.6 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -14,6 +14,7 @@ import http.server
 import os
 import re
 import socketserver
+import struct
 import sys
 import threading
 from pathlib import Path
@@ -50,6 +51,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
 
+    def handle_error(self, request, client_address):
+        # The browser cancels requests it no longer needs (a closed page, an aborted model load). On
+        # Windows that raises ConnectionAbortedError in the handler thread; it is not a test failure.
+        if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
 
 server = Server(('127.0.0.1', 0), Handler)  # port 0 = any free port
 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -61,17 +69,17 @@ def static_checks():
     check(f'src has the {len(COMPONENT_KEYS)} component modules', all((ROOT / 'src/components' / f'{k}.js').exists() for k in COMPONENT_KEYS))
     bad = []
     for f in srcs:
-        for spec in re.findall(r"""(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]""", f.read_text()):
+        for spec in re.findall(r"""(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]""", f.read_text(encoding='utf-8')):
             if not spec.startswith('.'):
                 bad.append(f'{f.name}:{spec}')
     check('no package imports: every import in src/ is relative', not bad, ', '.join(bad))
     vend = sorted((ROOT / 'vendor/three').rglob('*.js'))
-    vbad = [f.name + ':' + spec for f in vend for spec in re.findall(r"""^\s*(?:import|export)\b[^'";]*?from\s*['"]([^'"]+)['"]""", f.read_text(), re.M) if not spec.startswith('.')]
+    vbad = [f.name + ':' + spec for f in vend for spec in re.findall(r"""^\s*(?:import|export)\b[^'";]*?from\s*['"]([^'"]+)['"]""", f.read_text(encoding='utf-8'), re.M) if not spec.startswith('.')]
     check('vendored Three.js: present with LICENSE, all imports relative (no CDN, no bare "three")', vend and (ROOT / 'vendor/three/LICENSE').exists() and not vbad, ', '.join(vbad[:5]))
-    ext = [f.name for f in srcs + vend if re.search(r"""^[^*/\n]*(?:import\(|from\s*)['"](?:https?:)?//""", f.read_text(), re.M)]
+    ext = [f.name for f in srcs + vend if re.search(r"""^[^*/\n]*(?:import\(|from\s*)['"](?:https?:)?//""", f.read_text(encoding='utf-8'), re.M)]
     check('no network imports anywhere (src/ or vendor/)', not ext, ', '.join(ext))
     leaked = [f.name for f in list(ROOT.rglob('*')) if f.is_file() and '.git' not in f.parts and f.suffix in ('.js', '.html', '.css', '.md', '.py', '.yml')
-              and re.search(r'(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})', f.read_text(errors='ignore'))]
+              and re.search(r'(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})', f.read_text(encoding='utf-8', errors='ignore'))]
     check('no obvious secrets in tracked file types', not leaked, ', '.join(leaked))
 
 
@@ -263,8 +271,10 @@ def test_lab(browser, w, h, shots):
     check(f'[{tag}] magnet click reports', 'Magnetic action activated' in page.locator('#status').inner_text())
     page.locator('.fe-material__btn').click()
     check(f'[{tag}] material click reports', 'Surface activated' in page.locator('#status').inner_text())
-    page.locator('.fe-type__replay').click()
-    check(f'[{tag}] type replay adds run state + reports', page.locator('.fe-type__word').evaluate("e=>e.classList.contains('run')") and 'Typography' in page.locator('#status').inner_text())
+    # The run class lasts about 0.9 s; read it in the same task as the click, so a slow round trip
+    # between two Playwright calls (seen on a loaded machine) cannot miss it.
+    ran = page.evaluate("() => { document.querySelector('.fe-type__replay').click(); return document.querySelector('.fe-type__word').classList.contains('run'); }")
+    check(f'[{tag}] type replay adds run state + reports', ran and 'Typography' in page.locator('#status').inner_text())
     page.wait_for_timeout(1300)
     check(f'[{tag}] type run state releases', not page.locator('.fe-type__word').evaluate("e=>e.classList.contains('run')"))
     stage = page.locator('.fe-scroll__stage')
@@ -446,7 +456,7 @@ def test_lifecycle(browser):
     jsdoc_ok, detail = True, []
     names = page.evaluate("import('/src/registry.js').then(m=>m.components.map(c=>[c.meta.key,c.meta.params.map(p=>p.name),typeof c.mount]))")
     for key, params, mount_t in names:
-        src = (ROOT / 'src/components' / f'{key}.js').read_text()
+        src = (ROOT / 'src/components' / f'{key}.js').read_text(encoding='utf-8')
         block = re.search(r'@typedef \{Object\} (\w+Params)(.*?)\*/', src, re.S)
         doc = re.findall(r'@property \{[^}]*\} (\w+)', block.group(2)) if block else []
         if sorted(doc) != sorted(params) or mount_t != 'function':
@@ -822,7 +832,10 @@ def test_features(browser):
         check(f'compare ({d}): aria-valuetext describes both sides', 'Wireframe 100%' in (rng.get_attribute('aria-valuetext') or ''))
         unmount_h(page)
     host = mount_h(page, 'compare', {'beforeSrc': '/does-not-exist.png', 'afterSrc': '/does-not-exist-2.png'})
-    page.wait_for_timeout(400)
+    try:  # wait for the state (both 404s handled), not a fixed time: a loaded machine took longer than 400 ms
+        page.wait_for_function("document.querySelector('#host-compare').dataset.imageError === 'true' && document.querySelectorAll('#host-compare .fe-compare__panel.is-procedural').length === 2", timeout=10000)
+    except Exception:
+        pass
     check('compare: broken images fall back to the procedural panels', host.get_attribute('data-image-error') == 'true' and page.locator('#host-compare .fe-compare__panel.is-procedural').count() == 2)
     unmount_h(page)
     errors[:] = [e for e in errors if 'does-not-exist' not in e and '404' not in e]
@@ -1084,6 +1097,77 @@ def make_cube_glb():
     return struct.pack('<III', 0x46546C67, 2, 12 + len(body)) + body
 
 
+def _vint(b, i, marker=False):
+    """EBML variable-length integer at b[i] -> (value, length). Element IDs keep their marker bit."""
+    first, length, mask = b[i], 1, 0x80
+    while length <= 8 and not first & mask:
+        mask >>= 1
+        length += 1
+    if length > 8:
+        raise ValueError(f'invalid EBML vint at byte {i}')
+    v = first if marker else first & (mask - 1)
+    for k in range(1, length):
+        v = (v << 8) | b[i + k]
+    return v, length
+
+
+def _ebml(b, start, end):
+    """The child elements of b[start:end] as (id, data_start, data_size); sizes must add up exactly."""
+    out, i = [], start
+    while i < end:
+        eid, il = _vint(b, i, True)
+        size, sl = _vint(b, i + il)
+        ds = i + il + sl
+        if ds + size > end:
+            raise ValueError(f'element {eid:#x} at byte {i} overruns its parent')
+        out.append((eid, ds, size))
+        i = ds + size
+    return out
+
+
+def parse_webm(b):
+    """Independent reader for the WebM files written by src/render/webm.js (D-033)."""
+    top = _ebml(b, 0, len(b))
+    if [e[0] for e in top] != [0x1A45DFA3, 0x18538067]:
+        raise ValueError(f'top level is {[hex(e[0]) for e in top]}, not EBML header + Segment')
+    field = lambda e: b[e[1]:e[1] + e[2]]
+    kids = lambda e: _ebml(b, e[1], e[1] + e[2])
+    uint = lambda e: int.from_bytes(field(e), 'big')
+    hdr = {e[0]: field(e) for e in kids(top[0])}
+    seg_start = top[1][1]
+    names = {0x1549A966: 'Info', 0x1654AE6B: 'Tracks', 0x1C53BB6B: 'Cues', 0x1F43B675: 'Cluster'}
+    out = {'doctype': hdr[0x4282].decode(), 'order': [], 'clusters': 0, 'blocks': [], 'cues_ok': []}
+    for e in _ebml(b, seg_start, seg_start + top[1][2]):
+        if not out['order'] or out['order'][-1] != names.get(e[0], hex(e[0])):
+            out['order'].append(names.get(e[0], hex(e[0])))
+        if e[0] == 0x1549A966:
+            info = {k[0]: k for k in kids(e)}
+            out['timescale'] = uint(info[0x2AD7B1])
+            out['duration_ms'] = struct.unpack('>d' if info[0x4489][2] == 8 else '>f', field(info[0x4489]))[0]
+        elif e[0] == 0x1654AE6B:
+            entry = {k[0]: k for k in kids(kids(e)[0])}
+            video = {k[0]: k for k in kids(entry[0xE0])}
+            out['codec'] = field(entry[0x86]).decode()
+            out['size'] = (uint(video[0xB0]), uint(video[0xBA]))
+        elif e[0] == 0x1C53BB6B:
+            for cue in kids(e):
+                pos = {k[0]: k for k in kids({k[0]: k for k in kids(cue)}[0xB7])}
+                out['cues_ok'].append(_vint(b, seg_start + uint(pos[0xF1]), True)[0] == 0x1F43B675)
+        elif e[0] == 0x1F43B675:
+            out['clusters'] += 1
+            parts = kids(e)
+            if parts[0][0] != 0xE7:
+                raise ValueError('cluster does not start with its timestamp')
+            t0 = uint(parts[0])
+            for blk in parts[1:]:
+                if blk[0] != 0xA3:
+                    raise ValueError(f'unexpected element {blk[0]:#x} in a cluster')
+                track, tl = _vint(b, blk[1])
+                rel = struct.unpack('>h', b[blk[1] + tl:blk[1] + tl + 2])[0]
+                out['blocks'].append((t0 + rel, bool(b[blk[1] + tl + 2] & 0x80), track))
+    return out
+
+
 S3_MOUNT = """async ([params, w, h, dir]) => {
   const { mount } = await import('/src/components/studio3d.js');
   const host = document.createElement('div'); host.id = 'host-studio3d';
@@ -1092,6 +1176,29 @@ S3_MOUNT = """async ([params, w, h, dir]) => {
   window.__evts = [];
   window.__host = host; window.__handle = mount(host, { ...params, onModelLoad: (e) => __evts.push(['model', e]), onRenderComplete: (e) => __evts.push(['done', e]) });
   return true; }"""
+
+
+# Record 1.5 s at 12 fps, decode it in a <video>, compare the first frame with the one a quarter turn
+# later, and hand the file's bytes back (base64) for parse_webm().
+VIDEO_JS = """async () => {
+  const r = await __handle.recordVideo({ seconds: 1.5, fps: 12 });
+  const host = document.querySelector('#host-studio3d'), c = host.querySelector('canvas');
+  const out = { rec: host.dataset.recording || null, status: host.querySelector('.fe-studio3d__status').textContent, cw: c.width, ch: c.height };
+  if (!r) return out;
+  Object.assign(out, { method: r.method, mime: r.mime, type: r.blob.type, size: r.blob.size, frames: r.frames, seconds: r.seconds, fps: r.fps });
+  const url = URL.createObjectURL(r.blob), v = document.createElement('video'); v.muted = true; v.src = url;
+  out.meta = await new Promise((res) => { v.onloadedmetadata = () => res({ w: v.videoWidth, h: v.videoHeight, d: v.duration }); v.onerror = () => res(null); setTimeout(() => res(null), 15000); });
+  const grab = async (t) => {
+    await new Promise((res) => { v.onseeked = res; v.currentTime = t; setTimeout(res, 5000); });
+    const k = document.createElement('canvas'); k.width = 64; k.height = 48; const g = k.getContext('2d'); g.drawImage(v, 0, 0, 64, 48); return g.getImageData(0, 0, 64, 48).data;
+  };
+  if (out.meta) { const a = await grab(0), b = await grab(0.375); let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); out.diff = s / a.length; }
+  v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url);
+  const bytes = new Uint8Array(await r.blob.arrayBuffer()); let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  out.b64 = btoa(s);
+  return out;
+}"""
 
 
 def s3(page, params=None, w=720, h=620, dir=None):
@@ -1178,22 +1285,44 @@ def test_studio3d(browser):
     with page.expect_download(timeout=90000) as dl:
         page.locator('#host-studio3d .fe-studio3d__export').click(timeout=90000)
     check('studio3d: Export PNG downloads a file', dl.value.suggested_filename.endswith('.png'), dl.value.suggested_filename)
-    # v0.6 turntable video export (D-031)
-    has_rec = page.evaluate("typeof MediaRecorder === 'function'")
-    check('studio3d: Export video button is offered where MediaRecorder exists', page.locator('#host-studio3d .fe-studio3d__video').count() == (1 if has_rec else 0))
-    if has_rec:
-        vid = page.evaluate("""async () => { const r = await __handle.recordVideo({ seconds: 1.5 }); if (!r) return null;
-          const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(r.blob);
-          const meta = await new Promise((res) => { v.onloadedmetadata = () => res({ w: v.videoWidth, h: v.videoHeight }); v.onerror = () => res(null); setTimeout(() => res(null), 15000); });
-          const c = document.querySelector('#host-studio3d canvas');
-          return { type: r.blob.type, size: r.blob.size, frames: r.frames, seconds: r.seconds, meta, cw: c.width, ch: c.height, rec: document.querySelector('#host-studio3d').dataset.recording || null,
-                   status: document.querySelector('#host-studio3d .fe-studio3d__status').textContent }; }""")
-        check('studio3d: recordVideo() returns a playable video of the canvas (one turn, decodes at canvas size)', bool(vid) and vid['type'] in ('video/webm', 'video/mp4') and vid['size'] > 2000 and vid['frames'] >= 2 and vid['meta'] and vid['meta']['w'] == vid['cw'] and vid['meta']['h'] == vid['ch'], str(vid))
-        check('studio3d: recording state is cleared and the status reports the saved clip', bool(vid) and vid['rec'] is None and 'Video saved' in vid['status'], str(vid and vid['status']))
+    # Turntable video export (D-031, D-033), on its own view of an asymmetric shape so the frames show the turn.
+    page.evaluate(DESTROY_JS)
+    s3(page, {'shape': 'knot', 'material': 'clay', 'camera': 'front', 'turntable': False, 'quality': 'low', 'videoSeconds': 1, 'videoFps': 12})
+    caps = page.evaluate("({ wc: typeof VideoEncoder === 'function', mr: typeof MediaRecorder === 'function' })")
+    print('INFO studio3d video:', caps)
+    check('studio3d: Export video button is offered where WebCodecs or MediaRecorder exists', page.locator('#host-studio3d .fe-studio3d__video').count() == (1 if caps['wc'] or caps['mr'] else 0), str(caps))
+    if caps['wc'] or caps['mr']:
+        vid = page.evaluate(VIDEO_JS)
+        data = base64.b64decode(vid.pop('b64', '') or '')
+        print('INFO studio3d recordVideo:', vid)
+        check('studio3d: recordVideo() returns a non-empty video file', vid.get('type') in ('video/webm', 'video/mp4') and vid.get('size', 0) > 2000 and len(data) == vid['size'], str(vid))
+        check('studio3d: with WebCodecs every frame is encoded (1.5 s at 12 fps = 18 frames, VP9 or VP8 WebM)', not caps['wc'] or (vid.get('method') == 'webcodecs' and vid.get('frames') == 18 and vid.get('seconds') == 1.5 and vid.get('mime', '').startswith('video/webm;codecs=vp')), str(vid))
+        meta = vid.get('meta') or {}
+        check('studio3d: the clip decodes in the browser at the canvas size (odd edge dropped) and lasts the requested 1.5 s', meta.get('w') == vid['cw'] & ~1 and meta.get('h') == vid['ch'] & ~1 and abs((meta.get('d') or 0) - 1.5) < 0.05, str(meta))
+        check('studio3d: the clip shows the product turning (frame at a quarter turn differs from the first)', (vid.get('diff') or 0) > 2, str(vid.get('diff')))
+        if vid.get('method') == 'webcodecs':
+            try:
+                w, err = parse_webm(data), None
+            except Exception as e:  # a malformed file is a failed check, not a crashed run
+                w, err = None, repr(e)
+            check('studio3d: the WebM parses on its own (EBML sizes add up; doctype webm; Info, Tracks, Cues, then Clusters)', w and w['doctype'] == 'webm' and w['order'] == ['Info', 'Tracks', 'Cues', 'Cluster'] and w['timescale'] == 1000000, err or str(w and {k: w[k] for k in ('doctype', 'order')}))
+            if w:
+                times = [t for t, _, _ in w['blocks']]
+                check('studio3d: WebM track and frames: VP9/VP8 at the encoded size, 18 blocks, the first a key frame, rising timestamps, 1500 ms duration',
+                      w['codec'] in ('V_VP9', 'V_VP8') and w['size'] == (meta.get('w'), meta.get('h')) and len(times) == 18 and w['blocks'][0][1] and all(x < y for x, y in zip(times, times[1:])) and abs(w['duration_ms'] - 1500) < 1,
+                      str({k: w[k] for k in ('codec', 'size', 'duration_ms', 'clusters')} | {'blocks': len(times), 'times': times[:3]}))
+                check('studio3d: every WebM cue points at a cluster (seekable)', w['cues_ok'] and all(w['cues_ok']) and len(w['cues_ok']) == w['clusters'], str(w['cues_ok']))
+        check('studio3d: recording state is cleared and the status reports the saved clip', vid.get('rec') is None and 'Video saved' in vid.get('status', ''), str(vid.get('status')))
         wait_state(page, '#host-studio3d', ['static', 'running'], 8000)
-        with page.expect_download(timeout=120000) as dl:
-            page.locator('#host-studio3d .fe-studio3d__video').click()
-        check('studio3d: Export video downloads a turntable clip', dl.value.suggested_filename.endswith(('-turntable.webm', '-turntable.mp4')), dl.value.suggested_filename)
+        try:
+            with page.expect_download(timeout=120000) as dl:
+                page.locator('#host-studio3d .fe-studio3d__video').click()
+            dl_name, dl_size = dl.value.suggested_filename, Path(dl.value.path()).stat().st_size
+        except Exception as e:  # no download is a failed check, not a crashed run
+            dl_name, dl_size = repr(e)[:160], 0
+        check('studio3d: Export video downloads a non-empty turntable clip', dl_name.endswith(('-turntable.webm', '-turntable.mp4')) and dl_size > 2000, f'{dl_name} {dl_size}')
+    page.evaluate(DESTROY_JS)
+    s3(page, {'turntable': False})
 
     # GLB via API, via drag-and-drop, bad file, wrong extension
     b64 = base64.b64encode(make_cube_glb()).decode()
@@ -1425,6 +1554,21 @@ def test_studio3d_fallback(browser):
         check('fallback: WebGL context loss degrades studio3d to the lightweight engine', s3_attr(page, 'data-fallback-reason') == 'context-lost')
         left = page.evaluate(DESTROY_JS)
         check('fallback: destroy after context loss restores the host', left == {'children': 0, 'cls': '', 'data': 0}, str(left))
+    ctx.close()
+    # Video export without WebCodecs falls back to MediaRecorder. Browsers can drop every frame there
+    # (headless Chromium on slow software GL does): that must be reported as a failure, never as saved.
+    errors = []
+    ctx, page = new_page(browser, 1000, 800, errors)
+    ctx.add_init_script('delete window.VideoEncoder; delete window.VideoFrame;')
+    open_page(page, 'index.html')
+    page.evaluate("window.studioLab.handles.forEach(h=>h.destroy())")
+    if s3(page, {'turntable': False, 'quality': 'low'}) == 'three' and page.evaluate("typeof MediaRecorder === 'function' && typeof VideoEncoder === 'undefined'"):
+        fb = page.evaluate("""async () => { const r = await __handle.recordVideo({ seconds: 1, fps: 12 });
+          return { ok: !!r, method: r && r.method, size: r ? r.blob.size : 0, status: document.querySelector('#host-studio3d .fe-studio3d__status').textContent }; }""")
+        print('INFO studio3d video without WebCodecs:', fb)
+        check('fallback: without WebCodecs, MediaRecorder saves a non-empty clip or the status says the export failed (never "saved" for an empty file)',
+              (fb['ok'] and fb['method'] == 'mediarecorder' and fb['size'] > 0 and 'Video saved' in fb['status']) or (not fb['ok'] and 'Video export failed' in fb['status']), str(fb))
+    check('fallback: video export without WebCodecs: no page errors or failed requests', not errors, str(errors[:4]))
     ctx.close()
 
 
@@ -1897,6 +2041,26 @@ def test_composer_history(browser):
       const h = await m.encodeSite(evil); const d = await m.decodeSite('#' + h);
       return { n: d.sections.length, model: 'modelSrc' in d.sections[0].params, shape: d.sections[0].params.shape, accent: d.accent, garbage: await m.decodeSite('#s=AAAA'), none: await m.decodeSite('#x') }; }""")
     check('share: decoding drops unknown sections, third-party URLs in params and bad colours', bad['n'] == 1 and not bad['model'] and bad['shape'] == 'bottle' and bad['accent'] == '#d8fc83' and bad['garbage'] is None and bad['none'] is None, str(bad))
+    tricky = page.evaluate(r"""async () => { const m = await import('/src/composer/share.js');
+      const srcs = ['/\\evil.example/x.glb', '\u0001https://evil.example/x.glb', 'ht\ttps://evil.example/x.glb', '//evil.example/x.glb', 'data:image/png;base64,AAAA', 'javascript:alert(1)', 'assets/models/gas-cylinder.glb'];
+      const site = { sections: srcs.map((s, i) => ({ type: 'compare', uid: 'c' + i, copy: { en: {} }, params: { beforeSrc: s, height: 300 } })) };
+      const d = await m.decodeSite('#' + await m.encodeSite(site));
+      // valid page JSON of about 8 MB deflates to a link of a few KB: it must be refused, not loaded
+      const big = { sections: [{ type: 'footer', uid: 'f', copy: { en: { text: 'a'.repeat(8e6) } } }] };
+      const bombHash = '#' + await m.encodeSite(big);
+      return { kept: d.sections.map((x) => x.params.beforeSrc ?? null), heights: d.sections.map((x) => x.params.height), bombLen: bombHash.length, bomb: await m.decodeSite(bombHash),
+               small: !!(await m.decodeSite('#' + await m.encodeSite({ sections: [{ type: 'footer', uid: 'f', copy: { en: { text: 'a'.repeat(5e5) } } }] }))) }; }""")
+    check('share: params that resolve to another host are dropped by the URL parser\'s rules ("/\\host", control characters, tabs, //, data:, javascript:); a same-site path stays',
+          tricky['kept'] == [None] * 6 + ['assets/models/gas-cylinder.glb'] and tricky['heights'] == [300] * 7, str(tricky['kept']))
+    check('share: a few-KB link that would expand to 8 MB is refused (no zip bomb); a 0.5 MB page still loads', tricky['bomb'] is None and tricky['bombLen'] < 40000 and tricky['small'], f"{tricky['bombLen']} {tricky['small']}")
+    slip = page.evaluate("""async () => { const m = await import('/src/composer/export.js'); const fetched = [];
+      const fetchFn = async (url) => { fetched.push(url); return new Response(url.endsWith('.js') ? '' : 'x'); };
+      const hero = (uid, modelSrc) => ({ type: 'hero3d', uid, copy: { en: {} }, params: { shape: 'model', modelSrc } });
+      const site = { sections: [hero('a', '../outside.glb'), hero('b', '/\\\\evil.example/x.glb'), hero('c', 'https://evil.example/y.glb'), hero('d', './assets/models/gas-cylinder.glb')] };
+      const names = (await m.collectSite(site, { lang: 'en', base: 'http://studio.test/app/', fetchFn })).map((f) => f.name);
+      return { glbs: names.filter((n) => n.endsWith('.glb')), offsite: fetched.filter((u) => !u.startsWith('http://studio.test/app/')) }; }""")
+    check('composer export: a modelSrc outside the site folder ("../", "/\\host", another host) is neither fetched nor written outside it; a site GLB is shipped',
+          slip['glbs'] == ['assets/models/gas-cylinder.glb'] and not slip['offsite'], str(slip))
     ctx3, p3 = new_page(browser, 1440, 900, errors)
     p3.goto(BASE + '/composer.html#s=not-valid-data'); p3.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=15000)
     check('share: a broken link keeps the saved page and says so', p3.evaluate("studioComposer.site.sections.length") > 0 and 'could not be read' in p3.locator('#status').inner_text())
@@ -1961,6 +2125,9 @@ def test_composer_templates(browser):
 
 
 def main():
+    # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(errors='backslashreplace')
     static_checks()
     shots = os.environ.get('SCREENSHOT_DIR')
     if shots:
