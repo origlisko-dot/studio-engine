@@ -7,6 +7,22 @@ const b64url = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0
 const unb64url = (str) => { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
 const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 
+// A page is a few KB of JSON. A link may expand to at most this much, so a small link that
+// decompresses to gigabytes (a "zip bomb") is refused before it can exhaust the tab's memory.
+const MAX_JSON = 1_000_000;
+async function inflate(bytes) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const parts = []; let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_JSON) { await reader.cancel(); throw new Error('share link expands too far'); }
+    parts.push(value);
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+
 /** Encode a site object into a URL fragment (without the leading '#'). */
 export async function encodeSite(site) {
   const json = new TextEncoder().encode(JSON.stringify(site));
@@ -23,8 +39,8 @@ export async function decodeSite(hash) {
   if (!m) return null;
   try {
     let bytes = unb64url(m[2]);
-    if (bytes.length > 2_000_000) return null;
-    if (m[1] === 's') bytes = await pipe(bytes, new DecompressionStream('deflate-raw'));
+    if (bytes.length > MAX_JSON) return null;
+    if (m[1] === 's') bytes = await inflate(bytes);
     return validate(JSON.parse(new TextDecoder().decode(bytes)));
   } catch { return null; }
 }
@@ -33,8 +49,11 @@ function validate(o) {
   if (!o || typeof o !== 'object' || !Array.isArray(o.sections)) return null;
   const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   // Params may not point the page at another host (e.g. a modelSrc on some server): a shared
-  // link must not make the viewer's browser fetch from a third party.
-  const safeParams = (p) => Object.fromEntries(Object.entries(plain(p)).filter(([, v]) => !(typeof v === 'string' && /^\s*(https?:|\/\/|data:|blob:|javascript:)/i.test(v))));
+  // link must not make the viewer's browser fetch from a third party. The browser's URL parser
+  // decides, not a pattern: it accepts backslashes ("/\host"), tabs and leading control
+  // characters, so a string is kept only if it resolves to an http(s) URL on this origin.
+  const here = (v) => { try { const u = new URL(v, location.href); return /^https?:$/.test(u.protocol) && u.origin === location.origin; } catch { return false; } };
+  const safeParams = (p) => Object.fromEntries(Object.entries(plain(p)).filter(([, v]) => typeof v !== 'string' || here(v)));
   const strs = (t) => Object.fromEntries(Object.entries(plain(t)).filter(([k, v]) => (k === 'en' || k === 'he') && typeof v === 'string'));
   const sections = o.sections.filter((s) => s && typeof s === 'object' && SECTION_TYPES[s.type]).slice(0, 40).map((s, i) => ({
     type: s.type, uid: typeof s.uid === 'string' && /^[\w-]{1,24}$/.test(s.uid) ? s.uid : `s${i}x${Math.random().toString(36).slice(2, 6)}`,
