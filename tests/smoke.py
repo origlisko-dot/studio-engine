@@ -1,4 +1,4 @@
-"""Studio Engine v0.10 browser tests.
+"""Studio Engine v0.11 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
