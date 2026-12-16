@@ -2,6 +2,37 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.10 (branch `v0.10`)
+
+Run on 16 Dec 2026, in the same environments as v0.9.
+
+| Run | Result |
+|---|---|
+| Local, the new `form` step, first run | 7 passed, then a 30 s timeout. Running the quality check on a two-page site lost the selected section, so the form's fields were gone from the editor. This was a v0.9 bug, fixed in v0.9 (see there) |
+| Local, the `form` step after the fix | **19/19** |
+| CI, commit b4127f2 (push run 49895804097) | **success, 550/550 checks passed** |
+
+What the new checks cover:
+- **In the composer:**
+  - With the sample details the form says it is not set up, and the check fails it.
+  - Sent empty, it lists the three problems in a summary that takes focus (`role="alert"`). Each field is marked invalid with its own message, tied by `aria-describedby`.
+  - A link in the summary moves focus to its field, and a corrected field loses its error while typing.
+- **WhatsApp:** the details become one message for `wa.me`, with the Israeli number made international. The composer only says what would open.
+- **Email:** a `mailto:` link with a subject and the details on separate lines.
+- **The quality check:** with a channel and a real privacy notice it passes and says where messages go. A form service address without https is refused.
+- **Service form:** an optional email field and a field for bots that people do not see. The preview names the host, and the check lists both destinations.
+- **Export without JavaScript:** a GET to wa.me with `text`, a normal POST to the service, and the browser's own check of required fields.
+- **The exported site:**
+  - The service form POSTs name, phone and message (not the bot field), clears, and says it was sent.
+  - When the service fails, the form says so, keeps the text and can be sent again.
+  - The WhatsApp form opens `wa.me` with the whole message.
+  - No console errors before the failure test, which expects one failed request.
+
+## Not verified (v0.10)
+- **Not legal advice.** The privacy notice requirements come from secondary sources (law-firm articles and the Privacy Protection Authority's 2022 position).
+- **No real service or app was used.** WhatsApp and email were checked as URLs, and the service as a simulated endpoint.
+- **Inherited:** screen readers, real devices, Safari and Firefox, and proofreading of the Hebrew copy.
+
 ## v0.9 (branch `v0.9`)
 
 Run on 16 Dec 2026, in the same environments as v0.8. The local machine was loaded by other programs.
@@ -10,6 +41,8 @@ Run on 16 Dec 2026, in the same environments as v0.8. The local machine was load
 |---|---|
 | Local, the new `pages` step | **28/28** on the first run |
 | CI, commit d1b0311 (push run 49886550283) | **success, 536/536 checks passed**; every earlier step still passes |
+| Local, the `pages` step with the fix below | **28/28** |
+| CI, commit 93c1c2d, with the fix (push run 49895028518) | **success, 536/536 checks passed** |
 
 Found later and fixed (while testing v0.10 on a two-page site): on a site with several pages, the quality check and the export show each page in turn, and on return the section that was selected had become another section of the page, so the editor showed different fields. Both now return to the selected section, and the `pages` step checks it.
 
