@@ -120,3 +120,26 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 .cx-prose{max-width:68ch;font-size:clamp(16px,2vw,18px);line-height:1.65}
 .cx-prose p{margin:0 0 1em;white-space:pre-line;text-wrap:pretty}
 .cx-prose p:last-child{margin-bottom:0}
+/* v0.10 (D-041): contact form. Errors carry text and a symbol, not colour alone; inputs are 48 px tall */
+.cx-form{display:grid;gap:16px;max-width:560px}
+.cx-form__field{display:grid;gap:6px}
+.cx-form label{font-weight:600;font-size:15px}
+.cx-form__req{font-weight:400;color:var(--cx-muted);font-size:13px}
+.cx-form input,.cx-form textarea{font:inherit;font-size:16px;color:var(--cx-ink);background:color-mix(in srgb,var(--cx-ink) 5%,var(--cx-bg));border:1px solid color-mix(in srgb,var(--cx-ink) 55%,transparent);border-radius:10px;padding:12px 14px;min-height:48px;width:100%;box-sizing:border-box}
+.cx-form textarea{min-height:128px;resize:vertical}
+.cx-form input:focus-visible,.cx-form textarea:focus-visible{outline:2px solid var(--fe-accent);outline-offset:2px}
+.cx-form [aria-invalid=true]{border:2px solid #ff8a7a}
+.cx-site[data-theme=light] .cx-form [aria-invalid=true]{border-color:#b3261e}
+.cx-form__err{margin:0;font-size:14px;color:var(--cx-ink)}
+.cx-form__err::before{content:"\26A0\00A0";content:"\26A0\00A0" / ""}
+.cx-form__errors{border:2px solid #ff8a7a;border-radius:12px;padding:12px 16px}
+.cx-site[data-theme=light] .cx-form__errors{border-color:#b3261e}
+.cx-form__errors:focus-visible{outline:2px solid var(--fe-accent);outline-offset:2px}
+.cx-form__errors p{margin:0 0 6px;font-weight:600}
+.cx-form__errors ul{margin:0;padding-inline-start:20px}
+.cx-form__errors a,.cx-form__privacy a{color:inherit}
+.cx-form__privacy{margin:0;font-size:14px;color:var(--cx-muted);max-width:60ch}
+.cx-form__status{margin:0;min-height:1.4em;font-weight:600}
+.cx-form__notset{margin:0;padding:10px 14px;border:1px dashed var(--cx-line);border-radius:10px;font-size:14px}
+.cx-sec--form .cx-inner{position:relative}
+.cx-hp{position:absolute;inset-inline-start:-10000px;width:1px;height:1px;overflow:hidden}

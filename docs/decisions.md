@@ -173,3 +173,46 @@ Not done:
 - a page with its own header or footer;
 - sub-folders, and redirects after an address changes;
 - addresses without `.html`, which depend on the host.
+
+## D-041 — A contact form with no server (v0.10)
+Most business sites need a form. A form usually needs a server: storage, email delivery, spam handling and security, all of which cost money and are the owner's decision (AGENTS.md). The new Contact form section (`form`) composes the message and hands it on.
+
+**Where messages go.** This follows from which field the owner fills in:
+- **A form service address:** the fields are sent with a POST (`FormData`, `Accept: application/json`), and the form reports success or failure. It must be `https`; an `http` or broken address is refused, never silently replaced by another channel. The engine chooses no service and pays for nothing; the owner picks one and approves where the data goes. A hidden field drops bots that fill it in. Real spam filtering is the service's job.
+- **Otherwise a WhatsApp number:** the visitor's own WhatsApp opens on `wa.me/<number>?text=` with the whole message. The site stores nothing.
+- **Otherwise an email address:** a `mailto:` link with a subject and the details, one per line.
+
+**Without JavaScript the form still works.** The static copy is a GET to wa.me with the message as `text`, a normal POST to the service, or a `text/plain` mailto. The browser's own required-field check applies there; `novalidate` is set only when the script takes over validation.
+
+**Accessibility.**
+- Every field has a visible label, with "(required)" or "(optional)" in words.
+- Fields are 48 px tall and use `autocomplete` (name, tel, email); numbers and emails are left-to-right.
+- On a failed send, a summary (`role="alert"`) takes focus and lists each problem as a link to its field. Each field gets `aria-invalid` and its own message through `aria-describedby`.
+- Errors are shown with text and a symbol, not colour alone, and a corrected field loses its error while the visitor types.
+- Status messages ("Sending…", "sent", "not sent") are in a polite live region.
+
+**Privacy.** Section 11 of the Privacy Protection Law, 1981, as amended by Amendment 13 (in force since 14 August 2025), says a request for personal data must come with a notice stating:
+1. whether giving the data is a legal duty or voluntary, and what happens if the person refuses;
+2. the purpose;
+3. the controller's name and contact details;
+4. to whom the data is passed, and why;
+5. the rights of access (section 13) and correction (section 14).
+
+The notice belongs where the data is collected, next to the form. Sources, all secondary:
+- Schwebel Law, "Privacy Policy for a Website or App after Amendment 13" (2026), which quotes the section: https://schwebel-law.com/en/writing/privacy-policy-cookies-israel
+- Barnea, "Amendment 13 to the Israeli Privacy Protection Law is Here!" (13 August 2025): https://barlaw.co.il/practice_areas/regulation/privacy-law/client_updates/amendment-13-to-the-israeli-privacy-protection-law-is-here-are-you-ready/
+- The Privacy Protection Authority's position on the duty to notify (18 July 2022, before the amendment): https://www.gov.il/BlobFolder/news/duty_to_notify/he/notify_privacy_DOC.pdf.pdf
+
+Check the official text and ask a lawyer before relying on any of this.
+- **The form:** it shows the notice next to the button, with an optional link to a full privacy policy.
+- **The sample notice:** it names every item, uses `[placeholders]` and stays labelled as a sample.
+- **The quality check:**
+  - it fails a form whose notice is missing, still the sample, or still has placeholders;
+  - it fails a form that cannot send;
+  - it says where messages go ("Messages go to: WhatsApp 9725…, forms.example.com"), so a destination changed by a shared link is visible before export;
+  - a manual item asks for a test message through each form.
+
+**Not done:**
+- storing submissions, and spam filtering beyond the hidden field;
+- file uploads and custom fields;
+- marketing consent: the form is for inquiries, and sending advertising needs separate consent under other rules, which were not researched.

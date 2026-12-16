@@ -22,9 +22,19 @@ const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story', 
 // Fixed page strings of an exported site (v0.7, D-036/D-037; v0.8 contact, D-039; v0.9 pages, D-040), in the page language.
 export const PAGE_UI = {
   en: { skip: 'Skip to content', statement: 'Accessibility statement', updated: 'Last reviewed:', adjustments: 'Accessibility adjustments on this site', limitations: 'Known limitations', arrangements: 'Accessibility arrangements at our premises', contact: 'Contact us about accessibility', phone: 'Phone:', email: 'Email:', coordinator: 'Accessibility coordinator:', view3d: 'View in 3D',
-    whatsapp: 'WhatsApp', call: 'Call', mail: 'Email', address: 'Address', directions: 'Directions:', hours: 'Opening hours', nav: 'Site pages' },
+    whatsapp: 'WhatsApp', call: 'Call', mail: 'Email', address: 'Address', directions: 'Directions:', hours: 'Opening hours', nav: 'Site pages',
+    fName: 'Name', fPhone: 'Phone', fEmail: 'Email', fMessage: 'Message', required: '(required)', optional: '(optional)',
+    sendWa: 'Send on WhatsApp', sendMail: 'Send by email', send: 'Send', sending: 'Sending…', sent: 'Thank you, your message was sent.', failed: 'The message was not sent. Please try again, or contact us directly.',
+    errHead: 'Please check these fields:', errName: 'Enter your name.', errPhone: 'Enter a phone number we can call back.', errEmail: 'Enter a valid email address, or leave it empty.', errMessage: 'Write your message.',
+    privacyLink: 'Privacy policy', intro: 'New inquiry from the website', hp: 'Leave this field empty', notSet: 'This form is not set up yet: add a WhatsApp number, an email address or a form service address.',
+    previewOpen: 'Preview only. In the exported site this opens', previewPost: 'Preview only. In the exported site the details are sent to' },
   he: { skip: 'דילוג לתוכן העיקרי', statement: 'הצהרת נגישות', updated: 'עודכן לאחרונה:', adjustments: 'התאמות הנגישות באתר', limitations: 'מגבלות ידועות', arrangements: 'הסדרי נגישות במקום', contact: 'פנייה בנושא נגישות', phone: 'טלפון:', email: 'דוא״ל:', coordinator: 'רכז/ת נגישות:', view3d: 'תצוגה בתלת-ממד',
-    whatsapp: 'וואטסאפ', call: 'חיוג', mail: 'דוא״ל', address: 'כתובת', directions: 'ניווט:', hours: 'שעות פתיחה', nav: 'עמודי האתר' },
+    whatsapp: 'וואטסאפ', call: 'חיוג', mail: 'דוא״ל', address: 'כתובת', directions: 'ניווט:', hours: 'שעות פתיחה', nav: 'עמודי האתר',
+    fName: 'שם', fPhone: 'טלפון', fEmail: 'דוא״ל', fMessage: 'הודעה', required: '(חובה)', optional: '(רשות)',
+    sendWa: 'שליחה בוואטסאפ', sendMail: 'שליחה בדוא״ל', send: 'שליחה', sending: 'שולחים…', sent: 'תודה, ההודעה נשלחה.', failed: 'ההודעה לא נשלחה. נסו שוב, או פנו אלינו ישירות.',
+    errHead: 'נא לבדוק את השדות האלה:', errName: 'נא לכתוב שם.', errPhone: 'נא לכתוב מספר טלפון לחזרה.', errEmail: 'נא לכתוב כתובת דוא״ל תקינה, או להשאיר ריק.', errMessage: 'נא לכתוב את ההודעה.',
+    privacyLink: 'מדיניות פרטיות', intro: 'פנייה חדשה מהאתר', hp: 'נא להשאיר שדה זה ריק', notSet: 'הטופס עדיין לא מוגדר: הוסיפו מספר וואטסאפ, כתובת דוא״ל או כתובת של שירות טפסים.',
+    previewOpen: 'תצוגה מקדימה בלבד. באתר המיוצא זה פותח את', previewPost: 'תצוגה מקדימה בלבד. באתר המיוצא הפרטים נשלחים אל' },
 };
 export const STATEMENT_ID = 'accessibility';
 export const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;
@@ -62,6 +72,22 @@ export const telDigits = (s) => {
 
 const txt = (v) => (typeof v === 'string' ? v : '');
 
+/**
+ * Where a contact form's messages go (D-041), from its copy: a form service address if one is set
+ * (https only; anything else is 'bad', never a silent fallback), else a WhatsApp number, else an
+ * email address, else 'none'.
+ * @returns {{kind:'service', url:string, host:string}|{kind:'whatsapp', number:string}|{kind:'email', email:string}|{kind:'bad'}|{kind:'none'}}
+ */
+export function formTarget(c) {
+  const ep = txt(c.endpoint).trim();
+  if (ep) { try { const u = new URL(ep); if (u.protocol === 'https:' && u.hostname) return { kind: 'service', url: u.href, host: u.host }; } catch { /* not a URL */ } return { kind: 'bad' }; }
+  const wa = waNumber(c.whatsapp); if (wa) return { kind: 'whatsapp', number: wa };
+  const mail = txt(c.email).trim(); if (EMAIL_RE.test(mail) && !/@example\.(com|org|net)$/i.test(mail)) return { kind: 'email', email: mail };
+  return { kind: 'none' };
+}
+// A link the privacy notice may point at: http(s), a page of the site (privacy.html) or an #anchor.
+const SAFE_LINK_RE = /^(https?:\/\/[^\s"'<>]+|[\w-]+\.html(#[\w-]+)?|#[\w-]+)$/i;
+
 /** Copy for a section in `lang`, falling back to English per field. */
 export function copyOf(sec, lang) {
   const en = (sec.copy && sec.copy.en) || {}, cur = (sec.copy && sec.copy[lang]) || {};
@@ -90,6 +116,7 @@ const prefersStill = () => (typeof matchMedia === 'function' && matchMedia('(pre
  * opts.posterFirst (exported sites, D-037): a hero with a poster shows that image first and loads
  * its 3D view when it is near the viewport and the browser is idle, or on request under reduced
  * motion / Save-Data; a story mounts when it comes within a screen and a half of the viewport.
+ * opts.preview (the composer, D-041): a contact form says where it would send instead of sending.
  * @returns {{el:HTMLElement, ready:Promise<void>, destroy:()=>void, handle:()=>Object|null}}
  */
 export function renderSection(sec, lang, opts = {}) {
@@ -195,6 +222,95 @@ export function renderSection(sec, lang, opts = {}) {
       }
       const hours = txt(c.hours).split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 14);
       if (hours.length) inner.append(h('h3', {}, ui.hours), h('ul', { class: 'cx-contact__hours' }, ...hours.map((s) => h('li', {}, s))));
+      break;
+    }
+    case 'form': {
+      // A contact form with no server (D-041). Errors are named in text, listed in a summary that takes
+      // focus and tied to their fields; the privacy notice (section 11) sits next to the button. An
+      // exported page shows no form that cannot send; the composer shows it with a note.
+      if (!el.id) el.id = 'form';
+      const hd = head(); if (hd) inner.append(hd);
+      const tg = formTarget(c);
+      const live = tg.kind === 'whatsapp' || tg.kind === 'email' || tg.kind === 'service';
+      if (!live && !opts.preview) break;
+      const fid = (n) => `${sec.uid || 'form'}-${n}`;
+      const msgName = tg.kind === 'whatsapp' ? 'text' : 'message';
+      const errEls = new Map();
+      const field = (name, label, ctrl, req) => {
+        const err = h('p', { id: `${fid(name)}-err`, class: 'cx-form__err', hidden: true });
+        errEls.set(name, err);
+        ctrl.id = fid(name); ctrl.name = name; ctrl.setAttribute('aria-describedby', err.id); if (req) ctrl.required = true;
+        return h('div', { class: 'cx-form__field' }, h('label', { for: ctrl.id }, `${label} `, h('span', { class: 'cx-form__req' }, req ? ui.required : ui.optional)), ctrl, err);
+      };
+      const fields = [
+        field('name', ui.fName, h('input', { type: 'text', autocomplete: 'name', maxlength: '100' }), true),
+        field('phone', ui.fPhone, h('input', { type: 'tel', autocomplete: 'tel', inputmode: 'tel', dir: 'ltr', maxlength: '30' }), true),
+        ...(tg.kind === 'service' ? [field('email', ui.fEmail, h('input', { type: 'email', autocomplete: 'email', dir: 'ltr', maxlength: '120' }), false)] : []),
+        field(msgName, ui.fMessage, h('textarea', { rows: '5', maxlength: '1000' }), true),
+      ];
+      const summary = h('div', { class: 'cx-form__errors', role: 'alert', tabindex: '-1', hidden: true });
+      const status = h('p', { class: 'cx-form__status', role: 'status', 'aria-live': 'polite' });
+      const btn = h('button', { type: 'submit', class: 'cx-contact__btn cx-contact__btn--wa' }, txt(c.button).trim() || (tg.kind === 'whatsapp' ? ui.sendWa : tg.kind === 'email' ? ui.sendMail : ui.send));
+      const privacy = txt(c.privacy).trim(), privLink = txt(c.privacyLink).trim();
+      const notice = h('p', { class: 'cx-form__privacy' });
+      if (privacy) notice.append(privacy);
+      if (SAFE_LINK_RE.test(privLink)) notice.append(privacy ? ' ' : '', h('a', { href: privLink }, ui.privacyLink));
+      // A field people do not see: a bot that fills it in is dropped (service forms only).
+      const hp = tg.kind === 'service' ? h('div', { class: 'cx-hp', 'aria-hidden': 'true' }, h('label', { for: fid('website') }, ui.hp), h('input', { id: fid('website'), name: 'website', type: 'text', tabindex: '-1', autocomplete: 'off' })) : '';
+      // Without JavaScript the form still goes somewhere: wa.me reads ?text=, a service takes a normal POST.
+      const action = tg.kind === 'whatsapp' ? { action: `https://wa.me/${tg.number}`, method: 'get' } : tg.kind === 'email' ? { action: `mailto:${tg.email}`, method: 'post', enctype: 'text/plain' } : tg.kind === 'service' ? { action: tg.url, method: 'post' } : {};
+      const form = h('form', { class: 'cx-form', 'data-send': tg.kind, ...action }, summary, ...fields, hp, notice.childNodes.length ? notice : '', h('div', { class: 'cx-form__actions' }, btn), status);
+      if (!live) form.prepend(h('p', { class: 'cx-form__notset' }, ui.notSet));
+      inner.append(form);
+      if (opts.static || !live) break; // the static copy keeps the browser's own check of required fields
+      form.noValidate = true;
+      const val = (n) => { const x = form.elements.namedItem(n); return x && 'value' in x ? String(x.value).trim() : ''; };
+      const rules = {
+        name: () => (val('name') ? '' : ui.errName),
+        phone: () => (telDigits(val('phone')) ? '' : ui.errPhone),
+        email: () => (!val('email') || EMAIL_RE.test(val('email')) ? '' : ui.errEmail),
+        [msgName]: () => (val(msgName) ? '' : ui.errMessage),
+      };
+      const setErr = (n, msg) => {
+        const x = form.elements.namedItem(n), e = errEls.get(n); if (!x || !e) return;
+        if (msg) { x.setAttribute('aria-invalid', 'true'); e.textContent = msg; e.hidden = false; } else { x.removeAttribute('aria-invalid'); e.textContent = ''; e.hidden = true; }
+      };
+      // A corrected field loses its error as the visitor types.
+      form.addEventListener('input', (ev) => { const n = ev.target && ev.target.name; if (rules[n] && ev.target.getAttribute('aria-invalid') === 'true') setErr(n, rules[n]()); });
+      form.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const errs = Object.keys(rules).filter((n) => errEls.has(n)).map((n) => [n, rules[n]()]).filter(([, m]) => m);
+        for (const n of errEls.keys()) setErr(n, (errs.find(([k]) => k === n) || [])[1] || '');
+        if (errs.length) {
+          summary.replaceChildren(h('p', {}, ui.errHead), h('ul', {}, ...errs.map(([n, m]) => {
+            const a = h('a', { href: `#${fid(n)}` }, m);
+            a.addEventListener('click', (e2) => { e2.preventDefault(); e2.stopPropagation(); const x = form.elements.namedItem(n); if (x) x.focus(); });
+            return h('li', {}, a);
+          })));
+          summary.hidden = false; status.textContent = ''; summary.focus();
+          return;
+        }
+        summary.hidden = true; summary.replaceChildren();
+        if (val('website')) { form.reset(); status.textContent = ui.sent; return; }
+        const lines = [ui.intro, `${ui.fName}: ${val('name')}`, `${ui.fPhone}: ${val('phone')}`, ...(val('email') ? [`${ui.fEmail}: ${val('email')}`] : []), '', val(msgName)];
+        let url = '';
+        if (tg.kind === 'whatsapp') url = `https://wa.me/${tg.number}?text=${encodeURIComponent(lines.join('\n'))}`;
+        else if (tg.kind === 'email') url = `mailto:${tg.email}?subject=${encodeURIComponent(`${ui.intro}: ${val('name')}`)}&body=${encodeURIComponent(lines.join('\r\n'))}`;
+        if (url) {
+          form.dataset.lastUrl = url;
+          if (opts.preview) { status.textContent = `${ui.previewOpen} ${tg.kind === 'whatsapp' ? ui.whatsapp : ui.mail}.`; return; }
+          window.location.href = url;
+          return;
+        }
+        form.dataset.lastUrl = tg.url;
+        if (opts.preview) { status.textContent = `${ui.previewPost} ${tg.host}.`; return; }
+        const data = new FormData(form); data.delete('website');
+        btn.disabled = true; status.textContent = ui.sending; delete form.dataset.sent;
+        fetch(tg.url, { method: 'POST', body: data, headers: { Accept: 'application/json' } })
+          .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); form.reset(); status.textContent = ui.sent; form.dataset.sent = 'true'; })
+          .catch(() => { status.textContent = ui.failed; form.dataset.sent = 'false'; })
+          .finally(() => { btn.disabled = false; });
+      });
       break;
     }
     case 'statement': {

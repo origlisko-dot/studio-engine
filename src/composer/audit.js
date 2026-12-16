@@ -7,7 +7,7 @@
 // lists the checks a person still has to do. Nothing here claims compliance.
 import { parseColor, over, contrast } from './color.js';
 import { SECTION_TYPES } from './sections.js';
-import { copyOf, waNumber, telDigits, isStarNumber } from './render.js';
+import { copyOf, waNumber, telDigits, isStarNumber, formTarget } from './render.js';
 import { allSections } from './pages.js';
 
 const M = (en, he) => ({ en, he });
@@ -255,6 +255,22 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
           + (isStarNumber(c.phone) ? ' מספר כוכבית מוצג כטקסט, כי אייפון לא מחייג אותו מקישור: הוסיפו מספר רגיל לכפתור החיוג.' : '')) : null,
       [{ uid: contactSec.uid, text: label(contactSec.uid)[lang] }]));
   }
+  // Contact forms (D-041): each one must be able to send, and must show the section 11 notice.
+  const forms = every.filter((s) => s.type === 'form');
+  if (forms.length) {
+    const bad = [], dest = [];
+    for (const f of forms) {
+      const c = copyOf(f, lang), tg = formTarget(c), name = label(f.uid)[lang];
+      if (tg.kind === 'bad') bad.push({ uid: f.uid, text: `${name}: ${lang === 'he' ? 'כתובת שירות הטפסים חייבת להתחיל ב-https://' : 'the form service address must start with https://'}` });
+      else if (tg.kind === 'none') bad.push({ uid: f.uid, text: `${name}: ${lang === 'he' ? 'אין מספר וואטסאפ, דוא״ל או שירות טפסים שעובדים' : 'no working WhatsApp number, email or form service'}` });
+      else dest.push(tg.kind === 'service' ? tg.host : tg.kind === 'whatsapp' ? `WhatsApp ${tg.number}` : tg.email);
+      const priv = String(c.privacy || '').trim();
+      if (!priv || SAMPLE_RE.test(priv) || /\[[^\]]+\]/.test(priv)) bad.push({ uid: f.uid, text: `${name}: ${lang === 'he' ? 'הודעת הפרטיות חסרה, או שהיא עדיין לדוגמה' : 'the privacy notice is missing or still the sample'}` });
+    }
+    items.push(item('form', 'law', 'PPL §11', bad.length ? 'fail' : 'pass', M('Contact forms can send and show a privacy notice', 'טופסי יצירת קשר שולחים ומציגים הודעת פרטיות'),
+      bad.length ? M('Section 11 of the Privacy Protection Law: next to the button, say who receives the details and how to reach them, why, that sending them is voluntary and what happens without them, who else gets them, and that people may see and correct them.', 'סעיף 11 לחוק הגנת הפרטיות: ליד הכפתור כתבו מי מקבל את הפרטים ואיך יוצרים איתו קשר, לשם מה, שהמסירה מרצון ומה קורה בלעדיה, למי עוד הם מועברים, ושאפשר לעיין בהם ולתקן אותם.')
+        : M(`Messages go to: ${dest.join(', ')}. Check that this is right.`, `ההודעות נשלחות אל: ${dest.join(', ')}. ודאו שזה נכון.`), bad));
+  }
   const ctas = every.filter((s) => s.type === 'cta' && !String(copyOf(s, lang).href || '').trim());
   items.push(item('cta', 'content', '', ctas.length ? 'warn' : 'pass', M('Call-to-action buttons lead somewhere', 'כפתורי הקריאה לפעולה מובילים ליעד'),
     ctas.length ? M('Add a link (a page, a phone tel:, an email mailto: or an #anchor).', 'הוסיפו קישור (עמוד, טלפון tel:, דוא״ל mailto: או #עוגן).') : null, ctas.map((s) => ({ uid: s.uid, text: label(s.uid)[lang] }))));
@@ -290,6 +306,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
     ['coordinator', '§19MB', M('With 25 or more employees, the statement names the accessibility coordinator', 'עם 25 עובדים או יותר, ההצהרה מציינת את רכז/ת הנגישות')],
     ['expert', '', M('A review by an accessibility professional before you rely on the result', 'בדיקה של איש/אשת מקצוע בתחום הנגישות לפני שמסתמכים על התוצאה')],
   ];
+  if (forms.length) manual.push(['form-test', '', M('Send a test message through each contact form and check that it arrives', 'שלחו הודעת ניסיון בכל טופס יצירת קשר וודאו שהיא מגיעה')]);
   for (const [id, sc, title3] of manual) items.push(item('manual-' + id, 'manual', sc, 'manual', title3, null));
 
   const summary = { fail: 0, warn: 0, pass: 0, manual: 0 };
@@ -299,7 +316,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
 
 const RANK = { pass: 0, manual: 1, warn: 2, fail: 3 };
 // Checked once for the whole site (they already look at every page), not page by page.
-const SITE_WIDE = new Set(['statement', 'translation', 'site-url', 'contact', 'cta']);
+const SITE_WIDE = new Set(['statement', 'translation', 'site-url', 'contact', 'form', 'cta']);
 
 /**
  * The results of every page of a site as one result (D-040). A page check takes its worst page's

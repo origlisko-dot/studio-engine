@@ -116,6 +116,23 @@ export const SECTION_TYPES = {
     ],
     copyParams: [], toParams: () => ({}),
   },
+  // v0.10 (D-041): a contact form with no server. Where messages go follows from what is filled in:
+  // a form service address (https) if set, else a WhatsApp number, else an email address. The privacy
+  // notice that section 11 of the Privacy Protection Law requires is shown next to the send button.
+  form: {
+    type: 'form', label: 'Contact form', labelHe: 'טופס יצירת קשר', component: null,
+    copy: [
+      { name: 'heading', kind: 'text', label: 'Heading' },
+      { name: 'body', kind: 'textarea', label: 'Text' },
+      { name: 'whatsapp', kind: 'text', label: 'Send to WhatsApp number (the message opens in the visitor\'s WhatsApp)' },
+      { name: 'email', kind: 'text', label: 'Or send to email (the message opens in the visitor\'s email app)' },
+      { name: 'endpoint', kind: 'text', label: 'Or a form service address (https://…; only if you set one up and approved where the data goes)' },
+      { name: 'privacy', kind: 'textarea', label: 'Privacy notice next to the button (who receives the details, why, voluntary, the right to see and correct them)' },
+      { name: 'privacyLink', kind: 'text', label: 'Link to the full privacy policy (optional)' },
+      { name: 'button', kind: 'text', label: 'Button (empty = a label that says where the message goes)' },
+    ],
+    copyParams: [], toParams: () => ({}),
+  },
   // v0.7 (D-036): the accessibility statement that regulation 35E requires on the site of anyone who
   // must make it accessible. Text only; the exported page links to it from the header and footer.
   access: {
@@ -142,6 +159,6 @@ export const SECTION_TYPES = {
   },
 };
 
-export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'text', 'story', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'access', 'footer'];
+export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'text', 'story', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
 // Every page shares the home page's header and footer, so other pages cannot add their own (D-040).
 export const PAGE_SECTION_ORDER = SECTION_ORDER.filter((t) => t !== 'header' && t !== 'footer');
