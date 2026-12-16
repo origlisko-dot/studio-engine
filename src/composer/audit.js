@@ -8,7 +8,7 @@
 import { parseColor, over, contrast } from './color.js';
 import { SECTION_TYPES } from './sections.js';
 import { copyOf, waNumber, telDigits, isStarNumber, formTarget } from './render.js';
-import { allSections } from './pages.js';
+import { allSections, pagesOf } from './pages.js';
 
 const M = (en, he) => ({ en, he });
 export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 with the Israeli changes', 'ת״י 5568 חלק 1 (מהדורת 2023), רמה AA: WCAG 2.0 עם השינויים הישראליים');
@@ -272,11 +272,15 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
         : M(`Messages go to: ${dest.join(', ')}. Check that this is right.`, `ההודעות נשלחות אל: ${dest.join(', ')}. ודאו שזה נכון.`), bad));
   }
   const ctas = every.filter((s) => s.type === 'cta' && !String(copyOf(s, lang).href || '').trim());
-  items.push(item('cta', 'content', '', ctas.length ? 'warn' : 'pass', M('Call-to-action buttons lead somewhere', 'כפתורי הקריאה לפעולה מובילים ליעד'),
-    ctas.length ? M('Add a link (a page, a phone tel:, an email mailto: or an #anchor).', 'הוסיפו קישור (עמוד, טלפון tel:, דוא״ל mailto: או #עוגן).') : null, ctas.map((s) => ({ uid: s.uid, text: label(s.uid)[lang] }))));
+  // A link to a page of the site (contact.html) must name a page that exists (D-043).
+  const files = pagesOf(whole || site).map((p) => p.file);
+  const broken = every.filter((s) => { if (s.type !== 'cta') return false; const m = /^([\w-]+\.html)(#|$)/i.exec(String(copyOf(s, lang).href || '').trim()); return !!m && !files.includes(m[1].toLowerCase()); });
+  const ctaBad = [...ctas.map((s) => ({ uid: s.uid, text: label(s.uid)[lang] })), ...broken.map((s) => ({ uid: s.uid, text: `${label(s.uid)[lang]}: ${String(copyOf(s, lang).href).trim()}` }))];
+  items.push(item('cta', 'content', '', ctaBad.length ? 'warn' : 'pass', M('Call-to-action buttons lead somewhere', 'כפתורי הקריאה לפעולה מובילים ליעד'),
+    ctaBad.length ? M('Add a link (a page of the site such as contact.html, a phone tel:, an email mailto: or an #anchor). A link to a page must name a page of this site.', 'הוסיפו קישור (עמוד באתר כמו contact.html, טלפון tel:, דוא״ל mailto: או #עוגן). קישור לעמוד חייב להיות לעמוד שקיים באתר.') : null, ctaBad));
 
   // ---- loading (D-037)
-  const threeD = secs.filter((s) => s.type === 'hero3d' || s.type === 'story');
+  const threeD = secs.filter((s) => s.type === 'hero3d' || s.type === 'story' || s.type === 'configurator');
   items.push(item('webgl', 'perf', '', threeD.length > 2 ? 'warn' : 'pass', M('A reasonable number of 3D views', 'מספר סביר של תצוגות תלת-ממד'),
     M(`${threeD.length} 3D section(s). Each one costs graphics memory and start-up time on phones; two is a sensible limit.`, `${threeD.length} מקטעי תלת-ממד. כל אחד עולה בזיכרון גרפי ובזמן עלייה בטלפון; שניים הם גבול הגיוני.`)));
 

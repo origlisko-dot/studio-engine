@@ -10,6 +10,24 @@ const STUDIO_UI_HE = {
 };
 const STORY_UI_HE = { loading: 'טוען את סיפור התלת-ממד…', nav: 'פרקים', chapter: 'פרק {n}', still: 'תמונת פרק {n}: {title}', rendering: 'מרנדר תמונות לפרקים…' };
 
+// The studio3d material presets (MATERIALS in src/components/studio3d.js; the configurator test checks
+// that the two lists match). Kept here so pages without 3D do not load the component to read them.
+const MATERIAL_NAMES = ['glass', 'frosted', 'metal', 'brushed', 'gold', 'carpaint', 'pearl', 'obsidian', 'ceramic', 'rubber', 'fabric', 'iridescent', 'satin', 'clay'];
+/**
+ * A configurator's options (D-042), cleaned: up to 8, each with a name, and a colour (#rgb or #rrggbb)
+ * and/or a material preset; anything else is dropped.
+ * @returns {{label:string, color:string, material:string}[]}
+ */
+export function configOptions(c) {
+  return (Array.isArray(c && c.options) ? c.options : [])
+    .filter((o) => o && typeof o.label === 'string' && o.label.trim())
+    .map((o) => ({ label: o.label.trim().slice(0, 60), color: /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(o.color || '') ? o.color : '', material: MATERIAL_NAMES.includes(o.material) ? o.material : '' }))
+    .filter((o) => o.color || o.material).slice(0, 8);
+}
+export { MATERIAL_NAMES };
+/** Where a call-to-action may lead: a web address, mailto:, tel:, an #anchor, a path, or a page of the site (contact.html, D-043). */
+export const LINK_RE = /^(https?:|mailto:|tel:|#|\/|\.)|^[\w-]+\.html(#[\w-]+)?$/i;
+
 /**
  * @typedef {Object} CopyField
  * @property {string} name
@@ -46,6 +64,28 @@ export const SECTION_TYPES = {
     copyParams: ['chapters', 'sampleLabel', 'ui', 'label'],
     toParams: (c, p, lang) => ({ ...p, ...(Array.isArray(c.chapters) && c.chapters.length ? { chapters: c.chapters } : {}), sampleLabel: c.sampleLabel || '', label: c.heading || '3D product story', ...(lang === 'he' ? { ui: STORY_UI_HE } : {}) }),
   },
+  // v0.11 (D-042): a product in 3D with a choice of finishes. The choice recolours the view, is
+  // announced, and goes into an optional "ask about this one" WhatsApp message.
+  configurator: {
+    type: 'configurator', label: '3D configurator', labelHe: 'מגדיר מוצר בתלת-ממד', component: 'studio3d',
+    copy: [
+      { name: 'heading', kind: 'text', label: 'Heading' },
+      { name: 'body', kind: 'textarea', label: 'Text' },
+      { name: 'product', kind: 'text', label: 'Product name (in the 3D description and the message)' },
+      { name: 'optionsLabel', kind: 'text', label: 'Question above the options (empty = "Choose a finish")' },
+      { name: 'options', kind: 'json', label: 'Options (JSON: [{"label":"…","color":"#rrggbb","material":"carpaint"}], up to 8)' },
+      { name: 'whatsapp', kind: 'text', label: 'WhatsApp number for "Ask about this one" (optional)' },
+      { name: 'askLabel', kind: 'text', label: 'Button (empty = "Ask about this one on WhatsApp")' },
+      { name: 'askText', kind: 'text', label: 'Message ({product} and {option} are filled in; empty = a standard sentence)' },
+    ],
+    copyParams: ['label', 'ui', 'color', 'material', 'controls', 'allowDrop'],
+    toParams: (c, p, lang) => {
+      const o = configOptions(c)[0] || {};
+      const name = String(c.product || c.heading || '3D product').trim();
+      return { turntable: true, ...p, controls: false, allowDrop: false, label: o.label ? `${name}: ${o.label}` : name,
+        ...(o.color ? { color: o.color } : {}), ...(o.material ? { material: o.material } : {}), ...(lang === 'he' ? { ui: STUDIO_UI_HE } : {}) };
+    },
+  },
   statement: {
     type: 'statement', label: 'Kinetic statement', labelHe: 'משפט בתנועה', component: 'type',
     copy: [{ name: 'text', kind: 'text', label: 'Statement' }, { name: 'body', kind: 'textarea', label: 'Body' }, { name: 'replayLabel', kind: 'text', label: 'Replay button' }],
@@ -80,7 +120,7 @@ export const SECTION_TYPES = {
     type: 'cta', label: 'Call to action', labelHe: 'קריאה לפעולה', component: 'magnet',
     copy: [{ name: 'heading', kind: 'text', label: 'Heading' }, { name: 'body', kind: 'textarea', label: 'Body' }, { name: 'button', kind: 'text', label: 'Button' }, { name: 'href', kind: 'text', label: 'Link (URL or #anchor; empty = none)' }],
     copyParams: ['label', 'onActivate'],
-    toParams: (c, p) => ({ ...p, label: c.button || 'Get in touch', onActivate: () => { const href = (c.href || '').trim(); if (href && /^(https?:|mailto:|tel:|#|\/|\.)/i.test(href)) window.location.assign(href); } }),
+    toParams: (c, p) => ({ ...p, label: c.button || 'Get in touch', onActivate: () => { const href = (c.href || '').trim(); if (href && LINK_RE.test(href)) window.location.assign(href); } }),
   },
   // v0.6 (D-032): text-only sections, no component (cheap to render, nothing to load).
   specs: {
@@ -159,6 +199,6 @@ export const SECTION_TYPES = {
   },
 };
 
-export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'text', 'story', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
+export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'text', 'story', 'configurator', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
 // Every page shares the home page's header and footer, so other pages cannot add their own (D-040).
 export const PAGE_SECTION_ORDER = SECTION_ORDER.filter((t) => t !== 'header' && t !== 'footer');

@@ -122,8 +122,10 @@ export function mount(el, params) {
     let stage = null, basic = null, userOverride = false, turntableOn = p.turntable, finalOn = p.finalRender, completed = false;
     let tier = p.quality === 'auto' ? autoTier() : p.quality, slowFrames = 0, lastStep = 0;
     const cur = { material: p.material, lighting: p.lighting, camera: p.camera };
+    let curColor = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(p.color || '') ? p.color : ''; // setLook() changes it (the configurator, D-042)
+    let basicInner = null, basicArgs = null;
     el.dataset.engine = 'loading';
-    el.dataset.shape = p.shape; el.dataset.material = p.material; el.dataset.lighting = p.lighting; el.dataset.camera = p.camera;
+    el.dataset.shape = p.shape; el.dataset.material = p.material; el.dataset.lighting = p.lighting; el.dataset.camera = p.camera; el.dataset.color = curColor;
     el.dataset.zoom = String(p.zoom); el.dataset.enableZoom = String(p.enableZoom);
 
     const stageBox = h('div', { class: 'fe-studio3d__stage' });
@@ -176,7 +178,9 @@ export function mount(el, params) {
       el.replaceChildren();
       const inner = h('div', { class: 'fe-studio3d__basic' });
       el.append(inner);
-      basic = mountBasic(inner, { engine: 'basic', label: p.label, shape: BASIC_SHAPE[p.shape], material: BASIC_MAT[cur.material], color: p.color, zoom: p.zoom, enableZoom: p.enableZoom, autoRotate: p.turntable, pauseLabel: ui.pause, resumeLabel: ui.resume });
+      basicInner = inner;
+      basicArgs = { engine: 'basic', label: p.label, shape: BASIC_SHAPE[p.shape], zoom: p.zoom, enableZoom: p.enableZoom, autoRotate: p.turntable, pauseLabel: ui.pause, resumeLabel: ui.resume };
+      basic = mountBasic(inner, { ...basicArgs, material: BASIC_MAT[cur.material], color: curColor });
       el.dataset.engine = 'basic'; el.dataset.fallbackReason = reason;
       el.dataset.renderer = inner.dataset.renderer || 'basic';
     }
@@ -209,7 +213,7 @@ export function mount(el, params) {
       // Software GL (SwiftShader, llvmpipe, Microsoft Basic Render) cannot keep post-processing interactive: auto starts at low.
       if (p.quality === 'auto' && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(stage.info().gpu)) { tier = 'low'; el.dataset.qualityReason = 'software-gl'; }
       stage.setTier(tier);
-      stage.setMaterial(cur.material, p.color);
+      stage.setMaterial(cur.material, curColor);
       stage.setLighting(cur.lighting);
       stage.setShape(p.shape === 'model' ? 'cylinder' : p.shape);
       stage.setCamera(cur.camera, false);
@@ -301,7 +305,7 @@ export function mount(el, params) {
     scope.on(bar, 'change', (e) => {
       const s = e.target; if (!(s instanceof HTMLSelectElement) || !stage) return;
       const k = s.dataset.control;
-      if (k === 'material') { cur.material = s.value; stage.setMaterial(s.value, p.color); el.dataset.material = s.value; }
+      if (k === 'material') { cur.material = s.value; stage.setMaterial(s.value, curColor); el.dataset.material = s.value; }
       if (k === 'lighting') { cur.lighting = s.value; stage.setLighting(s.value); el.dataset.lighting = s.value; }
       if (k === 'camera') { cur.camera = s.value; stage.setCamera(s.value, !reducedNow()); el.dataset.camera = s.value; }
       completed = false; loop && loop.invalidate();
@@ -369,6 +373,18 @@ export function mount(el, params) {
         loadModel: (buf, name = 'model.glb') => loadBuffer(buf, name),
         info: () => (stage ? { engine: 'three', ...stage.info() } : { engine: el.dataset.engine }),
         setQuality: (q) => { if (stage && ['low', 'medium', 'high', 'ultra'].includes(q)) { tier = q; stage.setTier(q); el.dataset.tier = q; loop && loop.invalidate(); } },
+        /**
+         * Change the finish while the view runs (the configurator, D-042): a material preset and/or a
+         * colour ('' = the preset's own). The lightweight renderer is remounted with the new values.
+         */
+        setLook: ({ material, color } = {}) => {
+          if (material && MATERIALS.includes(material)) cur.material = material;
+          if (typeof color === 'string') curColor = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : '';
+          el.dataset.material = cur.material; el.dataset.color = curColor;
+          const sel = el.querySelector('[data-control=material]'); if (sel) sel.value = cur.material;
+          if (stage) { stage.setMaterial(cur.material, curColor); completed = false; if (loop) loop.invalidate(); }
+          else if (basic && basicInner) { basic.destroy(); basicInner.replaceChildren(); basic = mountBasic(basicInner, { ...basicArgs, material: BASIC_MAT[cur.material], color: curColor }); }
+        },
       };
     }
     return api();

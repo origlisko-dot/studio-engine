@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.10
+# FORM / Studio Engine v0.11
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -81,6 +81,18 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.11 adds:
+- **A 3D product configurator.** Customers choose a finish from a list of named options, see it on the 3D product, and can ask about that option on WhatsApp. It works with the keyboard and with a screen reader.
+- **A "Local business" template.** Five pages, Hebrew first: home, services, about, contact with a form, and accessibility.
+- **Buttons that link to pages of the site.** For example, to `contact.html`.
+
+D-042, D-043.
+
+בעברית: גרסה 0.11 מוסיפה:
+- מגדיר מוצר בתלת-ממד: הלקוח בוחר גימור מרשימה עם שמות, רואה אותו על המוצר ושולח שאלה בוואטסאפ על מה שבחר. עובד גם במקלדת וגם עם קורא מסך.
+- תבנית "עסק מקומי" בעברית עם חמישה עמודים: בית, שירותים, אודות, יצירת קשר עם טופס, ונגישות.
+- כפתורים שמקשרים לעמודים באתר.
+
 v0.10 adds a contact form that needs no server:
 - **Where it sends:** to the business's WhatsApp, to an email address, or to a form service the owner chose (https only).
 - **Accessibility:** clear error messages, a summary that takes focus, and labels that say what is required.

@@ -216,3 +216,42 @@ Check the official text and ask a lawyer before relying on any of this.
 - storing submissions, and spam filtering beyond the hidden field;
 - file uploads and custom fields;
 - marketing consent: the form is for inquiries, and sending advertising needs separate consent under other rules, which were not researched.
+
+## D-042 — A 3D product configurator (v0.11)
+A shop that sells a product in several finishes wants customers to see them, and then to ask about the one they like. The new section (`configurator`) is the 3D view plus a choice of finishes.
+
+**The choice.** A real radio group:
+- a `fieldset` with a `legend`;
+- each option is a `label` with a colour swatch and its name, so colour is never the only cue;
+- the chosen option has a thicker border and bold text;
+- arrow keys move through the options, as in any radio group.
+
+**What a choice does:**
+- **The 3D view:** it changes through the new `setLook({material, color})` on the studio3d handle. Three.js changes the material; the lightweight renderer is remounted with the new values.
+- **The description:** the view's text description changes, and a polite live line announces "Selected: …".
+- **WhatsApp:** with a number, an optional "Ask about this one" link carries the product and the chosen finish.
+
+**Options.** Up to 8, each with a name and a colour (`#rgb` or `#rrggbb`) and/or a material preset; anything else is dropped (`configOptions()` in `sections.js`). The materials list is kept next to the section types so that pages without 3D do not load the component, and a test checks that it matches the component's own list.
+
+**The exported page.**
+- **Loading:** the 3D view mounts when the section comes near the screen, like the 3D story.
+- **Without JavaScript:** the options, the first choice and the WhatsApp link are in the HTML.
+
+**In the composer.** An edit to the options, the product, the question or the message renders the section again. An edit to the heading or text does not, so the 3D view is not restarted while someone types.
+
+Not done: different shapes or models per option, prices, sizes, AR, and saving or sharing a configuration.
+
+## D-043 — A local business template, and links to the site's own pages (v0.11)
+**The template.** "Local business (5 pages, Hebrew first)" is for delivery, installation and repair businesses.
+- **Language and look:** Hebrew is the page language, with a light theme.
+- **Home:** a 3D hero, three reasons to call, and a button to the contact page.
+- **Services:** the services, plus a text section for the service area and hours.
+- **About** and **Accessibility** (the statement on a page of its own).
+- **Contact:** contact details and the contact form.
+- **Copy:** every string is labelled sample copy; the template describes no real business.
+
+**Links to pages.** A call-to-action button can now link to a page of the site (`contact.html`, `contact.html#form`). Before, the link check accepted only full addresses, paths and `#anchors`, so a bare page file did nothing. The quality check warns about a button that links to a page the site does not have.
+
+**Buttons in the composer.** A button in the preview no longer navigates the composer away. A link to a page of the site opens that page in the composer, an `#anchor` scrolls, and other links are reported.
+
+**Dabach Gas.** `docs/clients/dabach-gas-intake.md` lists what to collect from the client. The site will be built from this template once the material arrives. Until then nothing describes the business, because every detail has to come from the client and be checked.

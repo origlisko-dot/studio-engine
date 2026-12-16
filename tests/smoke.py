@@ -1,4 +1,4 @@
-"""Studio Engine v0.10 browser tests.
+"""Studio Engine v0.11 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -2089,7 +2089,7 @@ def test_composer_templates(browser):
     open_page(page, 'composer.html')
     page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
     opts = page.evaluate("[...document.querySelectorAll('#cx-template option')].map(o=>o.value)")
-    check('templates: the picker offers the demo and the launch template', opts == ['demo', 'launch'], str(opts))
+    check('templates: the picker offers the demo, the launch and (v0.11) the local business template', opts == ['demo', 'launch', 'local'], str(opts))
     page.locator('#cx-template').select_option('launch'); page.locator('#cx-reset').click()
     page.wait_for_function("studioComposer.site.sections.length === 9", timeout=10000)
     types = page.evaluate("studioComposer.site.sections.map(s=>s.type).join(',')")
@@ -2674,6 +2674,112 @@ def test_form(browser):
     srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 
 
+CFG_STATE = """(() => { const s = document.querySelector('#configure'), fe = s && s.querySelector('[data-fe=studio3d]');
+  const radios = s ? [...s.querySelectorAll('input[type=radio]')] : [], view = fe && fe.querySelector('canvas[aria-label], [role="img"][aria-label]');
+  const ask = s && s.querySelector('a[href^="https://wa.me"]');
+  return { legend: s && s.querySelector('legend') ? s.querySelector('legend').textContent : '', n: radios.length, checked: radios.findIndex((r) => r.checked),
+    labels: radios.map((r) => (document.querySelector('label[for="' + r.id + '"]') || {}).textContent), chosen: s ? s.querySelector('.cx-config__chosen').textContent : '',
+    engine: fe ? fe.dataset.engine : null, color: fe ? fe.dataset.color : null, material: fe ? fe.dataset.material : null, name: view ? view.getAttribute('aria-label') : null,
+    ask: ask ? ask.getAttribute('href') : null }; })()"""
+
+
+def test_configurator(browser):
+    """v0.11: the 3D configurator (D-042) and the local business template (D-043)."""
+    import io, zipfile, tempfile, shutil
+    from urllib.parse import unquote
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    mats = page.evaluate("""(async () => { const s = await import('/src/composer/sections.js'); const c = await import('/src/components/studio3d.js');
+      return [s.MATERIAL_NAMES, c.meta.params.find((p) => p.name === 'material').values]; })()""")
+    check('configurator: the materials it accepts are the 3D component\'s own list', mats[0] == mats[1], str(mats))
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); })()")  # one 3D view at a time on software GL: the configurator
+    page.locator('#cx-add-type').select_option('configurator'); page.locator('#cx-add').click()
+    ready = "(() => { const f = document.querySelector('#configure [data-fe=studio3d]'); return !!f && ['three', 'basic'].includes(f.dataset.engine); })()"
+    page.wait_for_function(ready, timeout=90000)
+    c0 = page.evaluate(CFG_STATE)
+    check('configurator: a named group of three options; the first is chosen, shown in 3D and named in the view\'s description',
+          c0['legend'] == 'Choose a finish' and c0['n'] == 3 and c0['checked'] == 0 and c0['labels'] == ['Sample blue', 'Sample red', 'Sample graphite']
+          and c0['chosen'] == 'Selected: Sample blue' and c0['color'] == '#2b5cff' and c0['name'] == 'Sample product: Sample blue' and c0['ask'] is None, str(c0))
+    page.locator('#configure label').nth(1).click()
+    page.wait_for_function("document.querySelector('#configure [data-fe=studio3d]').dataset.color === '#c8102e'", timeout=15000)
+    c1 = page.evaluate(CFG_STATE)
+    page.locator('#configure input[type=radio]').nth(1).focus(); page.keyboard.press('ArrowDown')
+    page.wait_for_function("document.querySelector('#configure [data-fe=studio3d]').dataset.color === '#3b3f45'", timeout=15000)
+    c2 = page.evaluate(CFG_STATE)
+    check('configurator: a click or the arrow keys change the finish in 3D, the view\'s description and the announced choice',
+          c1['checked'] == 1 and c1['chosen'] == 'Selected: Sample red' and c1['name'] == 'Sample product: Sample red'
+          and c2['checked'] == 2 and c2['material'] == 'satin' and c2['chosen'] == 'Selected: Sample graphite' and c2['name'] == 'Sample product: Sample graphite', str([c1, c2]))
+    page.locator('#cx-editor [data-copy=whatsapp][data-lang=en]').fill('050-1234567')
+    page.wait_for_function("!!document.querySelector('#configure a[href^=\"https://wa.me\"]')", timeout=15000)
+    page.wait_for_function(ready, timeout=90000)
+    page.locator('#configure label').nth(1).click()
+    page.wait_for_function("document.querySelector('#configure [data-fe=studio3d]').dataset.color === '#c8102e'", timeout=15000)
+    c3 = page.evaluate(CFG_STATE)
+    asked = unquote(c3['ask'].split('?text=')[1]) if c3['ask'] and '?text=' in c3['ask'] else ''
+    check('configurator: with a WhatsApp number, "Ask about this one" carries the product and the chosen finish', c3['ask'].startswith('https://wa.me/972501234567?text=') and asked == 'Hello, I would like details about Sample product: Sample red.', str([c3['ask'], asked]))
+    a = page.evaluate(AUDIT_JS)['by']
+    check('configurator: the quality check finds every option named and the 3D view described', all(a[k]['status'] == 'pass' for k in ('names', 'images', 'webgl', 'section-headings')), str({k: a[k]['status'] for k in ('names', 'images', 'webgl', 'section-headings')}))
+
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    idx = z.read('studio-site/index.html').decode()
+    smain = (re.search(r'<main id="site"[^>]*>(.*?)</main>', idx, re.S) or [None, ''])[1]
+    check('export: without JavaScript the options, the chosen one and the WhatsApp link are in the HTML', smain.count('type="radio"') == 3 and 'Selected: Sample blue' in smain and 'https://wa.me/972501234567?text=' in smain, str(len(smain)))
+    tmp = tempfile.mkdtemp(prefix='studio-cfg-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    check('configurator: no console errors or failed requests in the composer', not errors, str(errors[:4]))
+    ctx.close()  # one 3D page at a time (software GL)
+    serrors = []
+    sctx, sp = new_page(browser, 1440, 900, serrors)
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    sp.locator('#configure').scroll_into_view_if_needed()
+    sp.wait_for_function(ready, timeout=90000)
+    sp.locator('#configure label').nth(2).click()
+    sp.wait_for_function("document.querySelector('#configure [data-fe=studio3d]').dataset.color === '#3b3f45'", timeout=15000)
+    e1 = sp.evaluate(CFG_STATE)
+    check('exported site: the configurator mounts when it comes into view, and a choice changes the 3D view and the WhatsApp message',
+          e1['name'] == 'Sample product: Sample graphite' and 'Sample%20graphite' in (e1['ask'] or ''), str(e1))
+    check('exported site: no console errors, no failed requests', not serrors, str(serrors[:4]))
+    sctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+    # The local business template (D-043): five pages, Hebrew first, and a button to the contact page.
+    lerrors = []
+    lctx, lp = new_page(browser, 1440, 900, lerrors)
+    lp.on('dialog', lambda d: d.accept())
+    open_page(lp, 'composer.html')
+    lp.evaluate("localStorage.clear()"); open_page(lp, 'composer.html')
+    lp.locator('#cx-template').select_option('local'); lp.locator('#cx-reset').click()
+    lp.wait_for_function("studioComposer.site.lang === 'he' && document.querySelectorAll('#cx-pages [data-page-id]').length === 5", timeout=15000)
+    lt = lp.evaluate("""(() => ({ dir: document.getElementById('cx-site').dir, pages: studioComposer.site.pages.map((p) => p.slug),
+      nav: [...document.querySelectorAll('#cx-site .cx-nav a')].map((a) => a.textContent), sample: studioComposer.site.sections.every((s) => JSON.stringify(s.copy).match(/sample|לדוגמה/i) || s.type === 'hero3d') }))()""")
+    check('local template: five pages in Hebrew, right to left, with the page list in the header and every section labelled as sample',
+          lt['dir'] == 'rtl' and lt['pages'] == ['services', 'about', 'contact', 'accessibility'] and lt['nav'] == ['דף הבית', 'שירותים', 'אודות', 'יצירת קשר', 'נגישות'] and lt['sample'], str(lt))
+    lp.locator('#cx-site .cx-sec--cta button').first.click()
+    lp.wait_for_function("studioComposer.page === 'bp3'", timeout=15000)
+    check('local template: in the composer, the home page button opens the contact page instead of leaving the composer', lp.evaluate("[studioComposer.page, location.pathname.endsWith('composer.html')]") == ['bp3', True])
+    lp.evaluate("studioComposer.showPage('home')")
+    lp.evaluate("""(() => { const s = studioComposer.site.sections.find((x) => x.type === 'cta'); s.copy.he.href = 'nope.html'; s.copy.en.href = 'nope.html'; studioComposer.rebuildPreview(); })()""")
+    la = lp.evaluate(AUDIT_JS)['by']['cta']
+    check('local template: a button that links to a page the site does not have is reported', la['status'] == 'warn' and any('nope.html' in f.get('text', '') for f in la['found']), str(la))
+    check('local template: no console errors', not lerrors, str(lerrors[:4]))
+    lctx.close()
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -2695,7 +2801,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

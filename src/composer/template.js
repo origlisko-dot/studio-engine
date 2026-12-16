@@ -145,12 +145,19 @@ export const LAUNCH_TEMPLATE = {
   ],
 };
 
-export const TEMPLATES = { demo: DEMO_TEMPLATE, launch: LAUNCH_TEMPLATE };
+
 
 // Sample copy for section types that no template includes, used when such a section is added.
 // The values are placeholders on purpose: the quality check reports them until they are replaced.
 const textSample = (uid, en, he) => ({ uid, type: 'text', params: {}, copy: { en, he } });
 export const SECTION_SAMPLES = {
+  // v0.11 (D-042): sample finishes for the configurator. The names are labelled; the colours are only examples.
+  configurator: { uid: 'g1', type: 'configurator', params: { shape: 'bottle', material: 'carpaint', lighting: 'softbox', camera: 'threequarter' }, copy: {
+    en: { heading: 'Choose your finish', body: 'Sample copy: pick a finish and see it on the product, then ask about it.', product: 'Sample product', optionsLabel: '',
+      options: [{ label: 'Sample blue', color: '#2b5cff', material: 'carpaint' }, { label: 'Sample red', color: '#c8102e', material: 'carpaint' }, { label: 'Sample graphite', color: '#3b3f45', material: 'satin' }],
+      whatsapp: '000-0000000', askLabel: '', askText: '' },
+    he: { heading: 'בחרו גימור', body: 'טקסט לדוגמה: בחרו גימור, ראו אותו על המוצר ושאלו עליו.', product: 'מוצר לדוגמה',
+      options: [{ label: 'כחול לדוגמה', color: '#2b5cff', material: 'carpaint' }, { label: 'אדום לדוגמה', color: '#c8102e', material: 'carpaint' }, { label: 'גרפיט לדוגמה', color: '#3b3f45', material: 'satin' }] } } },
   // v0.10 (D-041): the sample notice names every item section 11 lists; it stays labelled as a sample.
   form: { uid: 'f1', type: 'form', params: {}, copy: {
     en: { heading: 'Send us a message', body: 'Sample copy: say when you answer, for example within one working day.', whatsapp: '000-0000000', email: '', endpoint: '', privacyLink: '', button: '',
@@ -211,3 +218,53 @@ export const PAGE_TEMPLATES = {
     sections: [SECTION_SAMPLES.text],
   },
 };
+
+// v0.11 (D-043): a site for a local service business (delivery, installation, repairs). Hebrew first,
+// five pages: WhatsApp-first contact with a form, and the accessibility statement on a page of its
+// own. Every string is labelled sample copy and describes no real business.
+const localText = (uid, en, he) => ({ uid, type: 'text', params: {}, copy: { en, he } });
+export const LOCAL_TEMPLATE = {
+  version: 1,
+  lang: 'he',
+  theme: 'light',
+  accent: '#1f5fd6',
+  title: { en: 'Sample local business — Studio Engine template', he: 'עסק מקומי לדוגמה — תבנית Studio Engine' },
+  description: { en: 'Sample description of a local service business for search results and link previews. Replace it with one or two real sentences.', he: 'תיאור לדוגמה של עסק שירות מקומי לתוצאות חיפוש ולתצוגה מקדימה של קישורים. החליפו במשפט או שניים אמיתיים.' },
+  url: '',
+  sections: [
+    { uid: 'b1', type: 'header', params: {}, copy: {
+      en: { brand: 'SAMPLE / BUSINESS', note: 'Local business template · sample text' },
+      he: { brand: 'עסק / לדוגמה', note: 'תבנית עסק מקומי · טקסט לדוגמה' } } },
+    { uid: 'b2', type: 'hero3d', params: { shape: 'cylinder', material: 'satin', lighting: 'softbox', camera: 'threequarter', turntable: true }, copy: {
+      en: { eyebrow: 'Sample copy', heading: 'Your service, at your door', body: 'Sample copy: one sentence on what the business does and where. Replace it with your own.' },
+      he: { eyebrow: 'טקסט לדוגמה', heading: 'השירות שלכם, עד הדלת', body: 'טקסט לדוגמה: משפט אחד על מה העסק עושה ואיפה. החליפו בנוסח שלכם.' } } },
+    { uid: 'b3', type: 'features', params: {}, copy: {
+      en: { heading: 'Why customers call us (sample)', items: [
+        { title: 'Sample reason one', body: 'Sample copy: a specific benefit that a customer can check.' },
+        { title: 'Sample reason two', body: 'Sample copy: for example your service area or your hours.' },
+        { title: 'Sample reason three', body: 'Sample copy: write only what you can stand behind.' }] },
+      he: { heading: 'למה פונים אלינו (לדוגמה)', items: [
+        { title: 'סיבה לדוגמה אחת', body: 'טקסט לדוגמה: יתרון ספציפי שלקוח יכול לבדוק.' },
+        { title: 'סיבה לדוגמה שתיים', body: 'טקסט לדוגמה: למשל אזור השירות או שעות הפעילות.' },
+        { title: 'סיבה לדוגמה שלוש', body: 'טקסט לדוגמה: כתבו רק מה שאפשר לעמוד מאחוריו.' }] } } },
+    { uid: 'b4', type: 'cta', params: {}, copy: {
+      en: { heading: 'Need us today? (sample)', body: 'Sample copy: the contact page has WhatsApp, phone and a form.', button: 'To the contact page', href: 'contact.html' },
+      he: { heading: 'צריכים אותנו היום? (לדוגמה)', body: 'טקסט לדוגמה: בעמוד יצירת הקשר יש וואטסאפ, טלפון וטופס.', button: 'לעמוד יצירת הקשר', href: 'contact.html' } } },
+    { uid: 'b5', type: 'footer', params: {}, copy: {
+      en: { text: 'Local business template made with Studio Engine. All text on this site is sample copy.' },
+      he: { text: 'תבנית עסק מקומי שנבנתה עם Studio Engine. כל הטקסט באתר הוא לדוגמה.' } } },
+  ],
+  pages: [
+    { uid: 'bp1', slug: 'services', name: { en: 'Services', he: 'שירותים' }, description: PAGE_TEMPLATES.services.description,
+      sections: [{ ...PAGE_TEMPLATES.services.sections[0], uid: 'bs1' },
+        localText('bs2', { heading: 'Where we work (sample)', body: 'Sample copy: list the towns and neighbourhoods you actually serve, and your hours.' }, { heading: 'איפה אנחנו עובדים (לדוגמה)', body: 'טקסט לדוגמה: פרטו את הערים והשכונות שבהן אתם נותנים שירות בפועל, ואת שעות הפעילות.' })] },
+    { uid: 'bp2', slug: 'about', name: { en: 'About', he: 'אודות' }, description: PAGE_TEMPLATES.about.description,
+      sections: PAGE_TEMPLATES.about.sections.map((s, i) => ({ ...s, uid: `ba${i + 1}` })) },
+    { uid: 'bp3', slug: 'contact', name: { en: 'Contact', he: 'יצירת קשר' }, description: PAGE_TEMPLATES.contact.description,
+      sections: [{ ...SECTION_SAMPLES.contact, uid: 'bc1' }, { ...SECTION_SAMPLES.form, uid: 'bc2' }] },
+    { uid: 'bp4', slug: 'accessibility', name: { en: 'Accessibility', he: 'נגישות' }, description: PAGE_TEMPLATES.accessibility.description,
+      sections: [accessSection('bx1')] },
+  ],
+};
+
+export const TEMPLATES = { demo: DEMO_TEMPLATE, launch: LAUNCH_TEMPLATE, local: LOCAL_TEMPLATE };
