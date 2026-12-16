@@ -156,11 +156,13 @@ function wirePreviewLinks() {
 }
 
 // ------------------------------------------------------------------ pages (D-040)
-function showPage(id, { quiet = false } = {}) {
+/** Show a page. `select`: the section to select there (the check and the export return to the section the user had). */
+function showPage(id, { quiet = false, select: want = null } = {}) {
   if (!pagesOf(site).some((p) => p.id === id)) id = HOME;
   currentPage = id;
   const list = secs();
-  if (!list.some((s) => s.uid === selected)) selected = ((list.find((s) => s.type !== 'header') || list[0]) || {}).uid || null;
+  if (want && list.some((s) => s.uid === want)) selected = want;
+  else if (!list.some((s) => s.uid === selected)) selected = ((list.find((s) => s.type !== 'header') || list[0]) || {}).uid || null;
   rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor();
   $('cx-preview').scrollTop = 0;
   if (!quiet) page.report(`${T('cx.pageShown')}: ${nameOf(pg(), site.lang)}`);
@@ -455,7 +457,7 @@ async function runAudit({ quiet = false } = {}) {
   try {
     // Every page is checked as it renders (D-040): the page on screen first, then the others, then
     // back. The results are merged; each finding names its page.
-    const back = currentPage, list = pagesOf(site);
+    const back = currentPage, keep = selected, list = pagesOf(site);
     const order = [list.find((p) => p.id === back) || list[0], ...list.filter((p) => p.id !== back)];
     const runs = [];
     for (const p of order) {
@@ -463,7 +465,7 @@ async function runAudit({ quiet = false } = {}) {
       await partsReady();
       runs.push({ page: { id: p.id, file: p.file, name: { en: nameOf(p, 'en'), he: nameOf(p, 'he') } }, result: auditSite(pageView(site, p.id), preview(), { lang: site.lang, site }) });
     }
-    if (currentPage !== back) showPage(back, { quiet: true });
+    if (currentPage !== back) showPage(back, { quiet: true, select: keep });
     lastAudit = runs.length > 1 ? mergeAudits(runs) : runs[0].result;
     renderAudit();
     if (!quiet) page.report(`${T('cx.auditDone')}: ${lastAudit.summary.fail} ${T('cx.aFail')} · ${lastAudit.summary.warn} ${T('cx.aWarn')}`);
@@ -507,7 +509,7 @@ function renderAudit() {
 // (D-037). WebP where the browser can encode it, else JPEG; at most 1600 px wide. A hero on another
 // page is photographed by showing that page for a moment (D-040).
 async function heroPosters() {
-  const out = {}, back = currentPage;
+  const out = {}, back = currentPage, keep = selected;
   const list = pagesOf(site).filter((p) => p.sections.some((s) => s.type === 'hero3d')).sort((a, b) => (a.id === back ? -1 : b.id === back ? 1 : 0));
   for (const p of list) {
     if (p.id !== currentPage) showPage(p.id, { quiet: true });
@@ -537,7 +539,7 @@ async function heroPosters() {
       } catch (e) { console.warn('composer: no poster for', s.uid, e); }
     }
   }
-  if (currentPage !== back) showPage(back, { quiet: true });
+  if (currentPage !== back) showPage(back, { quiet: true, select: keep });
   return out;
 }
 /** The export: the site, a poster per 3D hero and the quality report of this moment. */

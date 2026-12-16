@@ -1,4 +1,4 @@
-"""Studio Engine v0.8 browser tests.
+"""Studio Engine v0.9 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -2485,10 +2485,12 @@ def test_pages(browser):
     check('pages: share links carry the pages; bad or duplicate addresses and unknown section types are dropped, and uids stay unique',
           sh['slugs'] == ['about-us', 'accessibility'] and sh['counts'] == [3, 1] and sh['evil'] == [['ok', ['en'], ['text:hx']]], str(sh))
 
+    page.locator('[data-sec-uid="s9"] [data-act=select]').click()
     au = page.evaluate("""(async () => { const r = await studioComposer.audit(); const by = (id) => r.items.find((i) => i.id === id) || {};
-      return { pages: (r.pages || []).map((p) => p.file), back: studioComposer.page, statement: [by('statement').status, (by('statement').found || []).map((f) => f.uid)],
+      const cur = document.querySelector('#cx-sections [aria-current=true]');
+      return { pages: (r.pages || []).map((p) => p.file), back: studioComposer.page, sel: cur ? cur.dataset.secUid : null, statement: [by('statement').status, (by('statement').found || []).map((f) => f.uid)],
         sample: (by('sample').found || []).map((f) => f.text), h1: by('h1').status, listed: document.querySelector('[data-audit-pages]') ? document.querySelector('[data-audit-pages]').textContent : '' }; })()""")
-    check('quality check: every page is checked (the page on screen first) and the view returns to it', au['pages'] == ['index.html', 'about-us.html', 'accessibility.html'] and au['back'] == 'home' and 'About us' in au['listed'], str(au))
+    check('quality check: every page is checked (the page on screen first), and the view returns to it with the same section selected', au['pages'] == ['index.html', 'about-us.html', 'accessibility.html'] and au['back'] == 'home' and au['sel'] == 's9' and 'About us' in au['listed'], str(au))
     check('quality check: findings name their page, and site-wide checks see the statement on its own page', au['statement'][1] == ['s11'] and any(t.startswith('About us: ') for t in au['sample']) and au['h1'] == 'pass', str(au))
     page.locator('[data-audit-id=statement] [data-go="s11"]').click()
     page.wait_for_function("studioComposer.page === studioComposer.site.pages[1].uid", timeout=10000)

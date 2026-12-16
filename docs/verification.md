@@ -2,6 +2,32 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.9 (branch `v0.9`)
+
+Run on 16 Dec 2026, in the same environments as v0.8. The local machine was loaded by other programs.
+
+| Run | Result |
+|---|---|
+| Local, the new `pages` step | **28/28** on the first run |
+| CI, commit d1b0311 (push run 49886550283) | **success, 536/536 checks passed**; every earlier step still passes |
+
+Found later and fixed (while testing v0.10 on a two-page site): on a site with several pages, the quality check and the export show each page in turn, and on return the section that was selected had become another section of the page, so the editor showed different fields. Both now return to the selected section, and the `pages` step checks it.
+
+What the new checks cover:
+- **Pages:** a new site has one page and no page list. "Add page" adds an About page with its own sections and opens it. That page shows the shared header and footer, its name as its only h1, and the page list with the current page marked. Other pages cannot add a header or footer. A section added there goes into that page, before the shared footer.
+- **Names and addresses:** renaming a page updates its heading, the header and the Pages panel. An address with a space, or one the export uses, is refused with a suggestion, and the page keeps its last good address. A valid address is saved and linked.
+- **The statement:** the accessibility page takes over the statement from the home page. Undo brings it back to the home page, and Redo moves it again.
+- **The composer:** a page link in the preview opens that page instead of leaving the composer.
+- **Share links:** they carry the pages. A hostile link loses its bad, reserved and duplicate addresses and unknown sections, and uids stay unique.
+- **Quality check:** every page is checked and the view returns to the page and section the user had. Findings name their page, and the statement is found on its own page. "Go to section" opens the right page.
+- **Export:** one HTML file per page, each with its own title, description, canonical address and `og:url`, and the home poster as the preview image. Business data is on the home page only. Each page's HTML has its h1, the page list and the footer link to the statement page, and the sitemap lists every page.
+- **The exported site:** a page has its title, one h1 and a skip link. The page list leads to the other pages, and a language chosen on one page stays on the next. No console errors.
+
+## Not verified (v0.9)
+- **Hosting:** real hosts were not tried, so it is unknown whether a host serves `about-us.html` at `/about-us`.
+- **Search engines:** nothing was indexed.
+- **Inherited from v0.8:** real devices, screen readers, Safari and Firefox, and proofreading of the Hebrew copy.
+
 ## v0.8 (branch `v0.8`)
 
 Run on 16 Dec 2026, in the same environments as v0.7. Other programs again kept the local machine's CPU busy.
