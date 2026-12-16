@@ -1,4 +1,4 @@
-# Component registry v0.9
+# Component registry v0.10
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -38,6 +38,20 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - A 3D story mounts when it comes within 1.5 screens.
 - `applyLook()` sets the theme, the direction and the accent variables: `--accent`, `--fe-accent`, `--cx-accent-text` and `--fe-accent-ink`. See D-036 and D-037.
 
+## Contact form (v0.10, D-041)
+The `form` section type, rendered in `src/composer/render.js`.
+- **Inputs (copy):** heading, text, WhatsApp number, email, form service address (https), privacy notice, privacy policy link and button text.
+- **Where messages go:** `formTarget()` decides: the service if set, else WhatsApp, else email. A bad service address is refused.
+- **Fields:** name, phone and message are required; email is optional and shown only for a service. A hidden field catches bots.
+- **Behaviour:**
+  - On a failed send, an error summary takes focus and links to each field. Each field gets `aria-invalid` and its own message.
+  - WhatsApp opens `wa.me` with the whole message, and email a `mailto:` link.
+  - A service gets a POST, and the form reports success or failure.
+  - In the composer (`opts.preview`), the form says where it would send instead of sending.
+- **Fallback:** without JavaScript, the static copy is a working form (GET to wa.me, POST to the service, or mailto). An exported page shows no form that cannot send.
+- **Cleanup:** its listeners go with its element; a request still running when the section is removed only updates detached nodes.
+- **Tests:** the `form` step.
+
 ## Pages (v0.9, D-040)
 `src/composer/pages.js`: the site's pages and their addresses.
 - **Inputs:** the site. The home page is `site.sections`; other pages are `site.pages[]` with `uid`, `slug`, `name` and `description` per language, and `sections`.
@@ -67,8 +81,8 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 ## Contact section (v0.8, D-039)
 Fields: heading, text, WhatsApp number (an Israeli `05X…` is converted to `972…` for wa.me; `00972…` and `+972 (0)…` work too), first WhatsApp message, phone, email, address (with Google Maps and Waze links) and opening hours (one per line). Values that are not usable (the zero-filled samples) show as text without a link. The quality check fails the section until one channel works.
 
-## Composer (`composer.html`, v0.5–v0.9)
-Section types: header, hero 3D (studio3d), story (story3d), statement (type, a level-2 heading since v0.7), text (v0.9), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), contact (text only, v0.8), accessibility statement (text only, v0.7), footer. Pages other than the home page cannot add a header or footer (v0.9). Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.
+## Composer (`composer.html`, v0.5–v0.10)
+Section types: header, hero 3D (studio3d), story (story3d), statement (type, a level-2 heading since v0.7), text (v0.9), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), contact (text only, v0.8), contact form (v0.10), accessibility statement (text only, v0.7), footer. Pages other than the home page cannot add a header or footer (v0.9). Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.
 
 ## Contract every component follows
 

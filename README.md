@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.9
+# FORM / Studio Engine v0.10
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -81,6 +81,19 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.10 adds a contact form that needs no server:
+- **Where it sends:** to the business's WhatsApp, to an email address, or to a form service the owner chose (https only).
+- **Accessibility:** clear error messages, a summary that takes focus, and labels that say what is required.
+- **Privacy:** the notice required by section 11 of the Privacy Protection Law sits next to the button. The quality check fails a form that cannot send or still has the sample notice, and says where messages go.
+- **Without JavaScript:** the form still works.
+
+D-041.
+
+בעברית: גרסה 0.10 מוסיפה טופס יצירת קשר שלא צריך שרת:
+- הפנייה נשלחת לוואטסאפ של העסק, לדוא״ל, או לשירות טפסים שבעל האתר בחר.
+- הודעות השגיאה ברורות ונגישות.
+- ליד הכפתור מופיעה הודעת הפרטיות שסעיף 11 לחוק הגנת הפרטיות דורש. בדיקת האיכות מוודאת שהטופס עובד ושההודעה אינה טקסט לדוגמה.
+
 v0.9 adds sites with several pages:
 - **Pages:** add About, Services, Contact, Accessibility statement or blank pages, each with its own address, name and description.
 - **Shared header and footer:** every page shows the home page's header and footer, and the header lists the pages.
