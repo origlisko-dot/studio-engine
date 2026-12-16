@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.11
+# FORM / Studio Engine v0.12
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -81,6 +81,20 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.12 adds three visual styles, chosen per site:
+- **Studio:** the original look.
+- **Magazine:** serif headlines, paper tones.
+- **Friendly:** rounded, warm, big buttons.
+
+Each style has its own Hebrew and Latin fonts (Frank Ruhl Libre, Assistant, Rubik; SIL Open Font License), shipped inside the site. On exported pages, sections rise gently into view, never under reduced motion. D-044, D-045.
+
+בעברית: גרסה 0.12 מוסיפה שלושה סגנונות עיצוב, ובוחרים אחד לכל אתר:
+- סטודיו: המראה המקורי.
+- מגזין: כותרות סריף וגווני נייר.
+- ידידותי: מעוגל, חם, עם כפתורים גדולים.
+
+לכל סגנון גופנים בעברית ובאנגלית שנשמרים בתוך האתר עצמו, ברישיון חופשי. באתר המיוצא, מקטעים נכנסים בתנועה עדינה כשגוללים אליהם, אבל לא כשמבקשים להפחית תנועה.
+
 v0.11 adds:
 - **A 3D product configurator.** Customers choose a finish from a list of named options, see it on the 3D product, and can ask about that option on WhatsApp. It works with the keyboard and with a screen reader.
 - **A "Local business" template.** Five pages, Hebrew first: home, services, about, contact with a form, and accessibility.

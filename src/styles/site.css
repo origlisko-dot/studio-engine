@@ -213,7 +213,8 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 
 /* v0.12 (D-045): on exported pages, sections below the first screen rise into place once. Never under
    reduced motion; without JavaScript nothing is hidden; print shows everything. */
-.cx-site[data-reveal] .cx-sec[data-reveal-item]{transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
 .cx-site[data-reveal] .cx-sec[data-reveal-item]:not(.is-in){opacity:0;transform:translateY(var(--cx-reveal-y))}
+/* Only the way in is animated: hiding happens off-screen and at once. */
+.cx-site[data-reveal] .cx-sec[data-reveal-item].is-in{transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
 @media (prefers-reduced-motion:reduce){.cx-site[data-reveal] .cx-sec[data-reveal-item]:not(.is-in){opacity:1;transform:none}}
 @media print{.cx-site[data-reveal] .cx-sec[data-reveal-item]{opacity:1!important;transform:none!important}}
