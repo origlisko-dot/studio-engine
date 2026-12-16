@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.6
+# FORM / Studio Engine v0.7
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -43,6 +43,7 @@ git push -u origin main
 - `src/components/studio3d.js` + `src/render/stage.js`: the Three.js studio renderer (physical materials, procedural image-based lighting, soft and contact shadows, GTAO/bloom/DOF/SMAA, progressive final render, GLB drag-and-drop, PNG export, turntable video export, quality tiers).
 - `src/render/webm.js`: small WebM writer for the video export (no dependency).
 - `src/composer/share.js`: share links (the page JSON, compressed, in the URL fragment).
+- `src/composer/audit.js`: the quality check (SI 5568 / WCAG 2.0 AA checks, accessibility statement, content) and the exported `accessibility-report.html`. `src/composer/color.js`: contrast maths and readable accent colours.
 - `vendor/three/`: Three.js r187 module build and the addons it uses, with LICENSE and README (imports rewritten to relative paths).
 - `tools/blender/build_product.py`: headless Blender/Cycles script; it builds the demo product, renders stills and a turntable, and exports `assets/models/gas-cylinder.glb`.
 - `src/components/*.js`: the eleven no-dependency ES modules (`webgl`, `magnet`, `morph`, `material`, `type`, `scroll`, `field`, `spotlight`, `compare`, `marquee`, `counter`), each exporting `meta` (documented params) and `mount(el, params) -> { destroy() }`.
@@ -50,7 +51,7 @@ git push -u origin main
 - `src/i18n.js`, `src/controls.js`, `src/lab.js`, `src/catalog.js`: page code (English/Hebrew strings, palette/speed/reduced-motion/direction controls).
 - `src/styles/components.css` (component styles) and `src/styles/lab.css` (page chrome).
 - `AGENTS.md`: working contract for coding/design agents.
-- `docs/production.md`: scope, pipeline, gates. `docs/components.md`: registry and component contract. `docs/decisions.md`: decision log. `docs/verification.md`: what was actually tested. `docs/performance.md`: synthetic performance numbers and how to read them.
+- `docs/production.md`: scope, pipeline, gates. `docs/components.md`: registry and component contract. `docs/decisions.md`: decision log. `docs/verification.md`: what was actually tested. `docs/performance.md`: synthetic performance numbers and how to read them. `docs/research-v0.7.md`: the sourced research behind v0.7.
 - `tests/smoke.py`: real Chromium tests (Playwright), served by a local HTTP server.
 
 ## Run (developers)
@@ -80,6 +81,18 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.7 makes accessibility and speed part of how pages are built, aimed at the Israeli requirement (SI 5568 level AA plus an accessibility statement, regulation 35E). Sources are in docs/research-v0.7.md.
+- A quality check in the composer runs automated checks against the standard, including the Israeli requirement for section headings. It also checks the statement and the content (sample text, missing Hebrew, CTA links), and lists the ten checks that need a person.
+- Every export includes the dated `accessibility-report.html`, with a request log for the 60-day process.
+- A new accessibility-statement section has the fields the regulation names. Exported pages link to it from the header and footer and start with a skip link.
+- Exported 3D heroes paint a poster image first and load the 3D afterwards: in a synthetic run the poster was the largest paint at 0.6 s.
+- Accent colours stay readable automatically.
+- The check found and fixed two bugs: the kinetic statement line was nearly invisible on the dark theme, and the chosen accent never reached the components.
+
+It is evidence for a review, not a certificate of compliance. D-035–D-037.
+
+בעברית: גרסה 0.7 מוסיפה בדיקת איכות מובנית לפי ת״י 5568 (רמה AA), מקטע הצהרת נגישות עם השדות שתקנה 35ה דורשת, דוח בדיקה מתוארך שמצורף לכל ייצוא ופתיח תלת-ממד שנטען מהר (תמונה קודם, תלת-ממד אחר כך). הבדיקה אינה אישור עמידה בתקן: היא מפרטת גם מה אדם צריך לבדוק ידנית.
+
 v0.6 adds composer undo/redo (D-028), share links that carry the whole page in the URL fragment with nothing uploaded (D-029), specs and quote sections plus a "Dark launch" template and a template picker (D-032), three more materials (frosted glass, pearl, obsidian) and two lighting rigs (gallery, noir) (D-030), and a turntable video export from studio3d (D-031, D-033). The video is rendered frame by frame with WebCodecs and saved as WebM, so it is smooth and complete on any machine; a slow GPU only makes the export take longer. Browsers without WebCodecs record in real time with MediaRecorder and say so when nothing was recorded. A review before merging hardened share links and the site export against URLs that point at other servers (D-034). All template copy is still sample text.
 
 v0.5 adds the timeline engine, `form/story3d` and the page composer with static export (D-024–D-026). Exported sites need a static server like the lab does (ES modules do not load from `file://`; the exported page says so). Performance numbers in `docs/performance.md` are synthetic (SwiftShader on one machine, D-027). The composer template is sample copy only.

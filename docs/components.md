@@ -1,4 +1,4 @@
-# Component registry v0.6
+# Component registry v0.7
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -9,7 +9,7 @@ Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<ke
 | form/magnet | `magnet.js` | CSS transform + pointer | Bounded pull (`pullX`, `pullY`, `radius`, `maxOffset`), arrow parallax, optional `spring` easing and `vibrate` | Plain button on touch / coarse pointer / reduced motion | Demo action only; `vibrate` untested on devices |
 | form/morph | `morph.js` | CSS transitions + `aria-pressed` | Cycles through `states` (rect, pill, circle, blob, ticket, square) on click; optional `cycleMs` auto-advance (only while visible, never under reduced motion); `onChange` | Instant change under reduced motion | Demo state only |
 | form/material | `material.js` | CSS perspective + custom properties | Pointer light and tilt; `preset` (graphite/glass/metal/paper/holo), `glare`, `depth`, `maxTilt` | Static styled button on touch / reduced motion | Approximate lighting, not physically based |
-| form/type | `type.js` | CSS keyframes + timers | `effect` rise/wave/scramble/split/blur, `runMs`, `autoplay` when first visible, `play()` handle method | Final text shown at once under reduced motion; `aria-label` keeps it readable | Single line; per-letter split not suitable for Arabic (use `splitBy: 'word'`) |
+| form/type | `type.js` | CSS keyframes + timers | `effect` rise/wave/scramble/split/blur, `runMs`, `autoplay` when first visible, `headingLevel` (v0.7: 0 = announced as an image with a label, 1–6 = a heading of that level), `play()` handle method | Final text shown at once under reduced motion; `aria-label` keeps it readable | Single line; per-letter split not suitable for Arabic (use `splitBy: 'word'`) |
 | form/scroll | `scroll.js` | Native scroll + IntersectionObserver | Up to 8 chapters, vertical or horizontal, progress bar (`role=progressbar`), nav dots (`aria-current`), optional snap | All chapters visible without IntersectionObserver | Region-local story, not page-wide scroll |
 | form/field | `field.js` | Canvas 2D | `mode` repel/attract/vortex/flow, `strength`, `dotSize`, `adaptive` density from measured draw cost | Static gradient without Canvas 2D; one static frame under reduced motion | Decorative only |
 | form/spotlight (new) | `spotlight.js` | CSS gradients + render loop | Eased light and optional ring cursor follow the pointer and reveal a grid; returns to centre on leave | Static centred light on touch / reduced motion | Decorative |
@@ -28,8 +28,18 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 ## Turntable video (`recordVideo`, v0.6)
 `handle.recordVideo({ seconds, fps })` (defaults: `videoSeconds` 6, `videoFps` 30) renders one 360° turn and resolves `{ blob, mime, method, frames, seconds, fps, width, height }`, or `null` with the reason in the status line. With WebCodecs (`method: 'webcodecs'`) every frame is rendered at its exact angle and encoded (VP9, else VP8), then written by `src/render/webm.js` into a WebM with a duration and seek cues: the clip has exactly `seconds × fps` frames however slow the GPU is, a slow GPU only takes longer. Frame *i* shows *i/n* of a turn, so the clip loops cleanly. Without WebCodecs, MediaRecorder records in real time (`method: 'mediarecorder'`); a recording with no data is reported as failed. Odd canvas sizes lose one row or column (codecs need even sizes); canvases over 2560 px are recorded at a lower pixel ratio. Orbit input, the turntable and final render pause while it runs (D-031, D-033).
 
-## Composer (`composer.html`, v0.5, v0.6)
-Section types: header, hero 3D (studio3d), story (story3d), statement (type), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), footer. Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.
+## Quality check (`src/composer/audit.js`, v0.7)
+"Run the check" in the composer, and automatically on every export. `auditSite(site, root, {lang})` returns `{date, lang, items, summary}`. Each item has `{id, group, sc, status, title, detail, found}`: group is a11y/law/content/perf/engine/manual, status is pass/fail/warn/manual, and every `found` entry names its section uid. The panel shows the counts and the groups, and each finding has a "Go to section" button. `reportHtml(result, {site, lang, version})` writes the standalone `accessibility-report.html` that goes into the ZIP. Checks are listed in D-035; colour maths is in `src/composer/color.js` (WCAG 2.0 luminance and contrast, computed-colour parsing, accent variants). It is evidence for a review, not a certificate, and says so wherever it appears.
+
+## Exported pages (v0.7)
+- A "Skip to content" link is the first Tab stop.
+- When the site has a statement, the header and footer link to it.
+- A 3D hero with a poster shows the poster first and loads the 3D view after the poster has painted, when the hero is near and the browser is idle. Under reduced motion or Save-Data it loads on a "View in 3D" button.
+- A 3D story mounts when it comes within 1.5 screens.
+- `applyLook()` sets the theme, the direction and the accent variables: `--accent`, `--fe-accent`, `--cx-accent-text` and `--fe-accent-ink`. See D-036 and D-037.
+
+## Composer (`composer.html`, v0.5–v0.7)
+Section types: header, hero 3D (studio3d), story (story3d), statement (type, a level-2 heading since v0.7), features, specs and quote (text only, v0.6), compare, counter, marquee, CTA (magnet), accessibility statement (text only, v0.7), footer. Reorder by buttons or drag, edit copy in English and Hebrew (RTL preview), edit params, preview desktop/mobile, export a static site zip (D-026). v0.6: Undo/Redo (buttons, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y; D-028), "Copy share link" with the whole page in the URL fragment (nothing uploaded; params that would load from another host are dropped; D-029, D-034), and a template picker with "Product page (demo)" and "Dark launch" (D-032). Both templates are sample copy.
 
 ## Contract every component follows
 
