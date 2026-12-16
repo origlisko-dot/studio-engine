@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.8
+# FORM / Studio Engine v0.9
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -81,6 +81,20 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.9 adds sites with several pages:
+- **Pages:** add About, Services, Contact, Accessibility statement or blank pages, each with its own address, name and description.
+- **Shared header and footer:** every page shows the home page's header and footer, and the header lists the pages.
+- **Export:** one HTML file per page, each with its own title, description and canonical address. The sitemap lists every page, and the visitor's language choice carries over between pages.
+- **Quality check:** it checks every page and names the page of each finding.
+
+D-040.
+
+בעברית: גרסה 0.9 מוסיפה אתרים עם כמה עמודים:
+- אפשר להוסיף עמודי אודות, שירותים, יצירת קשר, הצהרת נגישות או עמוד ריק, ולכל עמוד כתובת, שם ותיאור משלו.
+- בכל העמודים מופיעות הכותרת העליונה והתחתונה של דף הבית, עם תפריט של כל העמודים.
+- כל עמוד מיוצא לקובץ משלו, ומפת האתר כוללת את כולם.
+- בדיקת האיכות עוברת על כל העמודים, ומציינת באיזה עמוד נמצאה כל בעיה.
+
 v0.8 makes the exported site ready to publish:
 - **Real content:** the page is real HTML, readable without JavaScript.
 - **Search and sharing:** a description, a canonical address, link-preview tags with the 3D poster as the image, and business details for search engines.

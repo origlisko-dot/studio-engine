@@ -2405,6 +2405,144 @@ def test_publish(browser):
     check('publish: no console errors or failed requests in the composer', not errors, str(errors[:4]))
 
 
+def test_pages(browser):
+    """v0.9: multi-page sites (D-040)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    site_url = 'https://www.levi-gas.example.co.il'
+    page.locator('#cx-url').fill(site_url)
+    page.evaluate("studioComposer.remove('s4')")  # the 3D story is not needed here: one 3D view at a time on software GL
+    one = page.evaluate("[document.querySelectorAll('#cx-pages [data-page-id]').length, !!document.querySelector('#cx-site .cx-nav')]")
+    check('pages: a new site has one page and no page list in its header', one == [1, False], str(one))
+
+    page.locator('#cx-add-page-type').select_option('about'); page.locator('#cx-add-page').click()
+    page.wait_for_function("studioComposer.page !== 'home' && !!document.querySelector('#cx-site .cx-sec--pagehead h1')", timeout=15000)
+    st = page.evaluate("""(() => { const s = studioComposer.site;
+      return { pages: s.pages.map((p) => p.slug), home: s.sections.length, sub: s.pages[0].sections.map((x) => x.type),
+        h1: [...document.querySelectorAll('#cx-site h1')].map((n) => n.textContent),
+        nav: [...document.querySelectorAll('#cx-site .cx-nav a')].map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')]),
+        shared: [...document.querySelectorAll('#cx-site [data-shared]')].map((n) => n.dataset.type), list: document.querySelectorAll('#cx-sections [data-sec-uid]').length,
+        addTypes: [...document.querySelectorAll('#cx-add-type option')].map((o) => o.value) }; })()""")
+    check('pages: "Add page" adds an About page with its own sections and opens it', st['pages'] == ['about'] and st['sub'] == ['text', 'quote'] and st['list'] == 2, str(st))
+    check('pages: the page shows the shared header and footer, its name as the only h1, and the page list with the current page marked',
+          st['h1'] == ['About'] and st['shared'] == ['header', 'footer'] and st['nav'] == [['Home', 'index.html', None], ['About', 'about.html', 'page']], str(st))
+    check('pages: other pages cannot add a header or a footer of their own', 'header' not in st['addTypes'] and 'footer' not in st['addTypes'] and 'text' in st['addTypes'], str(st['addTypes']))
+
+    page.locator('#cx-add-type').select_option('contact'); page.locator('#cx-add').click()
+    page.wait_for_function("!!document.querySelector('#cx-site #contact')", timeout=10000)
+    ad = page.evaluate("[studioComposer.site.sections.length, studioComposer.site.pages[0].sections.map((x) => x.type), [...document.querySelectorAll('#cx-site .cx-sec')].map((n) => n.dataset.type)]")
+    check('pages: a section added on a page goes to that page, before the shared footer', ad[0] == st['home'] and ad[1] == ['text', 'contact', 'quote']
+          and ad[2] == ['header', 'pagehead', 'text', 'contact', 'quote', 'footer'], str(ad))
+
+    page.locator('#cx-page-name').fill('About us')
+    try:
+        page.wait_for_function("[...document.querySelectorAll('#cx-site .cx-nav a')].some((a) => a.textContent === 'About us') && document.querySelector('#cx-site h1').textContent === 'About us'", timeout=10000)
+    except Exception:
+        pass
+    nm = page.evaluate("[document.querySelector('#cx-site h1').textContent, document.querySelector('[data-page-id] + [data-page-id] b').textContent]")
+    check('pages: renaming a page updates its heading, the page list in the header and the Pages panel', nm == ['About us', 'About us'], str(nm))
+    page.locator('#cx-page-slug').fill('about us')
+    bad = page.evaluate("[document.querySelector('#cx-page-slug').getAttribute('aria-invalid'), document.querySelector('#cx-page-slug-msg').textContent, studioComposer.site.pages[0].slug]")
+    page.locator('#cx-page-slug').fill('index')
+    res = page.evaluate("[document.querySelector('#cx-page-slug').getAttribute('aria-invalid'), studioComposer.site.pages[0].slug]")
+    check('pages: an address with a space or a name the export uses is refused, with a suggestion, and the page keeps its last good address',
+          bad[0] == 'true' and 'about-us' in bad[1] and bad[2] == 'about' and res == ['true', 'about'], str([bad, res]))
+    page.locator('#cx-page-slug').fill('about-us')
+    good = page.evaluate("[document.querySelector('#cx-page-slug').hasAttribute('aria-invalid'), studioComposer.site.pages[0].slug, [...document.querySelectorAll('#cx-site .cx-nav a')].map((a) => a.getAttribute('href'))]")
+    check('pages: a valid address is saved and the page list links to it', good == [False, 'about-us', ['index.html', 'about-us.html']], str(good))
+
+    page.evaluate("studioComposer.flushHistory()")
+    page.locator('#cx-add-page-type').select_option('accessibility'); page.locator('#cx-add-page').click()
+    page.wait_for_function("studioComposer.site.pages.length === 2", timeout=10000)
+    acc = page.evaluate("[studioComposer.site.sections.some((s) => s.type === 'access'), studioComposer.site.pages[1].slug, studioComposer.site.pages[1].sections.map((s) => s.uid + ':' + s.type), document.querySelectorAll('#cx-site #accessibility').length]")
+    check('pages: the accessibility page takes over the statement from the home page (one statement per site)', acc == [False, 'accessibility', ['s11:access'], 1], str(acc))
+    page.evaluate("studioComposer.flushHistory()")
+    page.locator('#cx-undo').click()
+    u = page.evaluate("[studioComposer.site.pages.length, studioComposer.site.sections.some((s) => s.type === 'access'), studioComposer.page]")
+    page.locator('#cx-redo').click()
+    r = page.evaluate("[studioComposer.site.pages.length, studioComposer.site.sections.some((s) => s.type === 'access')]")
+    check('pages: Undo takes the new page back and returns the statement to the home page; Redo does it again', u == [1, True, 'home'] and r == [2, False], str([u, r]))
+
+    page.locator('#cx-pages [data-page-id] [data-act=show-page]').nth(1).click()
+    page.wait_for_function("studioComposer.page === studioComposer.site.pages[0].uid", timeout=10000)
+    page.locator('#cx-site .cx-nav a[data-page="home"]').click()
+    page.wait_for_function("studioComposer.page === 'home'", timeout=10000)
+    hp = page.evaluate("[location.pathname.endsWith('composer.html'), [...document.querySelectorAll('#cx-site .cx-nav a')].map((a) => [a.textContent, a.getAttribute('aria-current')]), !!document.querySelector('#cx-site .cx-sec--pagehead')]")
+    check('pages: a page link in the preview opens that page in the composer instead of leaving it', hp[0] and hp[1] == [['Home', 'page'], ['About us', None], ['Accessibility', None]] and not hp[2], str(hp))
+
+    page.locator('#cx-share').click()
+    page.wait_for_function("!!studioComposer.lastShare", timeout=10000)
+    sh = page.evaluate("""(async () => { const { decodeSite, encodeSite } = await import('/src/composer/share.js');
+      const s = await decodeSite(new URL(studioComposer.lastShare).hash);
+      const evil = { sections: [{ type: 'header', uid: 'h', copy: { en: { brand: 'x' } } }], pages: [
+        { uid: 'a', slug: '../x', sections: [] }, { uid: 'b', slug: 'index', sections: [] }, { uid: 'c', slug: 'ok', name: { en: 'OK', fr: 'non' }, sections: [{ type: 'nope' }, { type: 'text', uid: 'h' }] }, { uid: 'd', slug: 'ok', sections: [] }] };
+      const e = await decodeSite('#' + await encodeSite(evil));
+      return { slugs: s.pages.map((p) => p.slug), counts: s.pages.map((p) => p.sections.length), evil: e.pages.map((p) => [p.slug, Object.keys(p.name), p.sections.map((x) => x.type + ':' + x.uid)]) }; })()""")
+    check('pages: share links carry the pages; bad or duplicate addresses and unknown section types are dropped, and uids stay unique',
+          sh['slugs'] == ['about-us', 'accessibility'] and sh['counts'] == [3, 1] and sh['evil'] == [['ok', ['en'], ['text:hx']]], str(sh))
+
+    au = page.evaluate("""(async () => { const r = await studioComposer.audit(); const by = (id) => r.items.find((i) => i.id === id) || {};
+      return { pages: (r.pages || []).map((p) => p.file), back: studioComposer.page, statement: [by('statement').status, (by('statement').found || []).map((f) => f.uid)],
+        sample: (by('sample').found || []).map((f) => f.text), h1: by('h1').status, listed: document.querySelector('[data-audit-pages]') ? document.querySelector('[data-audit-pages]').textContent : '' }; })()""")
+    check('quality check: every page is checked (the page on screen first) and the view returns to it', au['pages'] == ['index.html', 'about-us.html', 'accessibility.html'] and au['back'] == 'home' and 'About us' in au['listed'], str(au))
+    check('quality check: findings name their page, and site-wide checks see the statement on its own page', au['statement'][1] == ['s11'] and any(t.startswith('About us: ') for t in au['sample']) and au['h1'] == 'pass', str(au))
+    page.locator('[data-audit-id=statement] [data-go="s11"]').click()
+    page.wait_for_function("studioComposer.page === studioComposer.site.pages[1].uid", timeout=10000)
+    go = page.evaluate("[document.querySelector('#cx-sections [aria-current=true]') ? document.querySelector('#cx-sections [aria-current=true]').dataset.secUid : null, !!document.querySelector('#cx-site #accessibility[data-selected]')]")
+    check('quality check: "Go to section" opens the page the section is on and selects it', go == ['s11', True], str(go))
+    page.locator('#cx-pages [data-page-id="home"] [data-act=show-page]').click()
+    page.wait_for_function("studioComposer.page === 'home'", timeout=10000)
+
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    rd = lambda n: z.read('studio-site/' + n).decode() if 'studio-site/' + n in z.namelist() else ''
+    check('export: one HTML file per page', all(rd(n) for n in ('index.html', 'about-us.html', 'accessibility.html')), str([n for n in z.namelist() if n.endswith('.html')]))
+    about = rd('about-us.html'); ahead = about.split('</head>')[0]
+    check('export, page head: its own title, description, canonical address and og:url; the home poster as preview image; business data only on the home page',
+          '<title>About us | SAMPLE / BRAND</title>' in ahead and f'<link rel="canonical" href="{site_url}/about-us.html">' in ahead and f'<meta property="og:url" content="{site_url}/about-us.html">' in ahead
+          and f'<meta property="og:image" content="{site_url}/assets/poster-' in ahead and 'Sample description of the About page' in ahead and 'application/ld+json' not in ahead
+          and 'application/ld+json' in rd('index.html').split('</head>')[0], ahead[-900:])
+    amain = (re.search(r'<main id="site"[^>]*>(.*?)</main>', about, re.S) or [None, ''])[1]
+    check('export, page HTML: its h1, the page list with the page marked, and the footer link to the statement page',
+          '<h1 class="cx-h">About us</h1>' in amain and 'href="about-us.html" data-page="' in amain and 'aria-current="page">About us</a>' in amain and 'href="accessibility.html#accessibility"' in amain and amain.count('<h1') == 1, amain[:600])
+    sm = rd('sitemap.xml')
+    check('export: the sitemap lists every page', all(f'<loc>{site_url}/{f}</loc>' in sm for f in ('', 'about-us.html', 'accessibility.html')), sm)
+    tmp = tempfile.mkdtemp(prefix='studio-pages-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    check('pages: no console errors or failed requests in the composer', not errors, str(errors[:4]))
+    ctx.close()  # one 3D page at a time (software GL)
+    serrors = []
+    sctx, sp = new_page(browser, 1440, 900, serrors)
+    sp.goto(url + 'about-us.html'); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    a1 = sp.evaluate("[document.title, document.querySelectorAll('h1').length, document.querySelector('h1').textContent, document.querySelector('.cx-skip').getAttribute('href')]")
+    check('exported page: its title, one h1 with its name, and a skip link to it', a1[0] == 'About us | SAMPLE / BRAND' and a1[1] == 1 and a1[2] == 'About us' and a1[3] == '#cx-content', str(a1))
+    sp.locator('.cx-lang').click()
+    sp.wait_for_function("document.documentElement.lang === 'he'", timeout=10000)
+    sp.locator('.cx-nav a[href="index.html"]').click()
+    sp.wait_for_url(url + 'index.html', timeout=30000)
+    sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    h2 = sp.evaluate("[document.documentElement.lang, document.documentElement.dir, document.querySelector('h1').textContent, document.querySelector('.cx-nav a[aria-current=page]').textContent]")
+    check('exported site: the page list leads to the other pages, and a language chosen on one page stays on the next', h2 == ['he', 'rtl', 'עמוד מוצר שמורכב מחלקים', 'דף הבית'], str(h2))
+    check('exported site: no console errors, no failed requests while moving between pages', not serrors, str(serrors[:4]))
+    sctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -2426,7 +2564,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()
