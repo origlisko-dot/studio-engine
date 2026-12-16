@@ -2,6 +2,38 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.11 (branch `v0.11`)
+
+Run on 16 Dec 2026, in the same environments as v0.10.
+
+| Run | Result |
+|---|---|
+| Local, the new `configurator` step, first run | 7 passed in the composer, then a 90 s timeout in the exported site. The empty 3D view box was hidden by CSS (`:empty`), so the browser never reported it in view and the 3D never mounted. Now only the static copy hides it |
+| Local, the `configurator` step after the fix | **18/18** |
+| CI, commit 4d372d2 (push run 49899076597) | **success, 563/563 checks passed** |
+| CI, commit 753335a, the same code rebased on the v0.10 docs commit (push run 49899949171) | **success, 563/563 checks passed**; the exported poster was the LCP element at 52 ms (synthetic) |
+
+One earlier check was updated, not weakened: the template picker now offers three templates instead of two.
+
+What the new checks cover:
+- **Materials:** the list the configurator accepts is the 3D component's own.
+- **The options:** a named group of three. The first is chosen, shown in 3D and named in the view's description. With the sample number there is no WhatsApp link.
+- **Choosing:** a click, or the arrow keys on the radio group, change the finish in 3D (colour and material on the view), the view's description and the announced choice.
+- **WhatsApp:** with a real number, "Ask about this one" carries the product and the chosen finish.
+- **The quality check:** every option is named, the 3D view is described, and the number of 3D views and the section headings pass.
+- **Export:** without JavaScript, the options, the chosen one and the WhatsApp link are in the HTML.
+- **The exported site:** the configurator mounts when it comes into view, a choice changes the 3D view and the message, and there are no console errors.
+- **The local business template:**
+  - five pages in Hebrew, right to left, with the page list in the header, and every home section labelled as sample;
+  - in the composer, the home page button opens the contact page instead of leaving the composer;
+  - a button that links to a page the site does not have is reported;
+  - no console errors.
+
+## Not verified (v0.11)
+- **Real GPUs and devices:** how the finishes look on real screens was not checked.
+- **Screen readers:** the radio group and the announcement were checked in the DOM only.
+- **Inherited:** Safari and Firefox, and proofreading of the Hebrew copy, including the new template.
+
 ## v0.10 (branch `v0.10`)
 
 Run on 16 Dec 2026, in the same environments as v0.9.
