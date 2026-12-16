@@ -2,6 +2,42 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.6 (branch `v0.6`)
+
+Run on 15–16 Dec 2026.
+- **Local:** Windows 11, Python 3.13.14, Playwright 1.62.0, Chromium headless shell 151.0.7922.34 with SwiftShader WebGL 2, on an Intel i7-1185G7 laptop (8 threads). During the later local runs, other programs kept the CPU at 100%, so timing-based checks were not reliable locally then.
+- **CI:** GitHub Actions ubuntu-latest, Playwright 1.66.0, Chromium headless shell 160.0.8195.19.
+
+| Run | Result |
+|---|---|
+| CI on `v0.6` as found (the last four pushes, 10 Dec) | failure: 437/439, then 450/452 twice (the fourth run printed no summary). The two failures: `recordVideo()` returned a 0-byte file, and loading that file logged an error |
+| Local, `v0.6` unchanged (5de8e8d) | 313 passed, 1 failed (the same 0-byte video, with the status saying "Video saved"). The run then stopped because the Export video button never downloaded |
+| Local, studio3d and fallback steps after the video fix | **63/63** |
+| Local, full suite after the fixes (code as in 365c9f5) | 444 passed, 1 failed (spotlight timing), then a 15 s page-ready timeout in the history step. The run took 30 minutes on the loaded machine. A complete local run without failures was not achieved while the machine was loaded |
+| CI, commit 365c9f5 | 440 passed, 0 failed, then a 30 s timeout on a second composer page (history step) |
+| CI, commit a827cec | 420 passed, 0 failed, then a 30 s click timeout on the exported site (composer step) |
+| Local, composer and history steps after the one-page-at-a-time change | **58/58** |
+| CI, commit 7aed023 (push run 49806776801) | **success, 463/463 checks passed** in 13 minutes |
+
+Found and fixed:
+- **Video export (D-033).** MediaRecorder dropped the frames that arrive while its encoder starts up, and the data still in flight at `stop()`. On software GL nothing was left. The export now renders every frame and encodes it with WebCodecs, and `src/render/webm.js` writes the file. A recording with no data is now reported as "Video export failed" instead of "Video saved". The old check accepted "Video saved" for a 0-byte file; it now requires a non-empty clip.
+- **Share links and export (D-034).** Three strings got past the share-link filter although Chromium resolves them to another host. A link could expand without limit. A `modelSrc` with `../` produced a ZIP entry outside the `studio-site/` folder.
+- **Tests on Windows.** The static checks read source files with the locale encoding (cp1252) and crashed on the Hebrew text. Hebrew in a check's details could crash printing on a non-UTF-8 console. Connections the browser cancels printed server tracebacks.
+- **Timing in the tests.** Several checks used fixed delays or let two heavy 3D pages run at once. On software GL, one 3D page stalled behind another for more than 30 s, and on the loaded machine animation frames stopped arriving for seconds. Changes: the type replay reads its state in the same task as the click. The compare and spotlight checks wait for their state rather than a fixed delay. The composer and share-link checks keep only one 3D page open at a time. CI now logs each check with its own timestamp (`python -u`). No check was removed and no assertion was changed. One check is slightly weaker: the type replay button is now clicked from inside the page, so that click skips Playwright's actionability checks (visible, stable, not covered).
+
+What the new checks cover:
+- **Video:** the clip has exactly 18 frames for 1.5 s at 12 fps. It decodes in a `<video>` at the canvas size rounded down to even, lasting 1.5 s. The frame a quarter turn in differs from the first, on an asymmetric shape. An independent Python reader parses the WebM: EBML sizes add up, Info/Tracks/Cues come before the Clusters, the track is VP9/VP8 at the encoded size, the first block is a key frame, timestamps rise, and every cue points at a cluster. The Export video button downloads a non-empty clip. Without WebCodecs, MediaRecorder either saves a non-empty clip or reports a failure: on Linux CI it saved a 2 fps clip, and in headless Chromium on Windows it recorded nothing and said so.
+- **Share links:** `/\host`, a leading control character, a tab inside `https:`, `//`, `data:` and `javascript:` are dropped, and a same-site path is kept. An 8 MB page in a few-KB link is refused, while a 0.5 MB page still loads.
+- **Export:** `../`, `/\host` and another host are neither fetched nor written outside the site folder.
+
+Manual check: a 2 s clip of the default product (medium tier) was decoded and compared with a PNG snapshot of the live view. Orientation and framing are the same. Colours differ by at most 1.6/255 per channel, which is normal rounding in the conversion to video colour (YUV).
+
+## Not verified (v0.6)
+- Real GPUs and phones; Safari and Firefox (both have WebCodecs, neither was run); screen readers.
+- The encode speed in D-033 is from one laptop. An export on a phone has not been timed.
+- Hebrew copy, including the video strings, has not been proofread.
+- `docs/perf-v0.6.json` was not re-measured for this work. Page loading did not change, and the video export is not part of `measure.py`.
+
 ## v0.5 (branch `v0.5-composer`, PR #5)
 
 Run on 10 Dec 2026. Development box: Linux, Python 3.13, Playwright, Chromium headless shell 159.0.8154.6 with SwiftShader WebGL 2.
