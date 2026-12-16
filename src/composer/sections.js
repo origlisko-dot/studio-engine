@@ -93,6 +93,23 @@ export const SECTION_TYPES = {
     copy: [{ name: 'text', kind: 'textarea', label: 'Quote' }, { name: 'cite', kind: 'text', label: 'Who said it' }],
     copyParams: [], toParams: () => ({}),
   },
+  // v0.8 (D-039): how a local business is reached: WhatsApp, phone, email, address (Google Maps and
+  // Waze links) and opening hours. Text only; numbers are entered once (the Hebrew page falls back
+  // to the English value of a field that is empty in Hebrew).
+  contact: {
+    type: 'contact', label: 'Contact', labelHe: 'יצירת קשר', component: null,
+    copy: [
+      { name: 'heading', kind: 'text', label: 'Heading' },
+      { name: 'body', kind: 'textarea', label: 'Text' },
+      { name: 'whatsapp', kind: 'text', label: 'WhatsApp number (050-1234567 or 972501234567)' },
+      { name: 'whatsappText', kind: 'text', label: 'First message in WhatsApp (optional)' },
+      { name: 'phone', kind: 'text', label: 'Phone' },
+      { name: 'email', kind: 'text', label: 'Email' },
+      { name: 'address', kind: 'text', label: 'Address' },
+      { name: 'hours', kind: 'textarea', label: 'Opening hours (one line per row)' },
+    ],
+    copyParams: [], toParams: () => ({}),
+  },
   // v0.7 (D-036): the accessibility statement that regulation 35E requires on the site of anyone who
   // must make it accessible. Text only; the exported page links to it from the header and footer.
   access: {
@@ -119,4 +136,4 @@ export const SECTION_TYPES = {
   },
 };
 
-export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'story', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'access', 'footer'];
+export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'story', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'access', 'footer'];

@@ -17,15 +17,29 @@ const LOADERS = {
 };
 
 // Section types whose copy is not only a heading block in front of the component.
-const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story', 'specs', 'quote', 'access']);
+const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story', 'specs', 'quote', 'access', 'contact']);
 
-// Fixed page strings of an exported site (v0.7, D-036/D-037), in the page language.
+// Fixed page strings of an exported site (v0.7, D-036/D-037; v0.8 contact, D-039), in the page language.
 export const PAGE_UI = {
-  en: { skip: 'Skip to content', statement: 'Accessibility statement', updated: 'Last reviewed:', adjustments: 'Accessibility adjustments on this site', limitations: 'Known limitations', arrangements: 'Accessibility arrangements at our premises', contact: 'Contact us about accessibility', phone: 'Phone:', email: 'Email:', coordinator: 'Accessibility coordinator:', view3d: 'View in 3D' },
-  he: { skip: 'דילוג לתוכן העיקרי', statement: 'הצהרת נגישות', updated: 'עודכן לאחרונה:', adjustments: 'התאמות הנגישות באתר', limitations: 'מגבלות ידועות', arrangements: 'הסדרי נגישות במקום', contact: 'פנייה בנושא נגישות', phone: 'טלפון:', email: 'דוא״ל:', coordinator: 'רכז/ת נגישות:', view3d: 'תצוגה בתלת-ממד' },
+  en: { skip: 'Skip to content', statement: 'Accessibility statement', updated: 'Last reviewed:', adjustments: 'Accessibility adjustments on this site', limitations: 'Known limitations', arrangements: 'Accessibility arrangements at our premises', contact: 'Contact us about accessibility', phone: 'Phone:', email: 'Email:', coordinator: 'Accessibility coordinator:', view3d: 'View in 3D',
+    whatsapp: 'WhatsApp', call: 'Call', mail: 'Email', address: 'Address', directions: 'Directions:', hours: 'Opening hours' },
+  he: { skip: 'דילוג לתוכן העיקרי', statement: 'הצהרת נגישות', updated: 'עודכן לאחרונה:', adjustments: 'התאמות הנגישות באתר', limitations: 'מגבלות ידועות', arrangements: 'הסדרי נגישות במקום', contact: 'פנייה בנושא נגישות', phone: 'טלפון:', email: 'דוא״ל:', coordinator: 'רכז/ת נגישות:', view3d: 'תצוגה בתלת-ממד',
+    whatsapp: 'וואטסאפ', call: 'חיוג', mail: 'דוא״ל', address: 'כתובת', directions: 'ניווט:', hours: 'שעות פתיחה' },
 };
 export const STATEMENT_ID = 'accessibility';
-const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;
+export const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;
+
+/**
+ * Digits for a wa.me link: international format, no "+" and no leading zero. An Israeli local
+ * number (05X…, 0X…) becomes 972…. Returns '' for anything that cannot be a number (all zeros).
+ */
+export function waNumber(s) {
+  let d = String(s || '').replace(/\D/g, '');
+  if (/^0\d{8,9}$/.test(d)) d = '972' + d.slice(1);
+  return d.length >= 10 && d.length <= 15 && !d.startsWith('0') && !/^(972)?0+$/.test(d) ? d : '';
+}
+/** Digits of a dialable phone number, or '' (too short, or all zeros as in the samples). */
+export const telDigits = (s) => { const d = String(s || '').replace(/\D/g, ''); return d.length >= 6 && !/^0+$/.test(d) ? String(s).replace(/[^\d+]/g, '') : ''; };
 
 const txt = (v) => (typeof v === 'string' ? v : '');
 
@@ -129,6 +143,30 @@ export function renderSection(sec, lang, opts = {}) {
       }
       break;
     }
+    case 'contact': {
+      // Large tap targets; numbers and addresses stay left-to-right inside Hebrew. A value that is not
+      // a usable number or address (the samples) is shown as text, not as a link.
+      if (!el.id) el.id = 'contact';
+      const hd = head(); if (hd) inner.append(hd);
+      const item = (cls, label, value, href) => h('li', {}, href ? h('a', { class: `cx-contact__btn ${cls}`, href }, h('span', {}, label), ' ', h('span', { dir: 'ltr' }, value)) : h('span', { class: `cx-contact__btn is-text ${cls}` }, h('span', {}, label), ' ', h('span', { dir: 'ltr' }, value)));
+      const acts = [];
+      const waRaw = txt(c.whatsapp).trim(), wa = waNumber(waRaw), msg = txt(c.whatsappText).trim();
+      if (waRaw) acts.push(item('cx-contact__btn--wa', ui.whatsapp, waRaw, wa ? `https://wa.me/${wa}${msg ? `?text=${encodeURIComponent(msg)}` : ''}` : null));
+      const phone = txt(c.phone).trim(), tel = telDigits(phone);
+      if (phone) acts.push(item('', ui.call, phone, tel ? `tel:${tel}` : null));
+      const mail = txt(c.email).trim();
+      if (mail) acts.push(item('', ui.mail, mail, EMAIL_RE.test(mail) ? `mailto:${mail}` : null));
+      if (acts.length) inner.append(h('ul', { class: 'cx-contact__actions' }, ...acts));
+      const addr = txt(c.address).trim();
+      if (addr) {
+        const q = encodeURIComponent(addr);
+        inner.append(h('h3', {}, ui.address), h('p', { class: 'cx-contact__addr' }, addr),
+          h('p', { class: 'cx-contact__nav' }, `${ui.directions} `, h('a', { href: `https://www.google.com/maps/search/?api=1&query=${q}` }, 'Google Maps'), ' · ', h('a', { href: `https://waze.com/ul?q=${q}&navigate=yes` }, 'Waze')));
+      }
+      const hours = txt(c.hours).split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 14);
+      if (hours.length) inner.append(h('h3', {}, ui.hours), h('ul', { class: 'cx-contact__hours' }, ...hours.map((s) => h('li', {}, s))));
+      break;
+    }
     case 'statement': {
       slot = h('div', { class: 'cx-slot' }); inner.append(slot);
       if (c.body) inner.append(h('p', { class: 'cx-body' }, txt(c.body)));
@@ -154,14 +192,26 @@ export function renderSection(sec, lang, opts = {}) {
       .catch((e) => { if (!dead) { console.error(`composer: ${sec.type} failed`, e); target.textContent = `${def.label} could not load.`; } })
       .finally(() => resolveReady());
   }
-  const poster = opts.posterFirst && sec.type === 'hero3d' && sec.poster && typeof sec.poster.src === 'string' ? sec.poster : null;
-  if (!def.component) resolveReady();
+  const poster = (opts.posterFirst || opts.static) && sec.type === 'hero3d' && sec.poster && typeof sec.poster.src === 'string' ? sec.poster : null;
+  const posterImg = () => h('img', { class: 'cx-poster__img', src: poster.src, alt: params.label || '', width: String(poster.w || ''), height: String(poster.h || ''), fetchpriority: 'high', decoding: 'async' });
+  if (opts.static && def.component) {
+    // Export-time HTML (D-038): the page without scripts, for search engines, link previews and
+    // readers without JavaScript. The page script replaces it with the interactive page.
+    const list = (items, map) => h('ul', { class: 'cx-static-list' }, ...items.map((x) => h('li', {}, ...map(x))));
+    if (sec.type === 'hero3d' && poster) { slot.classList.add('cx-slot--poster'); slot.append(h('div', { class: 'cx-mount' }), h('div', { class: 'cx-poster' }, posterImg())); }
+    else if (sec.type === 'statement') slot.append(h('h2', { class: 'cx-h' }, txt(c.text)));
+    else if (sec.type === 'story' && Array.isArray(c.chapters) && c.chapters.length) slot.append(h('ol', { class: 'cx-static-list cx-inner' }, ...c.chapters.map((x) => h('li', {}, h('h3', {}, txt(x && x.title)), h('p', {}, txt(x && x.body))))));
+    else if (sec.type === 'counter' && Array.isArray(c.items)) { slot.append(list(c.items.slice(0, 6), (x) => [h('b', {}, `${txt(x && x.prefix)}${x && x.value != null ? x.value : ''}${txt(x && x.suffix)}`), ' ', txt(x && x.label)])); if (c.note) slot.append(h('p', { class: 'cx-body' }, txt(c.note))); }
+    else if (sec.type === 'marquee' && Array.isArray(c.items)) slot.append(list(c.items, (x) => [String(x)]));
+    else if (sec.type === 'cta') { const href = txt(c.href).trim(); if (href && /^(https?:|mailto:|tel:|#|\/|\.)/i.test(href)) slot.append(h('a', { class: 'cx-contact__btn cx-contact__btn--wa', href }, txt(c.button))); }
+    resolveReady();
+  } else if (!def.component) resolveReady();
   else if (poster) {
     // The poster is a real <img> (an LCP candidate, unlike a canvas) in a box of the same size as the
     // 3D view, so nothing moves when the view takes over. The view replaces it after its first frame.
     slot.classList.add('cx-slot--poster');
     const mountEl = h('div', { class: 'cx-mount' });
-    const img = h('img', { class: 'cx-poster__img', src: poster.src, alt: params.label || '', width: String(poster.w || ''), height: String(poster.h || ''), fetchpriority: 'high', decoding: 'async' });
+    const img = posterImg();
     const fig = h('div', { class: 'cx-poster' }, img);
     slot.append(mountEl, fig);
     const live = () => { slot.dataset.poster = 'live'; img.alt = ''; fig.setAttribute('aria-hidden', 'true'); setTimeout(() => { if (!dead) fig.hidden = true; }, 700); };
@@ -245,7 +295,7 @@ export function renderSite(root, site, opts = {}) {
     applyLook(root, site, lang);
     const ui = PAGE_UI[lang === 'he' ? 'he' : 'en'];
     let sw = null;
-    if (opts.langSwitch && site.sections.some((s) => s.copy && s.copy.he && Object.keys(s.copy.he).length)) {
+    if (opts.langSwitch && !opts.static && site.sections.some((s) => s.copy && s.copy.he && Object.keys(s.copy.he).length)) {
       sw = h('button', { type: 'button', class: 'cx-lang', lang: lang === 'he' ? 'en' : 'he' }, lang === 'he' ? 'English' : 'עברית');
       sw.addEventListener('click', () => { lang = lang === 'he' ? 'en' : 'he'; build(); if (opts.onLang) opts.onLang(lang); });
     }
@@ -253,7 +303,7 @@ export function renderSite(root, site, opts = {}) {
     const statementLink = () => h('a', { class: 'cx-a11y', href: `#${STATEMENT_ID}` }, ui.statement);
     for (const sec of site.sections) {
       const extra = hasStatement && sec.type !== 'access' ? [statementLink()] : null;
-      const part = renderSection(sec, lang, { langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst });
+      const part = renderSection(sec, lang, { langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst, static: !!opts.static });
       parts.push(part); root.append(part.el);
     }
     if (opts.skipLink) {
@@ -277,4 +327,13 @@ export function renderSite(root, site, opts = {}) {
     rebuild: build,
     destroy() { parts.forEach((p) => p.destroy()); parts = []; root.replaceChildren(); },
   };
+}
+
+/** The page as plain HTML, without scripts or components, for the exported index.html (D-038). */
+export function renderStatic(site, lang) {
+  const root = document.createElement('main');
+  const ctl = renderSite(root, site, { lang, static: true, skipLink: true });
+  const html = root.innerHTML;
+  ctl.destroy();
+  return html;
 }

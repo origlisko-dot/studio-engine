@@ -3,7 +3,7 @@
 import { registry } from './composer/registry-lite.js';
 import { SECTION_TYPES, SECTION_ORDER } from './composer/sections.js';
 import { renderSection, copyOf, applyLook } from './composer/render.js';
-import { DEMO_TEMPLATE, TEMPLATES } from './composer/template.js';
+import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
 import { encodeSite, decodeSite } from './composer/share.js';
 import { auditSite, reportHtml, adjustmentsFrom } from './composer/audit.js';
@@ -54,8 +54,15 @@ function restore(json) {
   if (!site.sections.some((x) => x.uid === selected)) selected = site.sections[0] && site.sections[0].uid;
   editLang = site.lang || 'en';
   $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent;
-  save(); rebuildPreview(); renderList(); renderEditor(); histButtons();
+  fillMeta(); save(); rebuildPreview(); renderList(); renderEditor(); histButtons();
   hist.restoring = false;
+}
+// Page title and description are per page language; the site address is one value (D-038).
+function fillMeta() {
+  const d = site.lang === 'he' ? 'rtl' : 'ltr';
+  $('cx-title').value = (site.title && site.title[site.lang]) || ''; $('cx-title').dir = d;
+  $('cx-desc').value = (site.description && site.description[site.lang]) || ''; $('cx-desc').dir = d;
+  $('cx-url').value = site.url || '';
 }
 function undo() { commitHist(); if (!hist.past.length) return false; hist.future.push(hist.cur); restore(hist.past.pop()); page.report(T('cx.undone')); return true; }
 function redo() { commitHist(); if (!hist.future.length) return false; hist.past.push(hist.cur); restore(hist.future.pop()); page.report(T('cx.redone')); return true; }
@@ -129,7 +136,7 @@ function remove(u) {
 }
 function add(type) {
   const def = SECTION_TYPES[type]; if (!def) return;
-  const tpl = Object.values(TEMPLATES).map((t) => t.sections.find((s) => s.type === type)).find(Boolean);
+  const tpl = Object.values(TEMPLATES).map((t) => t.sections.find((s) => s.type === type)).find(Boolean) || SECTION_SAMPLES[type];
   const sec = tpl ? { ...clone(tpl), uid: uid() } : { uid: uid(), type, params: {}, copy: { en: {}, he: {} } };
   const at = Math.max(0, site.sections.findIndex((s) => s.uid === selected) + 1) || site.sections.length;
   site.sections.splice(at, 0, sec);
@@ -340,7 +347,11 @@ async function buildExport() {
 function wireSettings() {
   const lang = $('cx-lang'), theme = $('cx-theme'), accent = $('cx-accent');
   lang.value = site.lang; theme.value = site.theme; accent.value = site.accent;
-  lang.addEventListener('change', () => { site.lang = lang.value; editLang = site.lang; save(); rebuildPreview(); renderList(); renderEditor(); });
+  fillMeta();
+  $('cx-title').addEventListener('input', (e) => { site.title = { ...(site.title || {}), [site.lang]: e.target.value }; save(); });
+  $('cx-desc').addEventListener('input', (e) => { site.description = { ...(site.description || {}), [site.lang]: e.target.value }; save(); });
+  $('cx-url').addEventListener('input', (e) => { site.url = e.target.value.trim(); save(); });
+  lang.addEventListener('change', () => { site.lang = lang.value; editLang = site.lang; fillMeta(); save(); rebuildPreview(); renderList(); renderEditor(); });
   theme.addEventListener('change', () => { site.theme = theme.value; save(); rebuildPreview(); });
   accent.addEventListener('input', () => { site.accent = accent.value; save(); applySiteLook(); });
   $('cx-add').addEventListener('click', () => add($('cx-add-type').value));
@@ -348,7 +359,7 @@ function wireSettings() {
     if (!confirm(T('cx.resetConfirm'))) return;
     site = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); selected = site.sections[1].uid; editLang = site.lang;
     lang.value = site.lang; theme.value = site.theme; accent.value = site.accent;
-    save(); rebuildPreview(); renderList(); renderEditor(); page.report(T('cx.resetDone'));
+    fillMeta(); save(); rebuildPreview(); renderList(); renderEditor(); page.report(T('cx.resetDone'));
   });
   for (const b of document.querySelectorAll('[data-device]')) b.addEventListener('click', () => {
     document.querySelectorAll('[data-device]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));

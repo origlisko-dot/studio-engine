@@ -62,7 +62,9 @@ function validate(o) {
   if (!sections.length) return null;
   const uids = new Set(); for (const s of sections) { while (uids.has(s.uid)) s.uid += 'x'; uids.add(s.uid); }
   return {
-    title: strs(o.title),
+    title: strs(o.title), description: strs(o.description),
+    // The site address is only written into the exported page (canonical, previews); it is never fetched.
+    url: typeof o.url === 'string' && o.url.length <= 300 && /^https?:\/\/[^\s"'<>]+$/i.test(o.url.trim()) ? o.url.trim() : '',
     lang: o.lang === 'he' ? 'he' : 'en', theme: o.theme === 'light' ? 'light' : 'dark',
     accent: typeof o.accent === 'string' && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : '#d8fc83', sections,
   };

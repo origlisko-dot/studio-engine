@@ -9,6 +9,9 @@
         <label class="cx-field"><span data-i18n="cx.theme">Theme</span><select id="cx-theme"><option value="dark" data-i18n="cx.dark">Dark</option><option value="light" data-i18n="cx.light">Light</option></select></label>
         <label class="cx-field cx-field--color"><span data-i18n="cx.accent">Accent</span><input id="cx-accent" type="color" value="#d8fc83"></label>
       </div>
+      <label class="cx-field"><span data-i18n="cx.pageTitle">Page title (browser tab and search results)</span><input id="cx-title" type="text" maxlength="120"></label>
+      <label class="cx-field"><span data-i18n="cx.desc">Description (search results and link previews)</span><textarea id="cx-desc" rows="3" maxlength="320"></textarea></label>
+      <label class="cx-field"><span data-i18n="cx.url">Site address (makes link previews and search work)</span><input id="cx-url" type="url" dir="ltr" inputmode="url" placeholder="https://www.example.co.il"></label>
       <div class="cx-history" role="group" aria-label="History" data-i18n-aria="cx.history"><button id="cx-undo" type="button" class="cx-btn cx-btn--ghost" disabled aria-keyshortcuts="Control+Z Meta+Z" data-i18n="cx.undo">Undo</button><button id="cx-redo" type="button" class="cx-btn cx-btn--ghost" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" data-i18n="cx.redo">Redo</button></div>
     </section>
     <section class="cx-block">

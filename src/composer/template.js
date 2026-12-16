@@ -43,6 +43,9 @@ export const DEMO_TEMPLATE = {
   theme: 'dark',
   accent: '#d8fc83',
   title: { en: 'Sample product page — Studio Engine demo', he: 'עמוד מוצר לדוגמה — הדגמת Studio Engine' },
+  // v0.8 (D-038): what search results and link previews show; the site address makes previews absolute.
+  description: { en: 'Sample description for search results and link previews. Replace it with one or two real sentences about the page.', he: 'תיאור לדוגמה לתוצאות חיפוש ולתצוגה מקדימה של קישורים. החליפו במשפט או שניים אמיתיים על העמוד.' },
+  url: '',
   sections: [
     { uid: 's1', type: 'header', params: {}, copy: {
       en: { brand: 'SAMPLE / BRAND', note: 'Demo template · all copy is sample text' },
@@ -99,6 +102,8 @@ export const LAUNCH_TEMPLATE = {
   theme: 'dark',
   accent: '#9cc4ff',
   title: { en: 'Sample launch page — Studio Engine demo', he: 'עמוד השקה לדוגמה — הדגמת Studio Engine' },
+  description: { en: 'Sample description of a launch page for search results and link previews. Replace it before publishing.', he: 'תיאור לדוגמה של עמוד השקה לתוצאות חיפוש ולתצוגה מקדימה. החליפו לפני פרסום.' },
+  url: '',
   sections: [
     { uid: 'l1', type: 'header', params: {}, copy: {
       en: { brand: 'SAMPLE / LAUNCH', note: 'Launch template · all copy is sample text' },
@@ -141,3 +146,11 @@ export const LAUNCH_TEMPLATE = {
 };
 
 export const TEMPLATES = { demo: DEMO_TEMPLATE, launch: LAUNCH_TEMPLATE };
+
+// Sample copy for section types that no template includes, used when such a section is added.
+// The values are placeholders on purpose: the quality check reports them until they are replaced.
+export const SECTION_SAMPLES = {
+  contact: { uid: 'c1', type: 'contact', params: {}, copy: {
+    en: { heading: 'Contact', body: 'Sample copy: how to reach the business. Replace every detail below with real, checked details.', whatsapp: '000-0000000', whatsappText: 'Hello, I have a question about…', phone: '000-0000000', email: SAMPLE_EMAIL, address: 'Sample street 1, Sample city', hours: 'Sun–Thu 09:00–17:00 (sample)\nFri 09:00–13:00 (sample)' },
+    he: { heading: 'יצירת קשר', body: 'טקסט לדוגמה: איך יוצרים קשר עם העסק. החליפו כל פרט למטה בפרטים אמיתיים ובדוקים.', whatsappText: 'שלום, יש לי שאלה לגבי…', address: 'רחוב לדוגמה 1, עיר לדוגמה', hours: 'א׳–ה׳ 09:00–17:00 (לדוגמה)\nו׳ 09:00–13:00 (לדוגמה)' } } },
+};
