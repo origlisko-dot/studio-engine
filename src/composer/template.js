@@ -151,6 +151,12 @@ export const TEMPLATES = { demo: DEMO_TEMPLATE, launch: LAUNCH_TEMPLATE };
 // The values are placeholders on purpose: the quality check reports them until they are replaced.
 const textSample = (uid, en, he) => ({ uid, type: 'text', params: {}, copy: { en, he } });
 export const SECTION_SAMPLES = {
+  // v0.10 (D-041): the sample notice names every item section 11 lists; it stays labelled as a sample.
+  form: { uid: 'f1', type: 'form', params: {}, copy: {
+    en: { heading: 'Send us a message', body: 'Sample copy: say when you answer, for example within one working day.', whatsapp: '000-0000000', email: '', endpoint: '', privacyLink: '', button: '',
+      privacy: 'Sample notice, replace it: [business name] receives the details you send here in order to answer you. Sending them is voluntary; without them we cannot reply. We do not pass them on to anyone else. You may ask to see the details we hold about you and to correct them: [phone or email].' },
+    he: { heading: 'שלחו לנו הודעה', body: 'טקסט לדוגמה: כתבו מתי אתם עונים, למשל תוך יום עבודה אחד.',
+      privacy: 'הודעה לדוגמה, להחלפה: [שם העסק] מקבל את הפרטים שתשלחו כאן כדי לחזור אליכם. מסירת הפרטים היא מרצון; בלעדיהם לא נוכל לחזור אליכם. איננו מעבירים אותם לאף גורם אחר. אפשר לבקש לעיין בפרטים שלכם שנמצאים אצלנו ולתקן אותם: [טלפון או דוא״ל].' } } },
   text: textSample('t1', { heading: 'Sample heading', body: 'Sample copy. Write a paragraph here; an empty line starts a new one.' }, { heading: 'כותרת לדוגמה', body: 'טקסט לדוגמה. כתבו כאן פסקה; שורה ריקה פותחת פסקה חדשה.' }),
   contact: { uid: 'c1', type: 'contact', params: {}, copy: {
     en: { heading: 'Contact', body: 'Sample copy: how to reach the business. Replace every detail below with real, checked details.', whatsapp: '000-0000000', whatsappText: 'Hello, I have a question about…', phone: '000-0000000', email: SAMPLE_EMAIL, address: 'Sample street 1, Sample city', hours: 'Sun–Thu 09:00–17:00 (sample)\nFri 09:00–13:00 (sample)' },
@@ -193,7 +199,7 @@ export const PAGE_TEMPLATES = {
   contact: {
     slug: 'contact', name: { en: 'Contact', he: 'יצירת קשר' },
     description: { en: 'Sample description of the contact page for search results. Replace it with the real ways to reach you.', he: 'תיאור לדוגמה של עמוד יצירת הקשר לתוצאות חיפוש. החליפו בדרכים האמיתיות ליצור איתכם קשר.' },
-    sections: [SECTION_SAMPLES.contact],
+    sections: [SECTION_SAMPLES.contact, SECTION_SAMPLES.form],
   },
   accessibility: {
     slug: 'accessibility', name: { en: 'Accessibility', he: 'נגישות' },

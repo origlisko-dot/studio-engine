@@ -103,7 +103,7 @@ function viewItems() {
 }
 function mountItem(it, before) {
   const part = it.key === PAGEHEAD ? renderPageHead(it.view.pageName, site.lang)
-    : renderSection(it.sec, site.lang, it.sec.type === 'header' ? { nav: it.view.nav } : {});
+    : renderSection(it.sec, site.lang, { preview: true, ...(it.sec.type === 'header' ? { nav: it.view.nav } : {}) });
   parts.set(it.key, part);
   preview().insertBefore(part.el, before || null);
   if (it.shared) part.el.dataset.shared = 'true';

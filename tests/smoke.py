@@ -2545,6 +2545,135 @@ def test_pages(browser):
     srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_form(browser):
+    """v0.10: the contact form with no server (D-041)."""
+    import io, zipfile, tempfile, shutil
+    from urllib.parse import unquote
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("studioComposer.remove('s4')")  # one 3D view at a time on software GL
+    page.locator('#cx-add-type').select_option('form'); page.locator('#cx-add').click()
+    page.wait_for_function("!!document.querySelector('#cx-site #form form')", timeout=10000)
+    s0 = page.evaluate("[!!document.querySelector('#cx-site #form .cx-form__notset'), document.querySelector('#cx-site #form form').dataset.send]")
+    a0 = page.evaluate(AUDIT_JS)['by'].get('form', {})
+    check('form: with the sample details it says it is not set up, and the check fails it', s0 == [True, 'none'] and a0.get('status') == 'fail', str([s0, a0]))
+    ed = lambda k, v: page.locator(f'#cx-editor [data-copy={k}][data-lang=en]').fill(v)
+    notice = 'Levi Gas receives the details you send here to answer you. Sending them is voluntary; without them we cannot reply. We pass them on to no one. You may see and correct them by phone.'
+    ed('whatsapp', '050-1234567'); ed('privacy', notice)
+    page.wait_for_function("(() => { const f = document.querySelector('#cx-site #form form'); return !!f && f.dataset.send === 'whatsapp' && f.textContent.includes('Levi Gas receives'); })()", timeout=10000)
+    fsel = '#cx-site #form form'
+    page.locator(f'{fsel} button[type=submit]').click()
+    e1 = page.evaluate(f"""(() => {{ const f = document.querySelector('{fsel}'), s = f.querySelector('.cx-form__errors');
+      return {{ shown: !s.hidden, focused: document.activeElement === s, role: s.getAttribute('role'), links: s.querySelectorAll('a').length,
+        invalid: [...f.querySelectorAll('[aria-invalid=true]')].map((n) => n.name), msgs: [...f.querySelectorAll('.cx-form__err:not([hidden])')].map((n) => n.textContent),
+        described: [...f.querySelectorAll('input,textarea')].filter((n) => n.name !== 'website').every((n) => !!document.getElementById(n.getAttribute('aria-describedby'))) }}; }})()""")
+    check('form: sent empty, it lists the three problems in a summary that takes focus, and marks each field with its own message',
+          e1['shown'] and e1['focused'] and e1['role'] == 'alert' and e1['links'] == 3 and e1['invalid'] == ['name', 'phone', 'text'] and len(e1['msgs']) == 3 and e1['described'], str(e1))
+    page.locator(f'{fsel} .cx-form__errors a').first.click()
+    fo = page.evaluate("document.activeElement && document.activeElement.name")
+    page.locator(f'{fsel} [name=name]').fill('Dana')
+    cleared = page.evaluate(f"document.querySelector('{fsel} [name=name]').hasAttribute('aria-invalid')")
+    check('form: a link in the summary moves focus to its field, and a corrected field loses its error while typing', fo == 'name' and cleared is False, str([fo, cleared]))
+    page.locator(f'{fsel} [name=phone]').fill('052-7654321'); page.locator(f'{fsel} [name=text]').fill('Two 12 kg cylinders on Sunday, please.')
+    page.locator(f'{fsel} button[type=submit]').click()
+    w = page.evaluate(f"[document.querySelector('{fsel}').dataset.lastUrl || '', document.querySelector('{fsel} .cx-form__status').textContent]")
+    wtext = unquote(w[0].split('?text=')[1]) if '?text=' in w[0] else ''
+    check('form, WhatsApp: the details become one message for wa.me (Israeli number made international); the composer only says what would open',
+          w[0].startswith('https://wa.me/972501234567?text=') and 'Name: Dana' in wtext and 'Phone: 052-7654321' in wtext and 'Two 12 kg cylinders' in wtext and 'Preview only' in w[1], str([w, wtext]))
+    a1 = page.evaluate(AUDIT_JS)['by']['form']
+    check('form: with a channel and a real privacy notice the check passes and says where messages go', a1['status'] == 'pass' and 'WhatsApp 972501234567' in (a1['detail'] or ''), str(a1))
+
+    mail = 'orders@' + 'levi-gas.co.il'
+    ed('whatsapp', ''); ed('email', mail)
+    page.wait_for_function(f"(() => {{ const f = document.querySelector('{fsel}'); return !!f && f.dataset.send === 'email'; }})()", timeout=10000)
+    page.locator(f'{fsel} [name=name]').fill('Dana'); page.locator(f'{fsel} [name=phone]').fill('052-7654321'); page.locator(f'{fsel} [name=message]').fill('Hello')
+    page.locator(f'{fsel} button[type=submit]').click()
+    m = page.evaluate(f"document.querySelector('{fsel}').dataset.lastUrl || ''")
+    check('form, email: a mailto: link with a subject and the details in the body, one per line', m.startswith(f'mailto:{mail}?subject=') and '&body=' in m and '%0D%0A' in m and 'Dana' in unquote(m), m[:160])
+    ed('email', ''); ed('whatsapp', '050-1234567')
+    page.wait_for_function(f"(() => {{ const f = document.querySelector('{fsel}'); return !!f && f.dataset.send === 'whatsapp'; }})()", timeout=10000)
+
+    page.locator('#cx-add-page-type').select_option('contact'); page.locator('#cx-add-page').click()
+    page.wait_for_function("studioComposer.page !== 'home' && !!document.querySelector('#cx-site #form form')", timeout=15000)
+    page.locator('#cx-sections [data-sec-uid]').nth(1).locator('[data-act=select]').click()
+    page.wait_for_function("!!document.querySelector('#cx-editor [data-copy=endpoint]')", timeout=10000)
+    ed('endpoint', 'http://forms.example.com/f/abc')
+    page.wait_for_function(f"(() => {{ const f = document.querySelector('{fsel}'); return !!f && f.dataset.send === 'bad'; }})()", timeout=10000)
+    ab = page.evaluate(AUDIT_JS)['by']['form']
+    check('form: a form service address without https is refused, never a silent fallback', ab['status'] == 'fail' and any('https://' in f.get('text', '') for f in ab['found']), str(ab))
+    ed('endpoint', 'https://forms.example.com/f/abc'); ed('privacy', notice)
+    page.wait_for_function(f"(() => {{ const f = document.querySelector('{fsel}'); return !!f && f.dataset.send === 'service' && f.textContent.includes('Levi Gas receives'); }})()", timeout=10000)
+    sv = page.evaluate(f"""(() => {{ const f = document.querySelector('{fsel}'); const hp = f.querySelector('.cx-hp');
+      return [!!f.querySelector('[name=email]:not([required])'), !!hp && hp.getAttribute('aria-hidden') === 'true' && hp.querySelector('input').tabIndex === -1]; }})()""")
+    page.locator(f'{fsel} [name=name]').fill('Dana'); page.locator(f'{fsel} [name=phone]').fill('052-7654321'); page.locator(f'{fsel} [name=message]').fill('Hello')
+    page.locator(f'{fsel} button[type=submit]').click()
+    sp_status = page.evaluate(f"document.querySelector('{fsel} .cx-form__status').textContent")
+    a2 = page.evaluate(AUDIT_JS)['by']['form']
+    check('form, service: an optional email field and a hidden field for bots; the preview names the host; the check lists both destinations',
+          sv == [True, True] and 'forms.example.com' in sp_status and a2['status'] == 'pass' and 'forms.example.com' in (a2['detail'] or '') and 'WhatsApp 972501234567' in (a2['detail'] or ''), str([sv, sp_status, a2]))
+
+    page.locator('#cx-pages [data-page-id="home"] [data-act=show-page]').click()
+    page.wait_for_function("studioComposer.page === 'home'", timeout=10000)
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    rd = lambda n: z.read('studio-site/' + n).decode() if 'studio-site/' + n in z.namelist() else ''
+    idx, con = rd('index.html'), rd('contact.html')
+    check('export: without JavaScript the forms still send (wa.me with ?text=, a normal POST to the service) and the browser checks required fields',
+          'action="https://wa.me/972501234567" method="get"' in idx and 'name="text"' in idx and 'action="https://forms.example.com/f/abc" method="post"' in con
+          and 'required=""' in con and 'novalidate' not in con.split('<main')[1].split('</main>')[0], str([len(idx), len(con)]))
+    tmp = tempfile.mkdtemp(prefix='studio-form-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    check('form: no console errors or failed requests in the composer', not errors, str(errors[:4]))
+    ctx.close()  # one 3D page at a time (software GL)
+    serrors, wa_urls, posts = [], [], []
+    sctx, sp = new_page(browser, 1440, 900, serrors)
+    sctx.route('https://wa.me/**', lambda r: (wa_urls.append(r.request.url), r.fulfill(status=200, content_type='text/html', body='<!doctype html><title>wa</title>')))
+
+    def service(r):
+        posts.append((r.request.method, r.request.post_data or ''))
+        r.fulfill(status=200 if len(posts) == 1 else 500, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body='{"ok":true}' if len(posts) == 1 else '{"ok":false}')
+    sctx.route('https://forms.example.com/**', service)
+    sp.goto(url + 'contact.html'); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    sp.locator('#form [name=name]').fill('Dana'); sp.locator('#form [name=phone]').fill('052-7654321'); sp.locator('#form [name=message]').fill('Two cylinders, please.')
+    sp.locator('#form button[type=submit]').click()
+    sp.wait_for_function("['true', 'false'].includes(document.querySelector('#form form').dataset.sent)", timeout=15000)
+    ok1 = sp.evaluate("[document.querySelector('#form form').dataset.sent, document.querySelector('#form .cx-form__status').textContent, document.querySelector('#form [name=name]').value]")
+    body = posts[0][1] if posts else ''
+    check('exported site, service form: the details are POSTed to the service (not the hidden bot field), the form clears and says it was sent',
+          ok1 == ['true', 'Thank you, your message was sent.', ''] and posts and posts[0][0] == 'POST' and 'Dana' in body and '052-7654321' in body and 'Two cylinders' in body and 'name="website"' not in body, str([ok1, posts[:1]]))
+    check('exported site: no console errors, no failed requests before the failure test', not serrors, str(serrors[:4]))
+    sp.locator('#form [name=name]').fill('Dana'); sp.locator('#form [name=phone]').fill('052-7654321'); sp.locator('#form [name=message]').fill('Again')
+    sp.locator('#form button[type=submit]').click()
+    sp.wait_for_function("document.querySelector('#form form').dataset.sent === 'false'", timeout=15000)
+    ko = sp.evaluate("[document.querySelector('#form .cx-form__status').textContent, document.querySelector('#form [name=message]').value, document.querySelector('#form button[type=submit]').disabled]")
+    check('exported site, service form: when the service fails, the form says so, keeps what was typed and can be sent again', ko == ['The message was not sent. Please try again, or contact us directly.', 'Again', False], str(ko))
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    sp.locator('#form [name=name]').fill('Dana'); sp.locator('#form [name=phone]').fill('052-7654321'); sp.locator('#form [name=text]').fill('Two 12 kg cylinders.')
+    sp.locator('#form button[type=submit]').click()
+    try:
+        sp.wait_for_function("location.hostname === 'wa.me'", timeout=15000)
+    except Exception:
+        pass
+    wt = unquote(wa_urls[0].split('?text=')[1]) if wa_urls and '?text=' in wa_urls[0] else ''
+    check('exported site, WhatsApp form: sending opens wa.me with the whole message', bool(wa_urls) and wa_urls[0].startswith('https://wa.me/972501234567?text=') and 'Name: Dana' in wt and 'Two 12 kg cylinders.' in wt, str(wa_urls[:1]))
+    sctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -2566,7 +2695,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()
