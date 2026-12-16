@@ -1,5 +1,5 @@
 <!doctype html><html lang="en" dir="ltr" data-title-key="cx.title"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FORM / Page composer</title><link rel="icon" href="data:,"><link rel="stylesheet" href="src/styles/lab.css"><link rel="stylesheet" href="src/styles/components.css"><link rel="stylesheet" href="src/styles/site.css"><link rel="stylesheet" href="src/styles/composer.css"></head><body class="cx-body-page"><div id="filebanner" class="banner" role="alert" hidden><p lang="en" dir="ltr">This page uses ES modules, which browsers block when opened as a file (file://). Start a local server in this folder: <code>python3 -m http.server 8000</code>, then open <code>http://localhost:8000/composer.html</code></p><p lang="he" dir="rtl">הדף משתמש במודולי ES, ודפדפנים חוסמים אותם בפתיחה כקובץ (file://). הפעילו שרת מקומי: <code>python3 -m http.server 8000</code></p></div><script>if(location.protocol==='file:')document.getElementById('filebanner').hidden=false</script>
-<header><div class="mark">FORM<i>/</i></div><span class="micro" data-i18n="cx.tag">Page composer · v0.8</span><nav aria-label="Pages"><a href="index.html" data-i18n="nav.lab">Lab</a><a href="catalog.html" data-i18n="nav.catalog">Catalog</a><a href="composer.html" aria-current="page" data-i18n="nav.composer">Composer</a></nav><span class="cx-headtools"><button id="reduce" type="button" aria-pressed="false" data-i18n="toolbar.reduce">Reduce motion</button><button id="dir" type="button" aria-pressed="false" data-i18n="toolbar.dir">עברית (RTL)</button></span></header>
+<header><div class="mark">FORM<i>/</i></div><span class="micro" data-i18n="cx.tag">Page composer · v0.9</span><nav aria-label="Pages"><a href="index.html" data-i18n="nav.lab">Lab</a><a href="catalog.html" data-i18n="nav.catalog">Catalog</a><a href="composer.html" aria-current="page" data-i18n="nav.composer">Composer</a></nav><span class="cx-headtools"><button id="reduce" type="button" aria-pressed="false" data-i18n="toolbar.reduce">Reduce motion</button><button id="dir" type="button" aria-pressed="false" data-i18n="toolbar.dir">עברית (RTL)</button></span></header>
 <main class="cx-app">
   <aside class="cx-panel" aria-label="Composer" data-i18n-aria="cx.panel">
     <section class="cx-block">
@@ -14,8 +14,14 @@
       <label class="cx-field"><span data-i18n="cx.url">Site address (makes link previews and search work)</span><input id="cx-url" type="url" dir="ltr" inputmode="url" placeholder="https://www.example.co.il"></label>
       <div class="cx-history" role="group" aria-label="History" data-i18n-aria="cx.history"><button id="cx-undo" type="button" class="cx-btn cx-btn--ghost" disabled aria-keyshortcuts="Control+Z Meta+Z" data-i18n="cx.undo">Undo</button><button id="cx-redo" type="button" class="cx-btn cx-btn--ghost" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" data-i18n="cx.redo">Redo</button></div>
     </section>
-    <section class="cx-block">
-      <h2 class="cx-bh" data-i18n="cx.sections">Sections</h2>
+    <section class="cx-block" aria-labelledby="cx-pages-h">
+      <h2 class="cx-bh" id="cx-pages-h" data-i18n="cx.pages">Pages</h2>
+      <ol id="cx-pages" class="cx-list cx-list--pages"></ol>
+      <div class="cx-add"><label class="cx-sr" for="cx-add-page-type" data-i18n="cx.addPageType">Page type</label><select id="cx-add-page-type"></select><button id="cx-add-page" type="button" class="cx-btn" data-i18n="cx.addPage">Add page</button></div>
+      <div id="cx-page-settings" class="cx-pageset"></div>
+    </section>
+    <section class="cx-block" aria-labelledby="cx-sections-h">
+      <h2 class="cx-bh" id="cx-sections-h">Sections</h2>
       <ol id="cx-sections" class="cx-list"></ol>
       <div class="cx-add"><label class="cx-sr" for="cx-add-type" data-i18n="cx.addType">Section type</label><select id="cx-add-type"></select><button id="cx-add" type="button" class="cx-btn" data-i18n="cx.add">Add section</button></div>
     </section>

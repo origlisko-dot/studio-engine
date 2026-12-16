@@ -1,12 +1,14 @@
 // The page composer (composer.html): pick sections, reorder, edit copy (English / Hebrew)
 // and component params, preview live, and export a standalone static site as a ZIP.
+// v0.9 (D-040): a site can have several pages; the composer edits one page at a time.
 import { registry } from './composer/registry-lite.js';
-import { SECTION_TYPES, SECTION_ORDER } from './composer/sections.js';
-import { renderSection, copyOf, applyLook } from './composer/render.js';
-import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES } from './composer/template.js';
+import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER } from './composer/sections.js';
+import { renderSection, renderPageHead, copyOf, applyLook } from './composer/render.js';
+import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
 import { encodeSite, decodeSite } from './composer/share.js';
-import { auditSite, reportHtml, adjustmentsFrom } from './composer/audit.js';
+import { auditSite, mergeAudits, reportHtml, adjustmentsFrom } from './composer/audit.js';
+import { HOME, MAX_PAGES, pagesOf, pageView, nameOf, slugify, slugProblem, freeSlug, cleanPages, pageOfSection, allSections } from './composer/pages.js';
 import { VERSION } from './registry.js';
 import { initControls } from './controls.js';
 import { t } from './i18n.js';
@@ -19,7 +21,7 @@ const L = () => page.lang();
 const T = (k) => t(L(), k);
 
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(STORE) || 'null'); if (s && Array.isArray(s.sections)) return s; } catch { /* ignore */ }
+  try { const s = JSON.parse(localStorage.getItem(STORE) || 'null'); if (s && Array.isArray(s.sections)) { s.pages = cleanPages(s.pages); return s; } } catch { /* ignore */ }
   return clone(DEMO_TEMPLATE);
 }
 let site = load();
@@ -29,14 +31,21 @@ const fromLink = await decodeSite(location.hash);
 const linkState = !location.hash || /^#?$/.test(location.hash) ? null : fromLink ? 'loaded' : (/^#[sj]=/.test(location.hash) ? 'bad' : null);
 const beforeLink = fromLink ? JSON.stringify(site) : null;
 if (fromLink) { site = fromLink; history.replaceState(null, '', location.pathname + location.search); }
+let currentPage = HOME;
 let selected = site.sections[1] ? site.sections[1].uid : (site.sections[0] && site.sections[0].uid);
 let editLang = site.lang || 'en';
-const parts = new Map(); // uid -> renderSection() result
+const parts = new Map(); // uid (or PAGEHEAD) -> renderSection() result, for the page on screen
+const PAGEHEAD = '__pagehead';
 let saveTimer = 0;
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(site)); } catch { /* quota / private mode */ } }, 200); if (!hist.restoring) record(); }
 
+/** The page being edited, and its sections (the live array). */
+const pg = () => pagesOf(site).find((p) => p.id === currentPage) || pagesOf(site)[0];
+const secs = () => pg().sections;
+const rawPage = () => (site.pages || []).find((p) => p.uid === currentPage) || null;
+
 // ------------------------------------------------------------------ undo / redo (D-028)
-// Snapshots of the whole page JSON. Edits within 400 ms (typing) collapse into one step.
+// Snapshots of the whole site JSON. Edits within 400 ms (typing) collapse into one step.
 const HIST_MAX = 100;
 const hist = { past: beforeLink ? [beforeLink] : [], future: [], cur: JSON.stringify(site), timer: 0, restoring: false };
 function record() { clearTimeout(hist.timer); hist.timer = setTimeout(commitHist, 400); }
@@ -51,10 +60,11 @@ function histButtons() { const u = $('cx-undo'), r = $('cx-redo'); if (u) u.disa
 function restore(json) {
   hist.restoring = true;
   site = JSON.parse(json); hist.cur = json;
-  if (!site.sections.some((x) => x.uid === selected)) selected = site.sections[0] && site.sections[0].uid;
+  if (!pagesOf(site).some((p) => p.id === currentPage)) currentPage = HOME;
+  if (!secs().some((x) => x.uid === selected)) selected = secs()[0] && secs()[0].uid;
   editLang = site.lang || 'en';
   $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent;
-  fillMeta(); save(); rebuildPreview(); renderList(); renderEditor(); histButtons();
+  fillMeta(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor(); histButtons();
   hist.restoring = false;
 }
 // Page title and description are per page language; the site address is one value (D-038).
@@ -75,73 +85,232 @@ const secTitle = (s) => { const c = copyOf(s, site.lang); return c.heading || c.
 
 // ------------------------------------------------------------------ preview
 function applySiteLook() { applyLook(preview(), site, site.lang); }
-function mountPart(sec, before) {
-  const part = renderSection(sec, site.lang);
-  parts.set(sec.uid, part);
+/**
+ * What the preview shows for the current page, in order: the shared header, the page's main heading
+ * (a page without a 3D hero), its sections and the shared footer. Shared parts belong to the home page.
+ */
+function viewItems() {
+  const v = pageView(site, currentPage);
+  const own = new Set(secs().map((s) => s.uid));
+  const ph = !!v.pageName && !v.sections.some((s) => s.type === 'hero3d');
+  const items = [];
+  if (ph && !v.sections.some((s) => s.type === 'header')) items.push({ key: PAGEHEAD, view: v });
+  for (const s of v.sections) {
+    items.push({ key: s.uid, sec: s, shared: !own.has(s.uid), view: v });
+    if (ph && s.type === 'header' && !items.some((i) => i.key === PAGEHEAD)) items.push({ key: PAGEHEAD, view: v });
+  }
+  return items;
+}
+function mountItem(it, before) {
+  const part = it.key === PAGEHEAD ? renderPageHead(it.view.pageName, site.lang)
+    : renderSection(it.sec, site.lang, it.sec.type === 'header' ? { nav: it.view.nav } : {});
+  parts.set(it.key, part);
   preview().insertBefore(part.el, before || null);
-  part.el.addEventListener('click', () => { if (selected !== sec.uid) select(sec.uid, false); }, true);
+  if (it.shared) part.el.dataset.shared = 'true';
+  else if (it.sec) part.el.addEventListener('click', () => { if (selected !== it.sec.uid) select(it.sec.uid, false); }, true);
   return part;
 }
 function rebuildPreview() {
   parts.forEach((p) => p.destroy()); parts.clear();
   preview().replaceChildren();
   applySiteLook();
-  for (const s of site.sections) mountPart(s);
+  for (const it of viewItems()) mountItem(it);
   markSelected();
 }
 function refreshSection(u, full) {
-  const sec = site.sections.find((s) => s.uid === u); const old = parts.get(u);
-  if (!sec) return;
-  if (!full && old && old.patchCopy && old.patchCopy(sec, site.lang)) { markSelected(); return; }
+  const it = viewItems().find((i) => i.key === u); const old = parts.get(u);
+  if (!it || it.shared) return;
+  if (!full && old && old.patchCopy && old.patchCopy(it.sec, site.lang)) { markSelected(); return; }
   const scroller = $('cx-preview'), top = scroller.scrollTop;
   const next = old ? old.el.nextSibling : null;
   if (old) old.destroy();
-  mountPart(sec, next);
+  mountItem(it, next);
   scroller.scrollTop = top;
   markSelected();
 }
-function reorderPreview() { for (const s of site.sections) { const p = parts.get(s.uid); if (p) preview().append(p.el); } }
+/** Re-render the header (its page list) and the page heading after a page was added, renamed or moved. */
+function refreshChrome() {
+  const items = viewItems();
+  if (items.some((i) => i.key === PAGEHEAD) !== parts.has(PAGEHEAD)) { rebuildPreview(); return; }
+  for (const it of items) {
+    if (it.key !== PAGEHEAD && !(it.sec && it.sec.type === 'header')) continue;
+    const old = parts.get(it.key); const next = old ? old.el.nextSibling : null;
+    if (old) old.destroy();
+    mountItem(it, next);
+  }
+  markSelected();
+}
+function reorderPreview() { for (const it of viewItems()) { const p = parts.get(it.key); if (p) preview().append(p.el); } }
 function markSelected() { parts.forEach((p, u) => p.el.toggleAttribute('data-selected', u === selected)); }
+// Links in the preview do not leave the composer: page links open that page here, #anchors scroll.
+function wirePreviewLinks() {
+  preview().addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a || !preview().contains(a)) return;
+    e.preventDefault();
+    if (a.dataset.page) { showPage(a.dataset.page); return; }
+    const href = a.getAttribute('href');
+    if (href.startsWith('#')) { const n = preview().querySelector(`[id="${CSS.escape(href.slice(1))}"]`); if (n) n.scrollIntoView({ block: 'start' }); return; }
+    page.report(`${T('cx.linkHere')}: ${href}`);
+  });
+}
+
+// ------------------------------------------------------------------ pages (D-040)
+function showPage(id, { quiet = false } = {}) {
+  if (!pagesOf(site).some((p) => p.id === id)) id = HOME;
+  currentPage = id;
+  const list = secs();
+  if (!list.some((s) => s.uid === selected)) selected = ((list.find((s) => s.type !== 'header') || list[0]) || {}).uid || null;
+  rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor();
+  $('cx-preview').scrollTop = 0;
+  if (!quiet) page.report(`${T('cx.pageShown')}: ${nameOf(pg(), site.lang)}`);
+}
+function renderPages() {
+  const ol = $('cx-pages'); ol.replaceChildren();
+  const list = pagesOf(site);
+  list.forEach((p, i) => {
+    const cur = p.id === currentPage, name = nameOf(p, site.lang);
+    const li = h('li', { class: 'cx-item', 'data-page-id': p.id, 'aria-current': cur ? 'true' : false });
+    const pick = h('button', { type: 'button', class: 'cx-pick', 'data-act': 'show-page', 'aria-pressed': String(cur) },
+      h('span', { class: 'cx-idx' }, String(i + 1).padStart(2, '0')), h('b', { dir: 'auto' }, name), h('small', { dir: 'ltr' }, p.file));
+    const tools = h('span', { class: 'cx-tools' });
+    if (p.id !== HOME) tools.append(
+      h('button', { type: 'button', class: 'cx-mini', 'data-act': 'page-up', 'aria-label': `${T('cx.pageUp')}: ${name}`, disabled: i === 1 }, '↑'),
+      h('button', { type: 'button', class: 'cx-mini', 'data-act': 'page-down', 'aria-label': `${T('cx.pageDown')}: ${name}`, disabled: i === list.length - 1 }, '↓'),
+      h('button', { type: 'button', class: 'cx-mini', 'data-act': 'page-remove', 'aria-label': `${T('cx.pageRemove')}: ${name}` }, '✕'));
+    li.append(pick, tools); ol.append(li);
+  });
+  $('cx-add-page').disabled = list.length >= MAX_PAGES;
+}
+function renderPageSettings() {
+  const box = $('cx-page-settings'); box.replaceChildren();
+  const raw = rawPage();
+  if (!raw) { box.append(h('p', { class: 'cx-muted' }, T('cx.homeNote'))); return; }
+  const d = site.lang === 'he' ? 'rtl' : 'ltr';
+  const name = h('input', { id: 'cx-page-name', type: 'text', maxlength: '60', dir: d });
+  name.value = (raw.name && raw.name[site.lang]) || '';
+  if (site.lang === 'he' && raw.name && raw.name.en) name.placeholder = raw.name.en;
+  name.addEventListener('input', () => {
+    raw.name = { ...(raw.name || {}), [site.lang]: name.value }; save(); refreshChrome();
+    const b = document.querySelector(`[data-page-id="${raw.uid}"] b`); if (b) b.textContent = nameOf(raw, site.lang);
+  });
+  const slug = h('input', { id: 'cx-page-slug', type: 'text', maxlength: '40', dir: 'ltr', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', 'aria-describedby': 'cx-page-slug-msg' });
+  slug.value = raw.slug;
+  const msg = h('p', { id: 'cx-page-slug-msg', class: 'cx-muted cx-slugmsg', 'aria-live': 'polite' });
+  const where = () => { msg.textContent = `${T('cx.pageAt')}: ${(site.url || '').replace(/\/?$/, '/')}${raw.slug}.html`; msg.classList.remove('cx-err'); slug.removeAttribute('aria-invalid'); };
+  slug.addEventListener('input', () => {
+    const v = slug.value.trim().toLowerCase();
+    const why = slugProblem(site, v, raw.uid);
+    if (!why) {
+      raw.slug = v; save(); refreshChrome(); where();
+      const sm = document.querySelector(`[data-page-id="${raw.uid}"] small`); if (sm) sm.textContent = `${v}.html`;
+      return;
+    }
+    const tip = slugify(v);
+    msg.textContent = T(`cx.slug.${why}`) + (why === 'format' && tip && !slugProblem(site, tip, raw.uid) ? ` ${T('cx.slugTry')}: ${tip}` : '');
+    msg.classList.add('cx-err'); slug.setAttribute('aria-invalid', 'true');
+  });
+  where();
+  const desc = h('textarea', { id: 'cx-page-desc', rows: '3', maxlength: '320', dir: d });
+  desc.value = (raw.description && raw.description[site.lang]) || '';
+  desc.addEventListener('input', () => { raw.description = { ...(raw.description || {}), [site.lang]: desc.value }; save(); });
+  box.append(field(T('cx.pageName'), name, 'cx-page-name'),
+    field(T('cx.pageSlug'), h('span', { class: 'cx-slug', dir: 'ltr' }, h('span', { class: 'cx-muted', 'aria-hidden': 'true' }, '/'), slug, h('span', { class: 'cx-muted', 'aria-hidden': 'true' }, '.html')), 'cx-page-slug'),
+    msg, field(T('cx.pageDesc'), desc, 'cx-page-desc'), h('p', { class: 'cx-muted' }, T('cx.sharedNote')));
+}
+function addPage(type) {
+  const tpl = PAGE_TEMPLATES[type]; if (!tpl) return;
+  if (pagesOf(site).length >= MAX_PAGES) { page.report(T('cx.maxPages')); return; }
+  site.pages = Array.isArray(site.pages) ? site.pages : [];
+  let id = 'p' + Math.random().toString(36).slice(2, 8);
+  while (pagesOf(site).some((p) => p.id === id)) id += 'x';
+  const p = { uid: id, slug: freeSlug(site, tpl.slug), name: clone(tpl.name), description: clone(tpl.description), sections: tpl.sections.map((s) => ({ ...clone(s), uid: uid() })) };
+  let moved = false;
+  if (type === 'accessibility') {
+    // One statement per site: a statement that is already on the site moves here, with its text.
+    for (const q of pagesOf(site)) { const i = q.sections.findIndex((s) => s.type === 'access'); if (i >= 0) { p.sections = [q.sections.splice(i, 1)[0]]; moved = true; break; } }
+  }
+  site.pages.push(p); save();
+  showPage(p.uid, { quiet: true });
+  page.report(`${T('cx.pageAdded')}: ${nameOf(p, site.lang)}${moved ? ` · ${T('cx.statementMoved')}` : ''}`);
+  const b = document.querySelector(`[data-page-id="${p.uid}"] [data-act=show-page]`); if (b) b.focus();
+}
+function removePage(id) {
+  const i = (site.pages || []).findIndex((p) => p.uid === id); if (i < 0) return;
+  const [p] = site.pages.splice(i, 1);
+  save();
+  if (currentPage === id) showPage(HOME, { quiet: true }); else { renderPages(); refreshChrome(); }
+  page.report(`${T('cx.pageRemoved')}: ${nameOf(p, site.lang)}`);
+  const left = document.querySelectorAll('#cx-pages [data-act=show-page]'); const b = left[Math.min(i + 1, left.length - 1)]; if (b) b.focus();
+}
+function movePage(id, d) {
+  const list = site.pages || [], i = list.findIndex((p) => p.uid === id), j = i + d;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  const [p] = list.splice(i, 1); list.splice(j, 0, p);
+  save(); renderPages(); refreshChrome();
+  const btn = document.querySelector(`[data-page-id="${id}"] [data-act="${d < 0 ? 'page-up' : 'page-down'}"]`);
+  (btn && !btn.disabled ? btn : document.querySelector(`[data-page-id="${id}"] [data-act=show-page]`)).focus();
+  page.report(`${T('cx.pageMoved')} ${j + 2}`);
+}
+function wirePages() {
+  $('cx-pages').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    const id = b.closest('[data-page-id]').dataset.pageId, a = b.dataset.act;
+    if (a === 'show-page') showPage(id); else if (a === 'page-up') movePage(id, -1); else if (a === 'page-down') movePage(id, 1); else if (a === 'page-remove') removePage(id);
+  });
+  $('cx-add-page').addEventListener('click', () => addPage($('cx-add-page-type').value));
+}
+function fillPageTypes() {
+  const sel = $('cx-add-page-type'), v = sel.value;
+  sel.replaceChildren(...Object.keys(PAGE_TEMPLATES).map((k) => h('option', { value: k }, T(`cx.pg.${k}`))));
+  if (v) sel.value = v;
+}
 
 // ------------------------------------------------------------------ section list
 function renderList() {
   const ol = $('cx-sections'); ol.replaceChildren();
-  site.sections.forEach((s, i) => {
+  const list = secs();
+  list.forEach((s, i) => {
     const li = h('li', { class: 'cx-item', 'data-sec-uid': s.uid, draggable: 'true', 'aria-current': s.uid === selected ? 'true' : false });
     const pick = h('button', { type: 'button', class: 'cx-pick', 'data-act': 'select', 'aria-pressed': String(s.uid === selected) },
       h('span', { class: 'cx-idx' }, String(i + 1).padStart(2, '0')), h('b', {}, secLabel(s)), h('small', { dir: 'auto' }, secTitle(s)));
     const up = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'up', 'aria-label': `${T('cx.up')}: ${secLabel(s)}`, disabled: i === 0 }, '↑');
-    const down = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'down', 'aria-label': `${T('cx.down')}: ${secLabel(s)}`, disabled: i === site.sections.length - 1 }, '↓');
+    const down = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'down', 'aria-label': `${T('cx.down')}: ${secLabel(s)}`, disabled: i === list.length - 1 }, '↓');
     const del = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'remove', 'aria-label': `${T('cx.remove')}: ${secLabel(s)}` }, '✕');
     li.append(pick, h('span', { class: 'cx-tools' }, up, down, del));
     ol.append(li);
   });
+  const head = $('cx-sections-h'); if (head) head.textContent = currentPage === HOME ? T('cx.sections') : `${T('cx.sections')}: ${nameOf(pg(), site.lang)}`;
 }
 function move(u, d) {
-  const i = site.sections.findIndex((s) => s.uid === u), j = i + d;
-  if (i < 0 || j < 0 || j >= site.sections.length) return;
-  const [s] = site.sections.splice(i, 1); site.sections.splice(j, 0, s);
+  const list = secs(), i = list.findIndex((s) => s.uid === u), j = i + d;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  const [s] = list.splice(i, 1); list.splice(j, 0, s);
   renderList(); reorderPreview(); save();
   const btn = document.querySelector(`[data-sec-uid="${u}"] [data-act="${d < 0 ? 'up' : 'down'}"]`);
   (btn && !btn.disabled ? btn : document.querySelector(`[data-sec-uid="${u}"] [data-act=select]`)).focus();
   page.report(`${T('cx.moved')} ${j + 1}`);
 }
 function remove(u) {
-  const i = site.sections.findIndex((s) => s.uid === u); if (i < 0) return;
-  const [s] = site.sections.splice(i, 1);
+  const list = secs(), i = list.findIndex((s) => s.uid === u); if (i < 0) return;
+  const [s] = list.splice(i, 1);
   const p = parts.get(u); if (p) p.destroy(); parts.delete(u);
-  if (selected === u) selected = site.sections[Math.min(i, site.sections.length - 1)]?.uid || null;
+  if (selected === u) selected = list[Math.min(i, list.length - 1)]?.uid || null;
   renderList(); renderEditor(); save(); markSelected();
+  if (s.type === 'header' || s.type === 'footer' || s.type === 'hero3d') refreshChrome();
   page.report(`${T('cx.removed')}: ${secLabel(s)}`);
 }
 function add(type) {
   const def = SECTION_TYPES[type]; if (!def) return;
   const tpl = Object.values(TEMPLATES).map((t) => t.sections.find((s) => s.type === type)).find(Boolean) || SECTION_SAMPLES[type];
   const sec = tpl ? { ...clone(tpl), uid: uid() } : { uid: uid(), type, params: {}, copy: { en: {}, he: {} } };
-  const at = Math.max(0, site.sections.findIndex((s) => s.uid === selected) + 1) || site.sections.length;
-  site.sections.splice(at, 0, sec);
-  const before = site.sections[at + 1] ? parts.get(site.sections[at + 1].uid)?.el : null;
-  mountPart(sec, before);
+  const list = secs();
+  const at = Math.max(0, list.findIndex((s) => s.uid === selected) + 1) || list.length;
+  list.splice(at, 0, sec);
+  if (type === 'hero3d' && currentPage !== HOME) refreshChrome(); // the page heading gives way to the hero's h1
+  const items = viewItems(), idx = items.findIndex((i) => i.key === sec.uid);
+  const next = items.slice(idx + 1).map((i) => parts.get(i.key)).find(Boolean);
+  if (!parts.has(sec.uid)) mountItem(items[idx], next ? next.el : null);
   select(sec.uid, true); save();
   page.report(`${T('cx.added')}: ${secLabel(sec)}`);
 }
@@ -149,6 +318,13 @@ function select(u, scroll) {
   selected = u; renderList(); renderEditor(); markSelected();
   const p = parts.get(u);
   if (scroll && p) p.el.scrollIntoView({ block: 'start', behavior: 'auto' });
+}
+/** Select a section on any page (the quality check's "Go to section"). */
+function goTo(u) {
+  const id = pageOfSection(site, u);
+  if (id && id !== currentPage) showPage(id, { quiet: true });
+  select(u, true);
+  const b = document.querySelector(`[data-sec-uid="${u}"] [data-act=select]`); if (b) b.focus();
 }
 
 // drag and drop (pointer users; the arrow buttons are the keyboard path)
@@ -166,9 +342,9 @@ function wireList() {
   ol.addEventListener('dragover', (e) => { if (!dragUid) return; e.preventDefault(); const li = e.target.closest('[data-sec-uid]'); ol.querySelectorAll('.is-over').forEach((n) => n.classList.remove('is-over')); if (li) li.classList.add('is-over'); });
   ol.addEventListener('drop', (e) => {
     e.preventDefault(); const li = e.target.closest('[data-sec-uid]'); if (!dragUid || !li) return;
-    const from = site.sections.findIndex((s) => s.uid === dragUid), to = site.sections.findIndex((s) => s.uid === li.dataset.secUid);
+    const list = secs(), from = list.findIndex((s) => s.uid === dragUid), to = list.findIndex((s) => s.uid === li.dataset.secUid);
     if (from < 0 || to < 0 || from === to) return;
-    const [s] = site.sections.splice(from, 1); site.sections.splice(to, 0, s);
+    const [s] = list.splice(from, 1); list.splice(to, 0, s);
     renderList(); reorderPreview(); save();
   });
 }
@@ -181,7 +357,7 @@ function changed(u, immediate) {
   if (immediate) refreshSection(u); else editTimers.set(u, setTimeout(() => { refreshSection(u); renderListTitles(); }, 260));
 }
 function renderListTitles() {
-  for (const s of site.sections) { const sm = document.querySelector(`[data-sec-uid="${s.uid}"] small`); if (sm) sm.textContent = secTitle(s); }
+  for (const s of secs()) { const sm = document.querySelector(`[data-sec-uid="${s.uid}"] small`); if (sm) sm.textContent = secTitle(s); }
 }
 
 function field(label, ctrl, id) { return h('div', { class: 'cx-field' }, h('label', { for: id }, label), ctrl); }
@@ -264,7 +440,7 @@ function paramsEditor(sec) {
 
 function renderEditor() {
   const box = $('cx-editor'); box.replaceChildren();
-  const sec = site.sections.find((s) => s.uid === selected);
+  const sec = secs().find((s) => s.uid === selected);
   if (!sec) { box.append(h('p', { class: 'cx-muted' }, T('cx.none'))); return; }
   box.append(h('h2', { class: 'cx-edtitle' }, secLabel(sec)), copyEditor(sec));
   const pe = paramsEditor(sec); if (pe) box.append(pe);
@@ -272,12 +448,23 @@ function renderEditor() {
 
 // ------------------------------------------------------------------ quality check (D-035)
 let lastAudit = null;
+/** Sections mount their components asynchronously; wait until they are in (or 8 s). */
+const partsReady = () => Promise.race([Promise.all([...parts.values()].map((p) => p.ready)), new Promise((r) => setTimeout(r, 8000))]);
 async function runAudit({ quiet = false } = {}) {
   const btn = $('cx-audit'); btn.disabled = true;
   try {
-    // Sections mount their components asynchronously; check the page once they are in (or after 8 s).
-    await Promise.race([Promise.all([...parts.values()].map((p) => p.ready)), new Promise((r) => setTimeout(r, 8000))]);
-    lastAudit = auditSite(site, preview(), { lang: site.lang });
+    // Every page is checked as it renders (D-040): the page on screen first, then the others, then
+    // back. The results are merged; each finding names its page.
+    const back = currentPage, list = pagesOf(site);
+    const order = [list.find((p) => p.id === back) || list[0], ...list.filter((p) => p.id !== back)];
+    const runs = [];
+    for (const p of order) {
+      if (p.id !== currentPage) { showPage(p.id, { quiet: true }); if (!quiet) page.report(`${T('cx.checkingPage')}: ${nameOf(p, site.lang)}`); }
+      await partsReady();
+      runs.push({ page: { id: p.id, file: p.file, name: { en: nameOf(p, 'en'), he: nameOf(p, 'he') } }, result: auditSite(pageView(site, p.id), preview(), { lang: site.lang, site }) });
+    }
+    if (currentPage !== back) showPage(back, { quiet: true });
+    lastAudit = runs.length > 1 ? mergeAudits(runs) : runs[0].result;
     renderAudit();
     if (!quiet) page.report(`${T('cx.auditDone')}: ${lastAudit.summary.fail} ${T('cx.aFail')} · ${lastAudit.summary.warn} ${T('cx.aWarn')}`);
     return lastAudit;
@@ -290,12 +477,15 @@ function renderAudit() {
   out.append(h('ul', { class: 'cx-audit__sum', 'data-audit-summary': '' },
     h('li', { class: 'is-fail' }, `${s.fail} ${T('cx.aFail')}`), h('li', { class: 'is-warn' }, `${s.warn} ${T('cx.aWarn')}`),
     h('li', {}, `${s.pass} ${T('cx.aPass')}`), h('li', {}, `${s.manual} ${T('cx.aManual')}`)));
+  if (lastAudit.pages) out.append(h('p', { class: 'cx-muted', 'data-audit-pages': '' }, `${T('cx.aPages')}: ${lastAudit.pages.map((p) => p.name[ui] || p.name.en).join(' · ')}`));
+  const known = new Set(allSections(site).map((x) => x.uid));
   const card = (it) => {
     const li = h('li', { class: `cx-a is-${it.status}`, 'data-audit-id': it.id }, h('b', {}, it.title[ui]), it.sc ? h('span', { class: 'sc' }, it.sc) : '');
     if (it.detail) li.append(h('p', {}, it.detail[ui]));
     if (it.found && it.found.length) li.append(h('ul', {}, ...it.found.map((f) => {
       const row = h('li', { dir: 'auto' }, f.text);
-      if (f.uid && site.sections.some((x) => x.uid === f.uid)) { const go = h('button', { type: 'button', class: 'cx-btn cx-go', 'data-go': f.uid }, T('cx.go')); go.addEventListener('click', () => select(f.uid, true)); row.append(go); }
+      if (f.uid && known.has(f.uid)) { const go = h('button', { type: 'button', class: 'cx-btn cx-go', 'data-go': f.uid }, T('cx.go')); go.addEventListener('click', () => goTo(f.uid)); row.append(go); }
+      else if (f.page && f.page !== currentPage) { const go = h('button', { type: 'button', class: 'cx-btn cx-go', 'data-go-page': f.page }, T('cx.goPage')); go.addEventListener('click', () => showPage(f.page)); row.append(go); }
       return row;
     })));
     return li;
@@ -314,34 +504,40 @@ function renderAudit() {
 }
 
 // A still of each 3D hero, taken from the live preview, becomes its poster in the exported page
-// (D-037). WebP where the browser can encode it, else JPEG; at most 1600 px wide.
+// (D-037). WebP where the browser can encode it, else JPEG; at most 1600 px wide. A hero on another
+// page is photographed by showing that page for a moment (D-040).
 async function heroPosters() {
-  const out = {};
-  for (const s of site.sections) {
-    if (s.type !== 'hero3d') continue;
-    const part = parts.get(s.uid);
-    if (!part) continue;
-    // A preview that was just rebuilt (language or theme change) may still be starting its 3D view:
-    // wait for it to settle on an engine, up to 20 s on slow software GL.
-    await part.ready;
-    for (let t = 0; t < 200; t++) {
-      const fe = part.el.querySelector('[data-fe=studio3d]');
-      if (fe && ['three', 'basic', 'error'].includes(fe.dataset.engine)) break;
-      await new Promise((r) => setTimeout(r, 100));
+  const out = {}, back = currentPage;
+  const list = pagesOf(site).filter((p) => p.sections.some((s) => s.type === 'hero3d')).sort((a, b) => (a.id === back ? -1 : b.id === back ? 1 : 0));
+  for (const p of list) {
+    if (p.id !== currentPage) showPage(p.id, { quiet: true });
+    for (const s of p.sections) {
+      if (s.type !== 'hero3d') continue;
+      const part = parts.get(s.uid);
+      if (!part) continue;
+      // A preview that was just rebuilt (language, theme or page change) may still be starting its
+      // 3D view: wait for it to settle on an engine, up to 20 s on slow software GL.
+      await part.ready;
+      for (let i = 0; i < 200; i++) {
+        const fe = part.el.querySelector('[data-fe=studio3d]');
+        if (fe && ['three', 'basic', 'error'].includes(fe.dataset.engine)) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const handle = part.handle();
+      if (!handle || typeof handle.snapshot !== 'function') continue;
+      try {
+        const png = await handle.snapshot({ scale: 1.5 });
+        if (!png) continue;
+        const bmp = await createImageBitmap(png), k = Math.min(1, 1600 / bmp.width);
+        const cv = new OffscreenCanvas(Math.max(1, Math.round(bmp.width * k)), Math.max(1, Math.round(bmp.height * k)));
+        cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close();
+        let blob = await cv.convertToBlob({ type: 'image/webp', quality: 0.82 });
+        if (blob.type !== 'image/webp') blob = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.86 });
+        out[s.uid] = { name: `assets/poster-${s.uid}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`, data: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height };
+      } catch (e) { console.warn('composer: no poster for', s.uid, e); }
     }
-    const handle = part.handle();
-    if (!handle || typeof handle.snapshot !== 'function') continue;
-    try {
-      const png = await handle.snapshot({ scale: 1.5 });
-      if (!png) continue;
-      const bmp = await createImageBitmap(png), k = Math.min(1, 1600 / bmp.width);
-      const cv = new OffscreenCanvas(Math.max(1, Math.round(bmp.width * k)), Math.max(1, Math.round(bmp.height * k)));
-      cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close();
-      let blob = await cv.convertToBlob({ type: 'image/webp', quality: 0.82 });
-      if (blob.type !== 'image/webp') blob = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.86 });
-      out[s.uid] = { name: `assets/poster-${s.uid}.${blob.type === 'image/webp' ? 'webp' : 'jpg'}`, data: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height };
-    } catch (e) { console.warn('composer: no poster for', s.uid, e); }
   }
+  if (currentPage !== back) showPage(back, { quiet: true });
   return out;
 }
 /** The export: the site, a poster per 3D hero and the quality report of this moment. */
@@ -361,15 +557,16 @@ function wireSettings() {
   $('cx-title').addEventListener('input', (e) => { site.title = { ...(site.title || {}), [site.lang]: e.target.value }; save(); });
   $('cx-desc').addEventListener('input', (e) => { site.description = { ...(site.description || {}), [site.lang]: e.target.value }; save(); });
   $('cx-url').addEventListener('input', (e) => { site.url = e.target.value.trim(); save(); });
-  lang.addEventListener('change', () => { site.lang = lang.value; editLang = site.lang; fillMeta(); save(); rebuildPreview(); renderList(); renderEditor(); });
+  lang.addEventListener('change', () => { site.lang = lang.value; editLang = site.lang; fillMeta(); save(); rebuildPreview(); renderPages(); renderPageSettings(); renderList(); renderEditor(); });
   theme.addEventListener('change', () => { site.theme = theme.value; save(); rebuildPreview(); });
   accent.addEventListener('input', () => { site.accent = accent.value; save(); applySiteLook(); });
   $('cx-add').addEventListener('click', () => add($('cx-add-type').value));
   $('cx-reset').addEventListener('click', () => {
     if (!confirm(T('cx.resetConfirm'))) return;
-    site = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); selected = site.sections[1].uid; editLang = site.lang;
+    site = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); site.pages = cleanPages(site.pages);
+    currentPage = HOME; selected = site.sections[1].uid; editLang = site.lang;
     lang.value = site.lang; theme.value = site.theme; accent.value = site.accent;
-    fillMeta(); save(); rebuildPreview(); renderList(); renderEditor(); page.report(T('cx.resetDone'));
+    fillMeta(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor(); page.report(T('cx.resetDone'));
   });
   for (const b of document.querySelectorAll('[data-device]')) b.addEventListener('click', () => {
     document.querySelectorAll('[data-device]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -418,12 +615,19 @@ function wireSettings() {
   });
 }
 function fillAddTypes() {
-  const sel = $('cx-add-type'); const v = sel.value; sel.replaceChildren(...SECTION_ORDER.map((k) => h('option', { value: k }, L() === 'he' ? SECTION_TYPES[k].labelHe : SECTION_TYPES[k].label))); if (v) sel.value = v;
+  // Other pages share the home page's header and footer, so they cannot add their own (D-040).
+  const sel = $('cx-add-type'); const v = sel.value;
+  const order = currentPage === HOME ? SECTION_ORDER : PAGE_SECTION_ORDER;
+  sel.replaceChildren(...order.map((k) => h('option', { value: k }, L() === 'he' ? SECTION_TYPES[k].labelHe : SECTION_TYPES[k].label)));
+  if (v && order.includes(v)) sel.value = v;
 }
 
-page = initControls({ onDir: () => { fillAddTypes(); renderList(); renderEditor(); renderAudit(); }, onTheme: () => {} });
-fillAddTypes(); wireSettings(); wireList(); renderList(); renderEditor(); rebuildPreview(); histButtons();
+page = initControls({ onDir: () => { fillAddTypes(); fillPageTypes(); renderPages(); renderPageSettings(); renderList(); renderEditor(); renderAudit(); }, onTheme: () => {} });
+fillAddTypes(); fillPageTypes(); wireSettings(); wirePages(); wireList(); wirePreviewLinks(); renderPages(); renderPageSettings(); renderList(); renderEditor(); rebuildPreview(); histButtons();
 if (linkState === 'loaded') { save(); page.report(T('cx.shareLoaded')); }
 else if (linkState === 'bad') page.report(T('cx.shareBad'));
-window.studioComposer = { get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: buildExport, audit: runAudit, get lastAudit() { return lastAudit; } };
+window.studioComposer = {
+  get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: buildExport, audit: runAudit, get lastAudit() { return lastAudit; },
+  get page() { return currentPage; }, showPage, addPage, removePage, movePage, goTo,
+};
 document.documentElement.dataset.ready = 'true';

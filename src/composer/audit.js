@@ -8,6 +8,7 @@
 import { parseColor, over, contrast } from './color.js';
 import { SECTION_TYPES } from './sections.js';
 import { copyOf, waNumber, telDigits, isStarNumber } from './render.js';
+import { allSections } from './pages.js';
 
 const M = (en, he) => ({ en, he });
 export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 with the Israeli changes', 'ת״י 5568 חלק 1 (מהדורת 2023), רמה AA: WCAG 2.0 עם השינויים הישראליים');
@@ -123,15 +124,18 @@ const item = (id, group, sc, status, title, detail, found = []) => ({ id, group,
 
 /**
  * Run the automated checks.
- * @param {Object} site  composer state
+ * @param {Object} site  composer state, or one page of it (pageView() in pages.js)
  * @param {HTMLElement} root  the rendered page (sections are .cx-sec[data-uid])
- * @param {{lang:'en'|'he'}} opts
+ * @param {{lang:'en'|'he', site?:Object}} opts  opts.site: the whole site, when `site` is one page of
+ *   it: the statement, contact details, translations and CTAs are then checked across every page.
  * @returns {{date:string, lang:string, items:Object[], summary:{fail:number, warn:number, pass:number, manual:number}}}
  */
-export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
+export function auditSite(site, root, { lang = site.lang || 'en', site: whole = null } = {}) {
   const items = [];
   const secs = site.sections || [];
-  const label = (uid) => { const s = secs.find((x) => x.uid === uid); const d = s && SECTION_TYPES[s.type]; return d ? M(d.label, d.labelHe) : M(uid, uid); };
+  const every = whole ? allSections(whole) : secs;
+  const subpage = !!site.page && site.page !== 'home';
+  const label = (uid) => { const s = every.find((x) => x.uid === uid) || secs.find((x) => x.uid === uid); const d = s && SECTION_TYPES[s.type]; return d ? M(d.label, d.labelHe) : M(uid, uid); };
 
   // ---- automated accessibility checks
   items.push(item('lang', 'a11y', '3.1.1', root.lang === lang && /^(he|en)$/.test(lang) ? 'pass' : 'fail',
@@ -199,7 +203,7 @@ export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
     media.map((n) => ({ uid: uidOf(n), text: n.tagName.toLowerCase() }))));
 
   // ---- the accessibility statement (regulation 35E)
-  const acc = secs.find((s) => s.type === 'access');
+  const acc = every.find((s) => s.type === 'access');
   if (!acc) items.push(item('statement', 'law', '35E', 'fail', M('Accessibility statement', 'הצהרת נגישות'),
     M('Add the "Accessibility statement" section. Regulation 35E requires one, in a prominent place, from anyone who must make the site accessible (an exempt dealer, or a turnover up to ILS 100,000, is exempt).', 'הוסיפו את המקטע "הצהרת נגישות". תקנה 35ה מחייבת הצהרה במקום בולט מכל מי שחייב להנגיש את האתר (עוסק פטור, או מחזור עד 100,000 ₪, פטורים).')));
   else {
@@ -217,10 +221,10 @@ export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
   if (desc && SAMPLE_RE.test(desc)) sample.set('desc', lang === 'he' ? 'תיאור העמוד' : 'Page description');
   items.push(item('sample', 'content', '', sample.size ? 'warn' : 'pass', M('No sample copy left', 'לא נשאר טקסט לדוגמה'),
     sample.size ? M('Replace sample text, figures and contact details with real, checked content before publishing.', 'לפני פרסום החליפו טקסט, מספרים ופרטי קשר לדוגמה בתוכן אמיתי ובדוק.') : null, [...sample].map(([uid, text]) => ({ uid, text }))));
-  const bilingual = secs.some((s) => s.copy && s.copy.he && Object.values(s.copy.he).some((v) => v !== '' && v != null && !(Array.isArray(v) && !v.length)));
+  const bilingual = every.some((s) => s.copy && s.copy.he && Object.values(s.copy.he).some((v) => v !== '' && v != null && !(Array.isArray(v) && !v.length)));
   if (bilingual) {
     const gaps = [];
-    for (const s of secs) {
+    for (const s of every) {
       const def = SECTION_TYPES[s.type]; if (!def) continue;
       const has = (l, k) => { const v = s.copy && s.copy[l] && s.copy[l][k]; return v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length); };
       const miss = def.copy.filter((f) => has('en', f.name) && !has('he', f.name)).map((f) => f.name);
@@ -231,11 +235,12 @@ export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
   }
   // ---- publishing (D-038, D-039)
   items.push(item('description', 'content', '', desc.length >= 50 && desc.length <= 160 ? 'pass' : 'warn', M('A description for search results and link previews', 'תיאור לתוצאות חיפוש ולתצוגה מקדימה של קישורים'),
-    desc ? M(`${desc.length} characters; 50–160 shows best in search results.`, `${desc.length} תווים; 50–160 מוצגים הכי טוב בתוצאות חיפוש.`) : M('Add one or two sentences in the Site settings.', 'הוסיפו משפט או שניים בהגדרות האתר.')));
+    desc ? M(`${desc.length} characters; 50–160 shows best in search results.`, `${desc.length} תווים; 50–160 מוצגים הכי טוב בתוצאות חיפוש.`)
+      : subpage ? M('Add one or two sentences in the page settings (under Pages).', 'הוסיפו משפט או שניים בהגדרות העמוד (תחת "עמודים").') : M('Add one or two sentences in the Site settings.', 'הוסיפו משפט או שניים בהגדרות האתר.')));
   let url = ''; try { const u = new URL(String(site.url || '').trim()); if (/^https?:$/.test(u.protocol)) url = u.href; } catch { /* no address */ }
   items.push(item('site-url', 'content', '', url ? 'pass' : 'warn', M('The site address is set', 'כתובת האתר מוגדרת'),
     url ? M(url, url) : M('Without it there is no canonical address, no sitemap and no preview image when the link is shared.', 'בלעדיה אין כתובת קנונית, אין מפת אתר ואין תמונה בתצוגה המקדימה כשמשתפים את הקישור.')));
-  const contactSec = secs.find((s) => s.type === 'contact');
+  const contactSec = every.find((s) => s.type === 'contact');
   if (contactSec) {
     const c = copyOf(contactSec, lang), bad = [];
     const mail = String(c.email || '').trim(), mailOk = EMAIL_RE.test(mail) && !/@example\.(com|org|net)$/i.test(mail);
@@ -250,7 +255,7 @@ export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
           + (isStarNumber(c.phone) ? ' מספר כוכבית מוצג כטקסט, כי אייפון לא מחייג אותו מקישור: הוסיפו מספר רגיל לכפתור החיוג.' : '')) : null,
       [{ uid: contactSec.uid, text: label(contactSec.uid)[lang] }]));
   }
-  const ctas = secs.filter((s) => s.type === 'cta' && !String(copyOf(s, lang).href || '').trim());
+  const ctas = every.filter((s) => s.type === 'cta' && !String(copyOf(s, lang).href || '').trim());
   items.push(item('cta', 'content', '', ctas.length ? 'warn' : 'pass', M('Call-to-action buttons lead somewhere', 'כפתורי הקריאה לפעולה מובילים ליעד'),
     ctas.length ? M('Add a link (a page, a phone tel:, an email mailto: or an #anchor).', 'הוסיפו קישור (עמוד, טלפון tel:, דוא״ל mailto: או #עוגן).') : null, ctas.map((s) => ({ uid: s.uid, text: label(s.uid)[lang] }))));
 
@@ -292,6 +297,37 @@ export function auditSite(site, root, { lang = site.lang || 'en' } = {}) {
   return { date: new Date().toISOString(), lang, items, summary };
 }
 
+const RANK = { pass: 0, manual: 1, warn: 2, fail: 3 };
+// Checked once for the whole site (they already look at every page), not page by page.
+const SITE_WIDE = new Set(['statement', 'translation', 'site-url', 'contact', 'cta']);
+
+/**
+ * The results of every page of a site as one result (D-040). A page check takes its worst page's
+ * status; its findings are listed with the page they are on, and a page that fails a check without a
+ * finding (no h1, no description) is listed by name. `pages` lists the pages checked.
+ * @param {{page:{id:string, file:string, name:{en:string, he:string}}, result:Object}[]} runs
+ */
+export function mergeAudits(runs) {
+  const first = runs[0].result, lang = first.lang;
+  const items = first.items.map((it0) => {
+    if (SITE_WIDE.has(it0.id) || it0.group === 'engine' || it0.group === 'manual') return it0;
+    const per = runs.map((r) => ({ page: r.page, it: r.result.items.find((x) => x.id === it0.id) })).filter((x) => x.it);
+    const worst = per.reduce((a, b) => (RANK[b.it.status] > RANK[a.it.status] ? b : a));
+    const found = [];
+    for (const { page, it } of per) {
+      if (it.status === 'pass') continue;
+      const name = page.name[lang] || page.name.en;
+      if (it.found && it.found.length) for (const f of it.found) found.push({ ...f, page: page.id, text: `${name}: ${f.text}` });
+      else found.push({ uid: '', page: page.id, text: it.detail ? `${name}: ${it.detail[lang] || it.detail.en}` : name });
+    }
+    const n = per.length;
+    return { ...worst.it, detail: worst.it.status === 'pass' ? M(`All ${n} pages pass.`, `כל ${n} העמודים עוברים.`) : worst.it.detail, found };
+  });
+  const summary = { fail: 0, warn: 0, pass: 0, manual: 0 };
+  for (const it of items) summary[it.status] = (summary[it.status] || 0) + 1;
+  return { date: first.date, lang, items, summary, pages: runs.map((r) => ({ ...r.page, summary: r.result.summary })) };
+}
+
 // Sentences for the statement's "adjustments made" list, each kept only when every check behind it
 // passed: the statement then says what was verified, nothing more (D-036).
 const ADJUSTMENTS = [
@@ -316,13 +352,13 @@ export function reportHtml(result, { site, lang = result.lang, version = '' } = 
   const T = he ? {
     title: 'דוח בדיקת איכות', page: 'עמוד', date: 'תאריך הבדיקה', engine: 'מנוע', standard: 'תקן', disclaimer: 'זה אינו אישור עמידה בתקן ואינו ייעוץ משפטי.',
     note: 'בדיקות אוטומטיות מכסות רק חלק מהתקן. הפריטים בפרק "בדיקות ידניות" חייבים בדיקה של אדם, ומומלץ שאיש/אשת מקצוע בתחום הנגישות יבדקו את האתר לפני שמסתמכים על התוצאה.',
-    summary: 'סיכום', fail: 'לתיקון', warn: 'אזהרות', pass: 'עבר', manual: 'בדיקות ידניות', engine2: 'מובנה במנוע', where: 'איפה', sc: 'סעיף',
+    pages: 'עמודים שנבדקו', summary: 'סיכום', fail: 'לתיקון', warn: 'אזהרות', pass: 'עבר', manual: 'בדיקות ידניות', engine2: 'מובנה במנוע', where: 'איפה', sc: 'סעיף',
     log: 'יומן פניות נגישות', logNote: 'לפי תקנה 35א(ד), סטייה מהתקן אינה הפרה אם תוקנה תוך זמן סביר ולא יאוחר מ-60 יום מקבלת הודעה, ובינתיים יש לתת התאמה חלופית. תיעוד כל פנייה הוא קו ההגנה הראשון. (מידע כללי, לא ייעוץ משפטי.)',
     cols: ['תאריך קבלה', 'מאת', 'מה דווח', 'התאמה חלופית בינתיים', 'תוקן בתאריך', 'הערות'],
   } : {
     title: 'Quality check report', page: 'Page', date: 'Checked on', engine: 'Engine', standard: 'Standard', disclaimer: 'This is not a certificate of compliance and not legal advice.',
     note: 'Automated checks cover only part of the standard. The items under "Manual checks" need a person, and an accessibility professional should review the site before you rely on the result.',
-    summary: 'Summary', fail: 'To fix', warn: 'Warnings', pass: 'Passed', manual: 'Manual checks', engine2: 'Built into the engine', where: 'Where', sc: 'Ref.',
+    pages: 'Pages checked', summary: 'Summary', fail: 'To fix', warn: 'Warnings', pass: 'Passed', manual: 'Manual checks', engine2: 'Built into the engine', where: 'Where', sc: 'Ref.',
     log: 'Accessibility request log', logNote: 'Under regulation 35A(d), a deviation from the standard is not a breach if it is fixed within a reasonable time and no later than 60 days from receiving a notice; meanwhile an alternative arrangement must be offered. A record of each request is the first line of defence. (General information, not legal advice.)',
     cols: ['Received on', 'From', 'What was reported', 'Interim arrangement', 'Fixed on', 'Notes'],
   };
@@ -338,6 +374,7 @@ export function reportHtml(result, { site, lang = result.lang, version = '' } = 
 <h1>${esc(T.title)}</h1>
 <p class="meta">${esc(T.page)}: ${esc(title)} · ${esc(T.date)}: ${esc(new Date(result.date).toLocaleString(he ? 'he-IL' : 'en-GB'))} · ${esc(T.engine)}: Studio Engine ${esc(version)}</p>
 <p class="meta">${esc(T.standard)}: ${esc(L(STANDARD))}</p>
+${result.pages ? `<p class="meta">${esc(T.pages)}: ${result.pages.map((p) => `${esc(p.name[he ? 'he' : 'en'] || p.name.en)} (${esc(p.file)})`).join(' · ')}</p>` : ''}
 <p class="note"><strong>${esc(T.disclaimer)}</strong> ${esc(T.note)}</p>
 <h2>${esc(T.summary)}</h2>
 <ul><li>${esc(T.fail)}: ${result.summary.fail}</li><li>${esc(T.warn)}: ${result.summary.warn}</li><li>${esc(T.pass)}: ${result.summary.pass}</li><li>${esc(T.manual)}: ${result.summary.manual}</li></ul>

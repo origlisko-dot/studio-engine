@@ -2,6 +2,7 @@
 // and base64url-encoded. The fragment never reaches a server, so nothing is uploaded (D-029).
 // Older browsers without CompressionStream fall back to uncompressed JSON (#j=…).
 import { SECTION_TYPES } from './sections.js';
+import { cleanPages } from './pages.js';
 
 const b64url = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64url = (str) => { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
@@ -55,17 +56,20 @@ function validate(o) {
   const here = (v) => { try { const u = new URL(v, location.href); return /^https?:$/.test(u.protocol) && u.origin === location.origin; } catch { return false; } };
   const safeParams = (p) => Object.fromEntries(Object.entries(plain(p)).filter(([, v]) => typeof v !== 'string' || here(v)));
   const strs = (t) => Object.fromEntries(Object.entries(plain(t)).filter(([k, v]) => (k === 'en' || k === 'he') && typeof v === 'string'));
-  const sections = o.sections.filter((s) => s && typeof s === 'object' && SECTION_TYPES[s.type]).slice(0, 40).map((s, i) => ({
+  const cleanSections = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s === 'object' && SECTION_TYPES[s.type]).slice(0, 40).map((s, i) => ({
     type: s.type, uid: typeof s.uid === 'string' && /^[\w-]{1,24}$/.test(s.uid) ? s.uid : `s${i}x${Math.random().toString(36).slice(2, 6)}`,
     copy: { en: plain(plain(s.copy).en), he: plain(plain(s.copy).he) }, params: safeParams(s.params),
   }));
+  const sections = cleanSections(o.sections);
   if (!sections.length) return null;
-  const uids = new Set(); for (const s of sections) { while (uids.has(s.uid)) s.uid += 'x'; uids.add(s.uid); }
+  // Other pages (D-040): the same rules for their sections, plus a usable, unique address each.
+  const pages = cleanPages(o.pages, cleanSections);
+  const uids = new Set(); for (const s of [...sections, ...pages.flatMap((p) => p.sections)]) { while (uids.has(s.uid)) s.uid += 'x'; uids.add(s.uid); }
   return {
     title: strs(o.title), description: strs(o.description),
     // The site address is only written into the exported page (canonical, previews); it is never fetched.
     url: typeof o.url === 'string' && o.url.length <= 300 && /^https?:\/\/[^\s"'<>]+$/i.test(o.url.trim()) ? o.url.trim() : '',
     lang: o.lang === 'he' ? 'he' : 'en', theme: o.theme === 'light' ? 'light' : 'dark',
-    accent: typeof o.accent === 'string' && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : '#d8fc83', sections,
+    accent: typeof o.accent === 'string' && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : '#d8fc83', sections, pages,
   };
 }

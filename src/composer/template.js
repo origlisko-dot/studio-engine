@@ -149,8 +149,59 @@ export const TEMPLATES = { demo: DEMO_TEMPLATE, launch: LAUNCH_TEMPLATE };
 
 // Sample copy for section types that no template includes, used when such a section is added.
 // The values are placeholders on purpose: the quality check reports them until they are replaced.
+const textSample = (uid, en, he) => ({ uid, type: 'text', params: {}, copy: { en, he } });
 export const SECTION_SAMPLES = {
+  text: textSample('t1', { heading: 'Sample heading', body: 'Sample copy. Write a paragraph here; an empty line starts a new one.' }, { heading: 'כותרת לדוגמה', body: 'טקסט לדוגמה. כתבו כאן פסקה; שורה ריקה פותחת פסקה חדשה.' }),
   contact: { uid: 'c1', type: 'contact', params: {}, copy: {
     en: { heading: 'Contact', body: 'Sample copy: how to reach the business. Replace every detail below with real, checked details.', whatsapp: '000-0000000', whatsappText: 'Hello, I have a question about…', phone: '000-0000000', email: SAMPLE_EMAIL, address: 'Sample street 1, Sample city', hours: 'Sun–Thu 09:00–17:00 (sample)\nFri 09:00–13:00 (sample)' },
     he: { heading: 'יצירת קשר', body: 'טקסט לדוגמה: איך יוצרים קשר עם העסק. החליפו כל פרט למטה בפרטים אמיתיים ובדוקים.', whatsappText: 'שלום, יש לי שאלה לגבי…', address: 'רחוב לדוגמה 1, עיר לדוגמה', hours: 'א׳–ה׳ 09:00–17:00 (לדוגמה)\nו׳ 09:00–13:00 (לדוגמה)' } } },
+};
+
+// v0.9 (D-040): pages that can be added to a site, each with labelled sample copy. The composer gives
+// every section a fresh uid. The accessibility page takes over a statement that is already on the
+// site instead of adding a second one.
+export const PAGE_TEMPLATES = {
+  about: {
+    slug: 'about', name: { en: 'About', he: 'אודות' },
+    description: { en: 'Sample description of the About page for search results. Replace it with one or two real sentences.', he: 'תיאור לדוגמה של עמוד האודות לתוצאות חיפוש. החליפו במשפט או שניים אמיתיים.' },
+    sections: [
+      textSample('a1', { heading: 'Who we are (sample)', body: 'Sample copy: who you are, what you do and where you work. Replace it with your own story.\n\nSample copy: a second paragraph, for example how long you have been in the trade and what customers can expect.' },
+        { heading: 'מי אנחנו (לדוגמה)', body: 'טקסט לדוגמה: מי אתם, מה אתם עושים ואיפה אתם עובדים. החליפו בסיפור שלכם.\n\nטקסט לדוגמה: פסקה שנייה, למשל כמה זמן אתם בתחום ומה לקוחות יכולים לצפות לקבל.' }),
+      { uid: 'a2', type: 'quote', params: {}, copy: {
+        en: { text: 'Sample quote. Replace it with a real, approved quote from a customer, or remove this section.', cite: 'Placeholder name, placeholder city' },
+        he: { text: 'ציטוט לדוגמה. החליפו בציטוט אמיתי ומאושר של לקוח, או מחקו את המקטע.', cite: 'שם לדוגמה, עיר לדוגמה' } } },
+    ],
+  },
+  services: {
+    slug: 'services', name: { en: 'Services', he: 'שירותים' },
+    description: { en: 'Sample description of the services page for search results. Replace it with one or two real sentences.', he: 'תיאור לדוגמה של עמוד השירותים לתוצאות חיפוש. החליפו במשפט או שניים אמיתיים.' },
+    sections: [
+      { uid: 'v1', type: 'features', params: {}, copy: {
+        en: { heading: 'What we do (sample)', items: [
+          { title: 'Sample service one', body: 'Sample copy: what the service is and who it is for.' },
+          { title: 'Sample service two', body: 'Sample copy: keep each description short and specific.' },
+          { title: 'Sample service three', body: 'Sample copy: say what is included, not what is promised.' }] },
+        he: { heading: 'מה אנחנו עושים (לדוגמה)', items: [
+          { title: 'שירות לדוגמה אחד', body: 'טקסט לדוגמה: מה השירות ולמי הוא מתאים.' },
+          { title: 'שירות לדוגמה שני', body: 'טקסט לדוגמה: כל תיאור קצר וספציפי.' },
+          { title: 'שירות לדוגמה שלישי', body: 'טקסט לדוגמה: כתבו מה כלול, לא מה מובטח.' }] } } },
+      { uid: 'v2', type: 'cta', params: {}, copy: {
+        en: { heading: 'Sample call to action', body: 'Sample copy. Point the button at your contact page, for example contact.html.', button: 'Sample button', href: '' },
+        he: { heading: 'קריאה לפעולה לדוגמה', body: 'טקסט לדוגמה. חברו את הכפתור לעמוד יצירת הקשר, למשל contact.html.', button: 'כפתור לדוגמה', href: '' } } },
+    ],
+  },
+  contact: {
+    slug: 'contact', name: { en: 'Contact', he: 'יצירת קשר' },
+    description: { en: 'Sample description of the contact page for search results. Replace it with the real ways to reach you.', he: 'תיאור לדוגמה של עמוד יצירת הקשר לתוצאות חיפוש. החליפו בדרכים האמיתיות ליצור איתכם קשר.' },
+    sections: [SECTION_SAMPLES.contact],
+  },
+  accessibility: {
+    slug: 'accessibility', name: { en: 'Accessibility', he: 'נגישות' },
+    description: { en: 'The accessibility statement of this site: what was made accessible, known limitations, and how to reach us about accessibility.', he: 'הצהרת הנגישות של האתר: מה הונגש, מגבלות ידועות ואיך פונים אלינו בנושא נגישות.' },
+    sections: [accessSection('x1')],
+  },
+  blank: {
+    slug: 'page', name: { en: 'New page', he: 'עמוד חדש' }, description: { en: '', he: '' },
+    sections: [SECTION_SAMPLES.text],
+  },
 };

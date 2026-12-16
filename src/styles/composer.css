@@ -82,3 +82,11 @@
 .cx-a ul{margin:6px 0 0;padding-inline-start:16px}
 .cx-a li{margin:2px 0}
 .cx-a .cx-go{font-size:11px;padding:4px 9px;margin-inline-start:6px}
+/* v0.9 (D-040): pages */
+.cx-pageset{display:grid;gap:10px;margin-top:12px}
+.cx-pageset:empty{display:none}
+.cx-slug{display:flex;align-items:center;gap:4px}
+.cx-slug input{flex:1;min-width:0}
+.cx-slugmsg{overflow-wrap:anywhere}
+.cx-slugmsg.cx-err{color:#ff9d8a}
+.cx-preview .cx-sec[data-shared]{cursor:default}
