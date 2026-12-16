@@ -31,6 +31,7 @@ import { mount as mountBasic } from './webgl.js';
  * @property {boolean} finalRender     Start in progressive final-render mode.
  * @property {number} samples          Samples accumulated by final render.
  * @property {number} videoSeconds     Length of the turntable video export (one full turn).
+ * @property {number} videoFps         Frame rate of the turntable video export.
  * @property {string} modelSrc         URL of a .glb to show (same origin); used when shape is 'model'.
  * @property {boolean} allowDrop       Accept a dropped / chosen .glb file.
  * @property {boolean} applyMaterialToModel  Replace a loaded model's materials with the chosen preset.
@@ -95,6 +96,7 @@ export const meta = {
     { name: 'finalRender', kind: 'boolean', type: 'boolean', default: false, description: 'Start in final-render mode (accumulates samples while the view is still; pauses the turntable).' },
     { name: 'samples', kind: 'number', type: 'number', default: 64, min: 4, max: 512, step: 4, description: 'Samples accumulated by final render.' },
     { name: 'videoSeconds', kind: 'number', type: 'number', default: 6, min: 1, max: 20, step: 1, description: 'Length of the turntable video export (one full turn).' },
+    { name: 'videoFps', kind: 'number', type: 'number', default: 30, min: 12, max: 60, step: 1, description: 'Frame rate of the turntable video export. Every frame is rendered, so a higher rate takes longer to export on a slow GPU.' },
     { name: 'modelSrc', kind: 'string', type: 'string', default: '', description: "Same-origin URL of a .glb file, shown when shape is 'model'." },
     { name: 'allowDrop', kind: 'boolean', type: 'boolean', default: true, description: 'Accept a dropped or chosen .glb file (read locally, never uploaded).' },
     { name: 'applyMaterialToModel', kind: 'boolean', type: 'boolean', default: false, description: "Replace a loaded model's own materials with the chosen preset." },
@@ -106,7 +108,7 @@ export const meta = {
 };
 
 const BASIC_SHAPE = { cylinder: 'bottle', bottle: 'bottle', vase: 'vase', capsule: 'capsule', torus: 'torus', knot: 'torus', sphere: 'capsule', model: 'bottle' };
-const BASIC_MAT = { glass: 'glass', metal: 'metal', brushed: 'metal', gold: 'metal', iridescent: 'metal', carpaint: 'satin', satin: 'satin', ceramic: 'clay', rubber: 'clay', fabric: 'clay', clay: 'clay' };
+const BASIC_MAT = { glass: 'glass', frosted: 'glass', metal: 'metal', brushed: 'metal', gold: 'metal', iridescent: 'metal', obsidian: 'metal', carpaint: 'satin', pearl: 'satin', satin: 'satin', ceramic: 'clay', rubber: 'clay', fabric: 'clay', clay: 'clay' };
 
 function autoTier() {
   const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 8;
@@ -134,7 +136,8 @@ export function mount(el, params) {
     const videoBtn = h('button', { type: 'button', class: 'fe-studio3d__video' }, ui.exportVideo);
     const fileInput = h('input', { type: 'file', accept: '.glb,model/gltf-binary', class: 'fe-sr', tabindex: '-1', 'aria-hidden': 'true' });
     const loadBtn = h('button', { type: 'button', class: 'fe-studio3d__load' }, ui.load);
-    const tools = h('div', { class: 'fe-studio3d__tools' }, orbitBtn, finalBtn, exportBtn, ...(typeof MediaRecorder === 'function' ? [videoBtn] : []), ...(p.allowDrop ? [loadBtn, fileInput] : []));
+    const canRecord = typeof VideoEncoder === 'function' || typeof MediaRecorder === 'function';
+    const tools = h('div', { class: 'fe-studio3d__tools' }, orbitBtn, finalBtn, exportBtn, ...(canRecord ? [videoBtn] : []), ...(p.allowDrop ? [loadBtn, fileInput] : []));
     const dropHint = h('div', { class: 'fe-studio3d__drop', 'aria-hidden': 'true' }, ui.drop);
     const select = (name, values, prefix, value) => {
       const s = h('select', { 'data-control': name, 'aria-label': ui[name] });
@@ -281,8 +284,8 @@ export function mount(el, params) {
       const ac = new AbortController(); scope.add(() => ac.abort());
       [videoBtn, exportBtn, finalBtn, orbitBtn].forEach((b) => { b.disabled = true; });
       el.dataset.recording = 'true';
-      recording = stage.recordTurntable({ seconds: o.seconds || p.videoSeconds, signal: ac.signal, onProgress: (x) => say(fmt(ui.recording, { pct: Math.round(x * 100) })) })
-        .then((r) => { if (!scope.disposed) say(fmt(ui.videoDone, { s: r.seconds, fps: r.fps.toFixed(0) })); return r; })
+      recording = stage.recordTurntable({ seconds: o.seconds || p.videoSeconds, fps: o.fps || p.videoFps, signal: ac.signal, onProgress: (x) => say(fmt(ui.recording, { pct: Math.round(x * 100) })) })
+        .then((r) => { if (!scope.disposed) say(fmt(ui.videoDone, { s: Number(r.seconds.toFixed(2)), fps: r.fps.toFixed(0) })); return r; })
         .catch((e) => { if (!scope.disposed) say(e.message === 'video-unsupported' ? ui.videoUnsupported : ui.videoFailed); return null; })
         .finally(() => { recording = null; delete el.dataset.recording; [videoBtn, exportBtn, finalBtn, orbitBtn].forEach((b) => { b.disabled = false; }); if (loop) loop.invalidate(); });
       return recording;
@@ -350,13 +353,17 @@ export function mount(el, params) {
 
     function api() {
       return {
-        /** @returns {Promise<Blob|null>} PNG of the current view at `scale`× resolution. */
+        /** @returns {Promise<Blob|null>} PNG of the current view at `scale`× resolution (null while a video records). */
         snapshot: async (o) => {
-          if (!stage) return null;
+          if (!stage || stage.recording) return null;
           try { return await stage.snapshot(o); }
           finally { if (loop) loop.invalidate(); }
         },
-        /** Record a 360° turntable video. @returns {Promise<{blob:Blob, mime:string, frames:number, seconds:number, fps:number}|null>} */
+        /**
+         * Record a 360° turntable video ({seconds, fps} override videoSeconds / videoFps). Resolves null
+         * when the browser cannot record or nothing was recorded (the status line says why).
+         * @returns {Promise<{blob:Blob, mime:string, method:'webcodecs'|'mediarecorder', frames:number, seconds:number, fps:number, width:number, height:number}|null>}
+         */
         recordVideo: (o) => recordVideo(o),
         /** Load a GLB from an ArrayBuffer (e.g. from your own uploader). */
         loadModel: (buf, name = 'model.glb') => loadBuffer(buf, name),

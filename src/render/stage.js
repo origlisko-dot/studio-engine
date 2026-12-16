@@ -17,6 +17,7 @@ import { ShaderPass } from '../../vendor/three/addons/postprocessing/ShaderPass.
 import { CopyShader } from '../../vendor/three/addons/shaders/CopyShader.js';
 import { HorizontalBlurShader } from '../../vendor/three/addons/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from '../../vendor/three/addons/shaders/VerticalBlurShader.js';
+import { webmFile } from './webm.js';
 
 export const REVISION = THREE.REVISION;
 
@@ -308,6 +309,26 @@ function createContactShadow(renderer, size = 4.2, res = 512, height = 1.1) {
   };
 }
 
+// ---------------------------------------------------------------- video export (D-033)
+// VP9 levels: [max picture size, max luma samples per second, level]. The encoder is told the
+// smallest level that fits the clip, so a strict encoder does not refuse a large canvas.
+const VP9_LEVELS = [[36864, 829440, '10'], [73728, 2764800, '11'], [122880, 4608000, '20'], [245760, 9216000, '21'], [552960, 20736000, '30'], [983040, 36864000, '31'],
+  [2228224, 83558400, '40'], [2228224, 160432128, '41'], [8912896, 311951360, '50'], [8912896, 588251136, '51'], [8912896, 1176502272, '52'], [35651584, 1176502272, '60'], [35651584, 2353004544, '61']];
+const vp9Codec = (w, h, fps) => { const px = w * h, l = VP9_LEVELS.find(([size, rate]) => px <= size && px * fps <= rate); return `vp09.00.${l ? l[2] : '62'}.08`; };
+/**
+ * The first WebCodecs config (VP9, then VP8) this browser can encode, or null. 'realtime' picks the
+ * encoder's fast settings: about 4× faster than 'quality' for VP9 at the same size (measured, D-033).
+ */
+async function videoEncoderConfig(width, height, fps, bitrate) {
+  if (typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function') return null;
+  for (const codec of [vp9Codec(width, height, fps), 'vp8']) {
+    const config = { codec, width, height, bitrate, framerate: fps, latencyMode: 'realtime' };
+    try { if ((await VideoEncoder.isConfigSupported(config)).supported) return config; } catch { /* try the next codec */ }
+  }
+  return null;
+}
+const nextTask = () => new Promise((r) => setTimeout(r, 0));
+
 // ---------------------------------------------------------------- the stage
 export const CAMERAS = ['threequarter', 'front', 'hero', 'high', 'close'];
 const CAM = {
@@ -546,6 +567,8 @@ export function createStage(container, opts) {
     controls.update();
   }
   function resize(w, h, force) {
+    // A recording keeps one frame size from start to end; the last size asked for is applied after it.
+    if (state.recording) { state.pendingSize = [w, h, force || (state.pendingSize && state.pendingSize[2])]; return false; }
     const dpr = Math.min(window.devicePixelRatio || 1, state.maxDpr, TIERS[tier].dpr);
     if (!force && w === state.w && h === state.h && dpr === state.dpr) return false;
     const prevFit = state.center ? state.fit : 0;
@@ -616,11 +639,74 @@ export function createStage(container, opts) {
     return blob;
   }
   /**
-   * Record a 360° turntable of the current view as a video (D-031). The product turns by elapsed
-   * wall-clock time, so the clip always lasts `seconds` and makes one full turn; a slow GPU gives
-   * fewer frames (choppier), not a slower video. Resolves { blob, mime, frames, seconds, fps }.
+   * Record one 360° turn of the current view as a video (D-031, D-033). Resolves
+   * { blob, mime, method, frames, seconds, fps, width, height }; rejects with 'video-unsupported',
+   * 'video-empty', 'video-busy' or 'aborted'. Orbit input, the turntable and final-render
+   * accumulation are paused while it runs and restored afterwards.
    */
-  async function recordTurntable({ seconds = 6, fps = 30, bitrate = 8e6, onProgress, signal } = {}) {
+  async function recordTurntable({ seconds = 6, fps = 30, bitrate = 8e6, maxSize = 2560, onProgress, signal } = {}) {
+    if (state.recording) throw new Error('video-busy');
+    const rot0 = product.rotation.y, turn0 = state.turntable, accum0 = accum.active, dpr0 = state.dpr, input0 = controls.enabled;
+    state.turntable = 0; accum.active = false; controls.enabled = false; state.recording = true;
+    // A very large canvas (ultra tier on a wide screen) is recorded at a lower pixel ratio.
+    const dpr = Math.min(dpr0, maxSize / Math.max(state.w, state.h));
+    if (dpr < dpr0) { renderer.setPixelRatio(dpr); renderer.setSize(state.w, state.h, false); state.dpr = dpr; buildComposer(); accum.active = false; }
+    const renderAt = (x) => {
+      product.rotation.y = rot0 + x * Math.PI * 2; state.contactDirty = true;
+      controls.update(0);
+      if (state.contactOn) { contact.render(scene, [cove, key]); state.contactDirty = false; }
+      composer.render(0);
+    };
+    try {
+      // Video codecs want even dimensions, so an odd last row or column of the canvas is left out.
+      const config = await videoEncoderConfig(canvas.width & ~1, canvas.height & ~1, fps, bitrate);
+      return config ? await encodeFrames(config, renderAt, { seconds, fps, signal, onProgress }) : await recordRealtime(renderAt, { seconds, fps, bitrate, signal, onProgress });
+    } finally {
+      product.rotation.y = rot0; state.turntable = turn0; accum.active = accum0; controls.enabled = input0;
+      state.recording = false; state.contactDirty = true; state.dirty = true;
+      const pending = state.pendingSize; state.pendingSize = null;
+      if (state.dpr !== dpr0 || pending) { state.dpr = dpr0; resize(pending ? pending[0] : state.w, pending ? pending[1] : state.h, true); }
+    }
+  }
+  // WebCodecs path: each frame is rendered at its exact angle and timestamp, and the encoder is flushed
+  // before the file is written, so the clip is complete and smooth however slow the GPU is (a slow GPU
+  // only takes longer). Frame i shows i/n of a turn, so the clip loops without a repeated frame.
+  async function encodeFrames(config, renderAt, { seconds, fps, signal, onProgress }) {
+    const n = Math.max(2, Math.round(seconds * fps)), keyEvery = Math.max(1, Math.round(fps * 2));
+    const frames = []; let failure = null;
+    const encoder = new VideoEncoder({
+      output: (chunk) => { const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); frames.push({ data, timestamp: chunk.timestamp, key: chunk.type === 'key' }); },
+      error: (e) => { failure = failure || e; },
+    });
+    try {
+      encoder.configure(config);
+      const visibleRect = { x: 0, y: 0, width: config.width, height: config.height };
+      for (let i = 0; i < n; i++) {
+        if (signal && signal.aborted) throw new Error('aborted');
+        if (failure) throw failure;
+        renderAt(i / n);
+        // Read the canvas right after drawing, before the browser presents (and clears) it.
+        const frame = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps), visibleRect });
+        encoder.encode(frame, { keyFrame: i % keyEvery === 0 });
+        frame.close();
+        if (onProgress) onProgress((i + 1) / n);
+        // Give the page a turn after every frame, and let the encoder catch up before queueing more.
+        do { await nextTask(); } while (encoder.encodeQueueSize > 2 && !failure && !(signal && signal.aborted));
+      }
+      await encoder.flush();
+      if (failure) throw failure;
+    } finally { if (encoder.state !== 'closed') encoder.close(); }
+    if (!frames.length) throw new Error('video-empty');
+    const vp9 = config.codec.startsWith('vp09');
+    return {
+      blob: webmFile({ codec: vp9 ? 'vp9' : 'vp8', width: config.width, height: config.height, fps, frames }),
+      mime: `video/webm;codecs=${vp9 ? 'vp9' : 'vp8'}`, method: 'webcodecs', frames: frames.length, seconds: n / fps, fps, width: config.width, height: config.height,
+    };
+  }
+  // Fallback for browsers without WebCodecs VP9/VP8: MediaRecorder in real time. The turn follows
+  // wall-clock time, so a slow GPU gives fewer frames; the browser may also drop frames while its
+  // encoder starts, and an empty result is reported as an error, never as a saved video.
+  async function recordRealtime(renderAt, { seconds, fps, bitrate, signal, onProgress }) {
     if (typeof MediaRecorder !== 'function' || !canvas.captureStream) throw new Error('video-unsupported');
     const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
     if (!mime) throw new Error('video-unsupported');
@@ -628,8 +714,6 @@ export function createStage(container, opts) {
     const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
     const chunks = []; rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     const stopped = new Promise((res) => { rec.onstop = res; });
-    const rot0 = product.rotation.y, turn0 = state.turntable, accum0 = accum.active;
-    state.turntable = 0; accum.active = false; state.recording = true;
     let frames = 0;
     rec.start(250);
     try {
@@ -640,21 +724,20 @@ export function createStage(container, opts) {
         const now = performance.now(), x = Math.min(1, (now - t0) / (seconds * 1000));
         if (now - last < minGap - 1 && x < 1) continue;
         last = now;
-        product.rotation.y = rot0 + x * Math.PI * 2; state.contactDirty = true;
-        controls.update(0);
-        if (state.contactOn) { contact.render(scene, [cove, key]); state.contactDirty = false; }
-        composer.render(0);
+        renderAt(x);
         track.requestFrame(); frames++;
         if (onProgress) onProgress(x);
         if (x >= 1) break;
       }
+      // The recorder encodes on another thread; stopping at once drops what is still in flight.
+      await new Promise((r) => setTimeout(r, 500));
     } finally {
       if (rec.state !== 'inactive') rec.stop();
       await stopped; track.stop();
-      product.rotation.y = rot0; state.turntable = turn0; accum.active = accum0; state.recording = false; state.contactDirty = true; state.dirty = true;
     }
     const blob = new Blob(chunks, { type: mime.split(';')[0] });
-    return { blob, mime, frames, seconds, fps: frames / seconds };
+    if (!blob.size) throw new Error('video-empty');
+    return { blob, mime, method: 'mediarecorder', frames, seconds, fps: frames / seconds, width: canvas.width, height: canvas.height };
   }
   let gpuName = null;
   function dispose() {
