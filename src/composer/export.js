@@ -6,6 +6,7 @@ import { zipFiles } from './zip.js';
 import { copyOf, renderStatic, telDigits, EMAIL_RE } from './render.js';
 import { accentVars, inkOn, parseColor } from './color.js';
 import { HOME, pagesOf, pageView, allSections } from './pages.js';
+import { styleOf, styleBg, STYLE_FONTS } from './styles.js';
 
 const STATIC_RE = /(?:^|[;\s])(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|(?:^|[;\s])import\s*['"]([^'"]+)['"]/g;
 const DYNAMIC_RE = /import\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -25,7 +26,6 @@ export function importsOf(src, { dynamic = true } = {}) {
 }
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const THEME_BG = { dark: '#111312', light: '#f2f0ea' }; // matches .cx-site in site.css
 
 /**
  * The site's own address (https://…/), normalised to its folder so page files resolve inside it
@@ -66,7 +66,9 @@ export function headMeta(site, lang, { path = '', poster: pagePoster, contact: p
     m('og:image', image), image ? m('og:image:width', String(poster.w)) : '', image ? m('og:image:height', String(poster.h)) : '',
     m('twitter:card', image ? 'summary_large_image' : 'summary', 'name'),
     '<link rel="icon" href="favicon.svg" type="image/svg+xml">',
-    m('theme-color', THEME_BG[site.theme === 'light' ? 'light' : 'dark'], 'name'),
+    m('theme-color', styleBg(site), 'name'),
+    // The style's main font is fetched early, so the headline does not change font after the first paint (D-044).
+    ...STYLE_FONTS[styleOf(site)].slice(0, 1).map((f) => `<link rel="preload" href="vendor/fonts/${f}.woff2" as="font" type="font/woff2" crossorigin>`),
   ];
   const contact = pageContact !== undefined ? pageContact : site.sections.find((s) => s.type === 'contact');
   if (contact) {
@@ -93,7 +95,7 @@ export function faviconSvg(site, lang) {
 export function siteHtml(site, lang, staticHtml = '', page = {}) {
   const title = textOf(site, lang, 'title') || 'Site';
   const theme = site.theme === 'light' ? 'light' : 'dark';
-  const look = Object.entries(accentVars(site.accent || '#d8fc83', THEME_BG[theme])).map(([k, v]) => `${k}:${v}`).join(';');
+  const look = Object.entries(accentVars(site.accent || '#d8fc83', styleBg(site))).map(([k, v]) => `${k}:${v}`).join(';');
   const json = JSON.stringify({ ...site, lang }).replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="${lang}" dir="${lang === 'he' ? 'rtl' : 'ltr'}">
@@ -108,7 +110,7 @@ ${headMeta(site, lang, page)}
 <body>
 <div id="filebanner" class="cx-banner" role="alert" hidden>This site uses ES modules, which browsers block from file://. Serve this folder, e.g. <code>python3 -m http.server 8000</code>, then open http://localhost:8000/ · האתר משתמש במודולי ES: הפעילו שרת מקומי בתיקייה.</div>
 <script>if (location.protocol === 'file:') document.getElementById('filebanner').hidden = false;</script>
-<main id="site" class="cx-site" lang="${lang}" dir="${lang === 'he' ? 'rtl' : 'ltr'}" data-theme="${theme}" style="${esc(look)}">${staticHtml}</main>
+<main id="site" class="cx-site" lang="${lang}" dir="${lang === 'he' ? 'rtl' : 'ltr'}" data-theme="${theme}" data-style="${styleOf(site)}" style="${esc(look)}">${staticHtml}</main>
 <noscript><p class="cx-banner">${lang === 'he' ? 'תצוגות התלת-ממד והאנימציות דורשות JavaScript; כל התוכן מופיע גם בלעדיו.' : '3D views and animations need JavaScript; all the content is here without it.'}</p></noscript>
 <script type="application/json" id="site-data">${json}</script>
 <script type="module">
@@ -136,6 +138,7 @@ then open http://localhost:8000/
 
 Opening index.html directly (file://) does not work: browsers block ES modules there.
 There is no build step and no network dependency; ${files.some((f) => f.startsWith('vendor/three/')) ? 'Three.js (MIT, see vendor/three/LICENSE) is included for the 3D sections.' : 'no third-party code is included.'}
+${files.some((f) => f.startsWith('vendor/fonts/')) ? 'The fonts in vendor/fonts/ are under the SIL Open Font License 1.1; each licence is the -OFL.txt file next to its font.\n' : ''}
 ${files.includes('accessibility-report.html') ? `
 accessibility-report.html is the quality check of this page at export time (automated checks
 against SI 5568 level AA, plus the checks a person still has to do). It is evidence for a review,
@@ -198,6 +201,8 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
   const url = siteUrl(site), day = new Date().toISOString().slice(0, 10);
   const pages = pagesOf(outSite);
   files.set('favicon.svg', faviconSvg(outSite, lang));
+  // The style's fonts and their licences (D-044); the other fonts are never requested, so they are not shipped.
+  for (const f of STYLE_FONTS[styleOf(site)]) { files.set(`vendor/fonts/${f}.woff2`, await get(`vendor/fonts/${f}.woff2`)); files.set(`vendor/fonts/${f}-OFL.txt`, await get(`vendor/fonts/${f}-OFL.txt`)); }
   files.set('robots.txt', `User-agent: *\nAllow: /\n${url ? `Sitemap: ${new URL('sitemap.xml', url).href}\n` : ''}`);
   if (url) files.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map((p) => `<url><loc>${esc(new URL(p.id === HOME ? '' : p.file, url).href)}</loc><lastmod>${day}</lastmod></url>`).join('')}</urlset>\n`);
   // One HTML file per page (D-040), each with its own head tags and static copy. A page without a 3D

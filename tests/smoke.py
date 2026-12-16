@@ -2674,6 +2674,102 @@ def test_form(browser):
     srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_styles(browser):
+    """v0.12: visual styles with self-hosted fonts (D-044) and sections that rise into view (D-045)."""
+    import io, zipfile, tempfile, shutil
+    fonts_dir = ROOT / 'vendor' / 'fonts'
+    have = {n: (fonts_dir / f'{n}.woff2').exists() and 'SIL OPEN FONT LICENSE' in (fonts_dir / f'{n}-OFL.txt').read_text(encoding='utf-8', errors='ignore').upper() for n in ('frank-ruhl-libre', 'assistant', 'rubik')} if fonts_dir.exists() else {}
+    check('fonts: every vendored font has its SIL Open Font License next to it, and SOURCES.md records where it came from', all(have.values()) and len(have) == 3 and (fonts_dir / 'SOURCES.md').exists(), str(have))
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    opts = page.evaluate("[...document.querySelectorAll('#cx-style option')].map((o) => o.value)")
+    tpl = page.evaluate("(async () => Object.entries((await import('/src/composer/template.js')).TEMPLATES).map(([k, t]) => k + ':' + t.style).join(' '))()")
+    check('styles: the composer offers studio, magazine and friendly; a new site is studio, the local business template friendly',
+          opts == ['studio', 'editorial', 'friendly'] and page.evaluate("document.getElementById('cx-site').dataset.style") == 'studio' and tpl == 'demo:studio launch:studio local:friendly', str([opts, tpl]))
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); })()")  # no 3D: six renders of the page stay quick on software GL
+    contrast = {}
+    for style in ('studio', 'editorial', 'friendly'):
+        page.locator('#cx-style').select_option(style)
+        for theme in ('dark', 'light'):
+            page.locator('#cx-theme').select_option(theme)
+            page.wait_for_function(f"document.getElementById('cx-site').dataset.style === '{style}' && document.getElementById('cx-site').dataset.theme === '{theme}'", timeout=10000)
+            page.evaluate("(async () => { await document.fonts.ready; })()")
+            c = page.evaluate(AUDIT_JS)['by']['contrast']
+            contrast[f'{style}/{theme}'] = c['status'] if c['status'] == 'pass' else [c['status'], [f.get('text') for f in (c['found'] or [])][:3]]
+    check('styles: text contrast passes in every style, dark and light (the quality check on the demo page)', all(v == 'pass' for v in contrast.values()), str(contrast))
+    page.locator('#cx-style').select_option('editorial')
+    page.wait_for_function("document.getElementById('cx-site').dataset.style === 'editorial'", timeout=10000)
+    ed = page.evaluate("""(async () => { await document.fonts.ready; await new Promise((r) => setTimeout(r, 400)); await document.fonts.ready;
+      const h = document.querySelector('#cx-site h2.cx-h'), b = document.querySelector('#cx-site .cx-body, #cx-site p');
+      return { h: getComputedStyle(h).fontFamily, b: getComputedStyle(b).fontFamily, loaded: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')) }; })()""")
+    check('styles, magazine: serif headlines in Frank Ruhl Libre and text in Assistant, both loaded from the site itself',
+          ed['h'].startswith('"Frank Ruhl Libre"') and ed['b'].startswith('Assistant') and 'Frank Ruhl Libre' in ed['loaded'] and 'Assistant' in ed['loaded'], str(ed))
+    page.locator('#cx-style').select_option('friendly'); page.locator('#cx-theme').select_option('light')
+    page.wait_for_function("document.getElementById('cx-site').dataset.style === 'friendly' && document.getElementById('cx-site').dataset.theme === 'light'", timeout=10000)
+    fr = page.evaluate("""(async () => { await document.fonts.ready; await new Promise((r) => setTimeout(r, 400)); await document.fonts.ready;
+      const card = document.querySelector('#cx-site .cx-features li'), num = document.querySelector('#cx-site .cx-features .cx-num');
+      return { font: getComputedStyle(document.querySelector('#cx-site h2.cx-h')).fontFamily, radius: parseFloat(getComputedStyle(card).borderTopLeftRadius),
+        num: [Math.round(num.getBoundingClientRect().width), getComputedStyle(num).borderTopLeftRadius], bg: getComputedStyle(document.getElementById('cx-site')).backgroundColor,
+        loaded: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')) }; })()""")
+    check('styles, friendly: Rubik, rounded cards, numbers in circles, and the warm light background', fr['font'].startswith('Rubik') and fr['radius'] >= 20 and fr['num'][0] == 40 and fr['num'][1] == '50%'
+          and fr['bg'] == 'rgb(251, 248, 243)' and 'Rubik' in fr['loaded'], str(fr))
+    sh = page.evaluate("""(async () => { const { encodeSite, decodeSite } = await import('/src/composer/share.js');
+      const ok = await decodeSite('#' + await encodeSite({ ...studioComposer.site })), bad = await decodeSite('#' + await encodeSite({ ...studioComposer.site, style: 'comic' }));
+      return [ok.style, bad.style]; })()""")
+    check('styles: share links keep the style, and an unknown style becomes studio', sh == ['friendly', 'studio'], str(sh))
+
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    names = z.namelist(); idx = z.read('studio-site/index.html').decode()
+    check('export, friendly: ships Rubik and its licence and no other font, marks the page with its style, preloads the font, and colours the browser bar with the style',
+          'studio-site/vendor/fonts/rubik.woff2' in names and 'studio-site/vendor/fonts/rubik-OFL.txt' in names and not any('frank-ruhl' in n or 'assistant' in n for n in names)
+          and 'data-style="friendly"' in idx and '<link rel="preload" href="vendor/fonts/rubik.woff2" as="font" type="font/woff2" crossorigin>' in idx and '<meta name="theme-color" content="#fbf8f3">' in idx,
+          str([n for n in names if 'fonts' in n]))
+    tmp = tempfile.mkdtemp(prefix='studio-style-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    check('styles: no console errors or failed requests in the composer', not errors, str(errors[:4]))
+    ctx.close()
+    serrors = []
+    sctx, sp = new_page(browser, 1280, 720, serrors)
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    rv = sp.evaluate("""(async () => { await document.fonts.ready; const root = document.getElementById('site'), items = [...document.querySelectorAll('.cx-sec[data-reveal-item]')];
+      const first = [...document.querySelectorAll('.cx-sec')].filter((s) => s.getBoundingClientRect().top < innerHeight);
+      const below = items.filter((s) => s.getBoundingClientRect().top > innerHeight);
+      return { on: root.hasAttribute('data-reveal'), n: below.length, waiting: below.every((s) => getComputedStyle(s).opacity === '0'), firstShown: first.every((s) => !s.hasAttribute('data-reveal-item') || s.classList.contains('is-in')),
+        font: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')) }; })()""")
+    check('exported site: sections below the first screen wait to rise in, nothing on the first screen is hidden, and Rubik loads from the site', rv['on'] and rv['n'] >= 2 and rv['waiting'] and rv['firstShown'] and 'Rubik' in rv['font'], str(rv))
+    sp.locator('.cx-sec[data-reveal-item]').last.scroll_into_view_if_needed()
+    try:
+        sp.wait_for_function("(() => { const l = [...document.querySelectorAll('.cx-sec[data-reveal-item]')].pop(); return l.classList.contains('is-in') && getComputedStyle(l).opacity === '1'; })()", timeout=10000)
+    except Exception:
+        pass
+    shown = sp.evaluate("(() => { const l = [...document.querySelectorAll('.cx-sec[data-reveal-item]')].pop(); return [l.classList.contains('is-in'), getComputedStyle(l).opacity]; })()")
+    check('exported site: a section rises in when it is scrolled to', shown == [True, '1'], str(shown))
+    check('exported site: no console errors, no failed requests', not serrors, str(serrors[:4]))
+    sctx.close()
+    rerrors = []
+    rctx, rp = new_page(browser, 1280, 720, rerrors, reduced_motion='reduce')
+    rp.goto(url); rp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    still = rp.evaluate("[document.getElementById('site').hasAttribute('data-reveal'), document.querySelectorAll('[data-reveal-item]').length]")
+    check('exported site, reduced motion: nothing waits to rise in', still == [False, 0], str(still))
+    rctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+
 CFG_STATE = """(() => { const s = document.querySelector('#configure'), fe = s && s.querySelector('[data-fe=studio3d]');
   const radios = s ? [...s.querySelectorAll('input[type=radio]')] : [], view = fe && fe.querySelector('canvas[aria-label], [role="img"][aria-label]');
   const ask = s && s.querySelector('a[href^="https://wa.me"]');
@@ -2801,7 +2897,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

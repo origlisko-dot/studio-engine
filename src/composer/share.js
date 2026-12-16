@@ -3,6 +3,7 @@
 // Older browsers without CompressionStream fall back to uncompressed JSON (#j=…).
 import { SECTION_TYPES } from './sections.js';
 import { cleanPages } from './pages.js';
+import { STYLES } from './styles.js';
 
 const b64url = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64url = (str) => { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
@@ -69,7 +70,7 @@ function validate(o) {
     title: strs(o.title), description: strs(o.description),
     // The site address is only written into the exported page (canonical, previews); it is never fetched.
     url: typeof o.url === 'string' && o.url.length <= 300 && /^https?:\/\/[^\s"'<>]+$/i.test(o.url.trim()) ? o.url.trim() : '',
-    lang: o.lang === 'he' ? 'he' : 'en', theme: o.theme === 'light' ? 'light' : 'dark',
+    lang: o.lang === 'he' ? 'he' : 'en', theme: o.theme === 'light' ? 'light' : 'dark', style: STYLES.includes(o.style) ? o.style : 'studio',
     accent: typeof o.accent === 'string' && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : '#d8fc83', sections, pages,
   };
 }

@@ -1,14 +1,22 @@
 /* Styles for composed / exported sites (src/composer/render.js). Mobile first. */
+/* v0.12 (D-044): self-hosted fonts, SIL Open Font License 1.1 (vendor/fonts/). A browser downloads a font
+   only when a style uses it, and the export ships only the fonts of the site's style. */
+@font-face{font-family:"Frank Ruhl Libre";src:url("../../vendor/fonts/frank-ruhl-libre.woff2") format("woff2");font-weight:300 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Assistant";src:url("../../vendor/fonts/assistant.woff2") format("woff2");font-weight:200 800;font-style:normal;font-display:swap}
+@font-face{font-family:"Rubik";src:url("../../vendor/fonts/rubik.woff2") format("woff2");font-weight:300 900;font-style:normal;font-display:swap}
+/* Design tokens (D-044). The studio style is the default; [data-style] blocks at the end change them. */
 .cx-site{--cx-bg:#111312;--cx-ink:#f3f1ea;--cx-muted:color-mix(in srgb,var(--cx-ink) 62%,transparent);--cx-line:color-mix(in srgb,var(--cx-ink) 14%,transparent);--fe-accent:#d8fc83;--fe-speed:.45s;
-  background:var(--cx-bg);color:var(--cx-ink);font:400 16px/1.55 "Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;min-height:100%;overflow-x:clip}
+  --cx-font:"Helvetica Neue",Helvetica,Arial,sans-serif;--cx-font-display:var(--cx-font);--cx-font-ui:Arial,Helvetica,sans-serif;--cx-font-mono:ui-monospace,Menlo,Consolas,monospace;
+  --cx-h-weight:600;--cx-h-lh:1.0;--cx-h-track:-.03em;--cx-radius:18px;--cx-radius-lg:22px;--cx-reveal-y:24px;
+  background:var(--cx-bg);color:var(--cx-ink);font:400 16px/1.55 var(--cx-font);-webkit-font-smoothing:antialiased;min-height:100%;overflow-x:clip}
 .cx-site[data-theme=light]{--cx-bg:#f2f0ea;--cx-ink:#141513}
 .cx-site *{box-sizing:border-box}
 html:has(> body > .cx-site),body:has(> .cx-site){margin:0;background:#111312}
 .cx-banner{margin:0;padding:12px 16px;background:#3a2a12;color:#ffe2b8;font:13px/1.5 system-ui,sans-serif}
 .cx-sec{position:relative;border-top:1px solid var(--cx-line)}
-.cx-inner{width:min(1180px,100%);margin:0 auto;padding:56px 20px}
-.cx-eyebrow{display:block;font:500 11px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:var(--cx-accent-text,var(--fe-accent));margin-bottom:14px}
-.cx-h{font:600 clamp(30px,7.4vw,76px)/1.0 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.03em;margin:0 0 16px;text-wrap:balance}
+.cx-inner{width:min(1180px,100%);margin:0 auto;padding:var(--cx-pad,56px) 20px}
+.cx-eyebrow{display:block;font:500 11px/1.2 var(--cx-font-mono);letter-spacing:.16em;text-transform:uppercase;color:var(--cx-accent-text,var(--fe-accent));margin-bottom:14px}
+.cx-h{font:var(--cx-h-weight) clamp(30px,7.4vw,76px)/var(--cx-h-lh) var(--cx-font-display);letter-spacing:var(--cx-h-track);margin:0 0 16px;text-wrap:balance}
 h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
 .cx-body{font-size:clamp(15px,2.2vw,19px);color:var(--cx-muted);max-width:38rem;margin:0;text-wrap:pretty}
 .cx-head{margin-bottom:32px}
@@ -16,15 +24,15 @@ h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
 /* header */
 .cx-sec--header{border-top:0;position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--cx-bg) 78%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--cx-line)}
 .cx-sec--header .cx-inner{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 20px}
-.cx-brand{font:700 14px/1 ui-monospace,Menlo,monospace;letter-spacing:.14em}
-.cx-note{font:11px/1.3 ui-monospace,Menlo,monospace;color:var(--cx-muted);letter-spacing:.06em}
+.cx-brand{font:700 14px/1 var(--cx-font-mono);letter-spacing:.14em}
+.cx-note{font:11px/1.3 var(--cx-font-mono);color:var(--cx-muted);letter-spacing:.06em}
 .cx-lang{margin-inline-start:auto;font-family:inherit;font-weight:500;font-size:13px;line-height:1;color:inherit;background:none;border:1px solid var(--cx-line);border-radius:999px;padding:9px 14px;cursor:pointer}
 .cx-lang:hover{border-color:var(--fe-accent)}
 .cx-lang:focus-visible,.cx-site button:focus-visible{outline:2px solid var(--fe-accent);outline-offset:2px}
 /* hero */
 .cx-sec--hero3d{border-top:0}
 .cx-sec--hero3d .cx-inner{padding-top:40px;padding-bottom:28px}
-.cx-sec--hero3d .cx-slot{border-radius:22px;overflow:hidden;box-shadow:0 40px 80px -40px #000c}
+.cx-sec--hero3d .cx-slot{border-radius:var(--cx-radius-lg);overflow:hidden;box-shadow:0 40px 80px -40px #000c}
 .cx-sec--hero3d .fe-studio3d{min-height:min(70vh,640px)}
 /* statement */
 .cx-sec--statement .cx-inner{padding-top:72px;padding-bottom:72px}
@@ -36,19 +44,19 @@ h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
 .cx-sec--story .cx-inner:not(:has(.cx-head)){display:none}
 /* features */
 .cx-features{list-style:none;margin:0;padding:0;display:grid;gap:14px}
-.cx-features li{border:1px solid var(--cx-line);border-radius:18px;padding:22px;background:color-mix(in srgb,var(--cx-ink) 3%,transparent)}
+.cx-features li{border:1px solid var(--cx-line);border-radius:var(--cx-radius);padding:22px;background:color-mix(in srgb,var(--cx-ink) 3%,transparent)}
 .cx-features h3{font-family:inherit;font-weight:600;font-size:20px;line-height:1.2;margin:14px 0 8px;letter-spacing:-.01em}
 .cx-features p{margin:0;color:var(--cx-muted);font-size:15px}
-.cx-num{font:500 11px/1 ui-monospace,Menlo,monospace;color:var(--cx-accent-text,var(--fe-accent));letter-spacing:.14em}
+.cx-num{font:500 11px/1 var(--cx-font-mono);color:var(--cx-accent-text,var(--fe-accent));letter-spacing:.14em}
 /* compare / counter / marquee / cta */
-.cx-sec--compare .cx-slot{border-radius:18px;overflow:hidden}
+.cx-sec--compare .cx-slot{border-radius:var(--cx-radius);overflow:hidden}
 .cx-sec--marquee .cx-inner{padding-top:28px;padding-bottom:28px}
 .cx-sec--cta .cx-inner{display:grid;gap:28px;padding-top:88px;padding-bottom:88px}
-.cx-sec--cta .fe-magnet{min-height:180px;border-radius:22px}
+.cx-sec--cta .fe-magnet{min-height:180px;border-radius:var(--cx-radius-lg)}
 .cx-sec--footer .cx-inner{padding-top:28px;padding-bottom:40px;font-size:13px;color:var(--cx-muted)}
 .cx-sec--footer p{margin:0}
 @media (min-width:860px){
-  .cx-inner{padding:96px 40px}
+  .cx-inner{padding:var(--cx-pad-lg,96px) 40px}
   .cx-sec--header .cx-inner{padding:16px 40px}
   .cx-sec--hero3d .cx-inner{padding-top:72px}
   .cx-features{grid-template-columns:repeat(3,1fr);gap:18px}
@@ -75,7 +83,7 @@ h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
 .cx-sec{scroll-margin-top:72px}
 .cx-site a{color:inherit;text-underline-offset:3px}
 .cx-site a:focus-visible,.cx-sec:focus-visible{outline:2px solid var(--fe-accent);outline-offset:2px}
-.cx-skip{position:absolute;inset-inline-start:12px;top:-60px;z-index:50;background:var(--cx-ink);color:var(--cx-bg);font:600 14px/1 Arial,Helvetica,sans-serif;padding:12px 16px;border-radius:10px;text-decoration:none}
+.cx-skip{position:absolute;inset-inline-start:12px;top:-60px;z-index:50;background:var(--cx-ink);color:var(--cx-bg);font:600 14px/1 var(--cx-font-ui);padding:12px 16px;border-radius:10px;text-decoration:none}
 .cx-skip:focus{top:12px}
 .cx-site .cx-skip{color:var(--cx-bg)}
 .cx-headlinks{display:flex;gap:12px;margin-inline-start:auto;font-size:13px}
@@ -83,7 +91,7 @@ h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
 .cx-footlinks{margin-top:10px!important}
 .cx-a11y{text-decoration:underline}
 .cx-access__updated{color:var(--cx-muted);font-size:14px;margin:0 0 14px}
-.cx-sec--access h3{font:600 19px/1.3 "Helvetica Neue",Helvetica,Arial,sans-serif;margin:30px 0 10px}
+.cx-sec--access h3{font:600 19px/1.3 var(--cx-font-display);margin:30px 0 10px}
 .cx-sec--access p{max-width:44rem}
 .cx-access__list,.cx-access__contact{margin:0;padding-inline-start:20px;max-width:44rem}
 .cx-access__list li,.cx-access__contact li{margin:6px 0}
@@ -92,15 +100,15 @@ h2.cx-h{font-size:clamp(26px,5.4vw,52px)}
 .cx-poster{position:absolute;inset:0;z-index:2;transition:opacity .5s ease}
 .cx-poster__img{display:block;width:100%;height:100%;object-fit:cover}
 .cx-slot--poster[data-poster=live] .cx-poster{opacity:0;pointer-events:none}
-.cx-poster__go{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);font:600 15px/1 Arial,Helvetica,sans-serif;color:var(--fe-accent-ink,#111);background:var(--fe-accent);border:0;border-radius:999px;padding:14px 22px;cursor:pointer}
+.cx-poster__go{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);font:600 15px/1 var(--cx-font-ui);color:var(--fe-accent-ink,#111);background:var(--fe-accent);border:0;border-radius:999px;padding:14px 22px;cursor:pointer}
 @media (prefers-reduced-motion:reduce){.cx-poster{transition:none}}
 /* v0.8: contact section (D-039) and the export-time static HTML (D-038) */
 .cx-contact__actions{list-style:none;display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 0;padding:0}
-.cx-contact__btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:12px 20px;border:1px solid var(--cx-line);border-radius:999px;font:600 16px/1.2 Arial,Helvetica,sans-serif;text-decoration:none;color:inherit}
+.cx-contact__btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:12px 20px;border:1px solid var(--cx-line);border-radius:999px;font:600 16px/1.2 var(--cx-font-ui);text-decoration:none;color:inherit}
 .cx-contact__btn--wa{background:var(--fe-accent);border-color:var(--fe-accent);color:var(--fe-accent-ink,#111)}
 .cx-contact__btn.is-text{opacity:.75}
 a.cx-contact__btn:hover{border-color:var(--fe-accent)}
-.cx-sec--contact h3{font:600 19px/1.3 "Helvetica Neue",Helvetica,Arial,sans-serif;margin:30px 0 8px}
+.cx-sec--contact h3{font:600 19px/1.3 var(--cx-font-display);margin:30px 0 8px}
 .cx-contact__addr,.cx-contact__nav{margin:0 0 6px}
 .cx-contact__hours{list-style:none;margin:0;padding:0}
 .cx-contact__hours li{margin:4px 0}
@@ -157,3 +165,55 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 .cx-config__opt input:focus-visible+label{outline:2px solid var(--fe-accent);outline-offset:2px}
 .cx-config__swatch{width:28px;height:28px;border-radius:50%;flex:none;border:1px solid color-mix(in srgb,var(--cx-ink) 40%,transparent);background:var(--cx-line)}
 .cx-config__chosen{margin:14px 0;font-weight:600}
+/* ---------------------------------------------------------------- v0.12 (D-044): visual styles
+   studio is the default above. editorial: serif headlines, paper tones, hairlines, more space.
+   friendly: Rubik, warm surfaces, rounded cards, pill buttons and larger touch targets. */
+.cx-site[data-style=editorial]{--cx-bg:#16140f;--cx-ink:#efe9dc;--cx-muted:color-mix(in srgb,var(--cx-ink) 68%,transparent);--cx-font:"Assistant","Helvetica Neue",Arial,sans-serif;--cx-font-display:"Frank Ruhl Libre",Georgia,"Times New Roman",serif;--cx-font-ui:var(--cx-font);--cx-font-mono:var(--cx-font);
+  --cx-h-weight:500;--cx-h-lh:1.04;--cx-h-track:-.012em;--cx-radius:3px;--cx-radius-lg:4px;--cx-reveal-y:0px;--cx-pad:64px;--cx-pad-lg:124px;font-size:17px;line-height:1.65}
+.cx-site[data-style=editorial][data-theme=light]{--cx-bg:#f5f1e8;--cx-ink:#1b1915}
+.cx-site[data-style=editorial] .cx-h{font-size:clamp(38px,8vw,96px)}
+.cx-site[data-style=editorial] h2.cx-h{font-size:clamp(30px,5.6vw,62px)}
+.cx-site[data-style=editorial] .cx-body{font-size:clamp(16px,2.2vw,20px)}
+.cx-site[data-style=editorial] .cx-eyebrow,.cx-site[data-style=editorial] .cx-num{font-weight:600;font-size:12px;letter-spacing:.22em}
+.cx-site[data-style=editorial] .cx-eyebrow::before{content:"";display:inline-block;width:28px;height:1px;background:currentColor;vertical-align:middle;margin-inline-end:10px}
+.cx-site[data-style=editorial] .cx-brand{font:600 21px/1 var(--cx-font-display);letter-spacing:0}
+.cx-site[data-style=editorial] .cx-note{font-size:12px;letter-spacing:.04em}
+.cx-site[data-style=editorial] .cx-sec--header{background:color-mix(in srgb,var(--cx-bg) 92%,transparent)}
+.cx-site[data-style=editorial] .cx-sec--hero3d .cx-slot{box-shadow:none;outline:1px solid var(--cx-line)}
+.cx-site[data-style=editorial] .cx-features li{border:0;border-top:1px solid var(--cx-ink);border-radius:0;background:none;padding:22px 0 0}
+.cx-site[data-style=editorial] .cx-features h3,.cx-site[data-style=editorial] .cx-sec--access h3,.cx-site[data-style=editorial] .cx-sec--contact h3{font-family:var(--cx-font-display);font-weight:500;font-size:25px;letter-spacing:-.005em}
+.cx-site[data-style=editorial] .cx-quote p{font-family:var(--cx-font-display);font-weight:400}
+.cx-site[data-style=editorial] .cx-quote blockquote::before{content:"\201C";display:block;font:400 96px/.6 var(--cx-font-display);color:var(--cx-accent-text,var(--fe-accent));margin-bottom:14px}
+.cx-site[data-style=editorial] .fe-type__word,.cx-site[data-style=editorial] .fe-marquee__group li,.cx-site[data-style=editorial] .fe-counter__num,.cx-site[data-style=editorial] .fe-story3d__title{font-family:var(--cx-font-display);font-weight:500;letter-spacing:-.01em}
+.cx-site[data-style=editorial] .fe-story3d__body{font-family:var(--cx-font)}
+.cx-site[data-style=editorial] .cx-contact__btn,.cx-site[data-style=editorial] .cx-form input,.cx-site[data-style=editorial] .cx-form textarea,.cx-site[data-style=editorial] .cx-config__opt label,.cx-site[data-style=editorial] .cx-form__errors{border-radius:2px}
+.cx-site[data-style=editorial] .cx-prose{font-size:clamp(17px,2vw,19px)}
+@media (min-width:860px){.cx-site[data-style=editorial] .cx-sec--header .cx-inner{padding:18px 40px}}
+
+.cx-site[data-style=friendly]{--cx-bg:#141a24;--cx-ink:#f1f4f9;--cx-muted:color-mix(in srgb,var(--cx-ink) 72%,transparent);--cx-font:"Rubik","Assistant",Arial,sans-serif;--cx-font-display:var(--cx-font);--cx-font-ui:var(--cx-font);--cx-font-mono:var(--cx-font);
+  --cx-h-weight:700;--cx-h-lh:1.08;--cx-h-track:-.015em;--cx-radius:22px;--cx-radius-lg:28px;--cx-reveal-y:16px;--cx-pad:56px;--cx-pad-lg:88px;--cx-surface:color-mix(in srgb,var(--cx-ink) 6%,var(--cx-bg));font-size:17px;line-height:1.6}
+.cx-site[data-style=friendly][data-theme=light]{--cx-bg:#fbf8f3;--cx-ink:#1d2433}
+.cx-site[data-style=friendly] .cx-sec{border-top:0}
+.cx-site[data-style=friendly] .cx-sec:nth-child(even of .cx-sec:not(.cx-sec--header)){background:var(--cx-surface)}
+.cx-site[data-style=friendly] .cx-eyebrow{display:inline-block;color:var(--cx-ink);font-weight:600;font-size:13px;letter-spacing:.01em;text-transform:none;padding:6px 14px;border-radius:999px;background:color-mix(in srgb,var(--fe-accent) 22%,transparent)}
+.cx-site[data-style=friendly] .cx-brand{font:700 19px/1 var(--cx-font);letter-spacing:-.01em}
+.cx-site[data-style=friendly] .cx-note{font-size:12px;letter-spacing:0}
+.cx-site[data-style=friendly] .cx-sec--header{background:color-mix(in srgb,var(--cx-bg) 90%,transparent);border-bottom:0;box-shadow:0 1px 0 var(--cx-line),0 12px 30px -26px #0007}
+.cx-site[data-style=friendly] .cx-sec--hero3d .cx-slot{box-shadow:0 30px 60px -36px #000a}
+.cx-site[data-style=friendly] .cx-features li{border:0;background:var(--cx-bg);box-shadow:0 0 0 1px var(--cx-line),0 18px 40px -30px #0009;padding:26px}
+.cx-site[data-style=friendly] .cx-num{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--fe-accent);color:var(--fe-accent-ink,#111);font-weight:700;font-size:14px;letter-spacing:0}
+.cx-site[data-style=friendly] .cx-features h3{font-weight:700;font-size:21px}
+.cx-site[data-style=friendly] .cx-quote p{font-weight:600}
+.cx-site[data-style=friendly] .fe-type__word{letter-spacing:-.02em}
+.cx-site[data-style=friendly] .fe-story3d__title,.cx-site[data-style=friendly] .fe-story3d__body{font-family:var(--cx-font)}
+.cx-site[data-style=friendly] .cx-contact__btn{min-height:52px;padding:14px 24px}
+.cx-site[data-style=friendly] .cx-form input,.cx-site[data-style=friendly] .cx-form textarea{border-radius:14px;min-height:52px}
+.cx-site[data-style=friendly] .cx-config__opt label,.cx-site[data-style=friendly] .cx-form__errors{border-radius:16px}
+.cx-site[data-style=friendly] .cx-nav a[aria-current=page]{border-bottom-width:3px}
+
+/* v0.12 (D-045): on exported pages, sections below the first screen rise into place once. Never under
+   reduced motion; without JavaScript nothing is hidden; print shows everything. */
+.cx-site[data-reveal] .cx-sec[data-reveal-item]{transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.cx-site[data-reveal] .cx-sec[data-reveal-item]:not(.is-in){opacity:0;transform:translateY(var(--cx-reveal-y))}
+@media (prefers-reduced-motion:reduce){.cx-site[data-reveal] .cx-sec[data-reveal-item]:not(.is-in){opacity:1;transform:none}}
+@media print{.cx-site[data-reveal] .cx-sec[data-reveal-item]{opacity:1!important;transform:none!important}}

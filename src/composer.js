@@ -9,6 +9,7 @@ import { exportZip } from './composer/export.js';
 import { encodeSite, decodeSite } from './composer/share.js';
 import { auditSite, mergeAudits, reportHtml, adjustmentsFrom } from './composer/audit.js';
 import { HOME, MAX_PAGES, pagesOf, pageView, nameOf, slugify, slugProblem, freeSlug, cleanPages, pageOfSection, allSections } from './composer/pages.js';
+import { styleOf } from './composer/styles.js';
 import { VERSION } from './registry.js';
 import { initControls } from './controls.js';
 import { t } from './i18n.js';
@@ -63,7 +64,7 @@ function restore(json) {
   if (!pagesOf(site).some((p) => p.id === currentPage)) currentPage = HOME;
   if (!secs().some((x) => x.uid === selected)) selected = secs()[0] && secs()[0].uid;
   editLang = site.lang || 'en';
-  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent;
+  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site);
   fillMeta(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor(); histButtons();
   hist.restoring = false;
 }
@@ -559,8 +560,10 @@ async function buildExport() {
 
 // ------------------------------------------------------------------ site settings + export
 function wireSettings() {
-  const lang = $('cx-lang'), theme = $('cx-theme'), accent = $('cx-accent');
-  lang.value = site.lang; theme.value = site.theme; accent.value = site.accent;
+  const lang = $('cx-lang'), theme = $('cx-theme'), accent = $('cx-accent'), style = $('cx-style');
+  lang.value = site.lang; theme.value = site.theme; accent.value = site.accent; style.value = styleOf(site);
+  // A style changes the page background, so the 3D views remount with it (they read it when they start).
+  style.addEventListener('change', () => { site.style = style.value; save(); rebuildPreview(); page.report(`${T('cx.style')}: ${style.selectedOptions[0].textContent}`); });
   fillMeta();
   $('cx-title').addEventListener('input', (e) => { site.title = { ...(site.title || {}), [site.lang]: e.target.value }; save(); });
   $('cx-desc').addEventListener('input', (e) => { site.description = { ...(site.description || {}), [site.lang]: e.target.value }; save(); });
@@ -573,7 +576,7 @@ function wireSettings() {
     if (!confirm(T('cx.resetConfirm'))) return;
     site = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); site.pages = cleanPages(site.pages);
     currentPage = HOME; selected = site.sections[1].uid; editLang = site.lang;
-    lang.value = site.lang; theme.value = site.theme; accent.value = site.accent;
+    lang.value = site.lang; theme.value = site.theme; accent.value = site.accent; style.value = styleOf(site);
     fillMeta(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor(); page.report(T('cx.resetDone'));
   });
   for (const b of document.querySelectorAll('[data-device]')) b.addEventListener('click', () => {

@@ -9,6 +9,7 @@ import { parseColor, over, contrast } from './color.js';
 import { SECTION_TYPES } from './sections.js';
 import { copyOf, waNumber, telDigits, isStarNumber, formTarget } from './render.js';
 import { allSections, pagesOf } from './pages.js';
+import { styleOf, STYLE_FONTS } from './styles.js';
 
 const M = (en, he) => ({ en, he });
 export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 with the Israeli changes', 'ת״י 5568 חלק 1 (מהדורת 2023), רמה AA: WCAG 2.0 עם השינויים הישראליים');
@@ -295,6 +296,8 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
     ['publish', '', M('The exported page is real HTML that reads without JavaScript, with a description, link-preview tags, business details for search engines, a favicon, robots.txt and (with the site address) a sitemap', 'העמוד המיוצא הוא HTML אמיתי שנקרא גם בלי JavaScript, עם תיאור, תגיות לתצוגה מקדימה, פרטי עסק למנועי חיפוש, סמליל, robots.txt ו(עם כתובת האתר) מפת אתר')],
   ];
   if (acc) engine.push(['statement-link', '35E', M('The header and footer link to the accessibility statement', 'הכותרת העליונה והתחתונה מקשרות להצהרת הנגישות')]);
+  if (STYLE_FONTS[styleOf(whole || site)].length) engine.push(['fonts', '', M('The fonts are part of the site (no requests to other servers) and are under the SIL Open Font License', 'הגופנים הם חלק מהאתר (בלי פניות לשרתים אחרים) והם ברישיון SIL Open Font License')]);
+  engine.push(['reveal', '', M('Sections below the first screen rise in gently on the exported page, never under reduced motion; without JavaScript nothing is hidden', 'מקטעים שמתחת למסך הראשון נכנסים בתנועה עדינה בעמוד המיוצא, לעולם לא כשמבקשים להפחית תנועה; בלי JavaScript שום דבר לא מוסתר')]);
   for (const [id, sc, title2] of engine) items.push(item('engine-' + id, 'engine', sc, 'pass', title2, null));
 
   // ---- what a person has to check (cannot be automated)
