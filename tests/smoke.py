@@ -2891,8 +2891,12 @@ def test_images(browser):
           a1['images']['status'] == 'fail' and a2['images']['status'] == 'pass' and 'image-empty' not in a2, str([a1['images'], a2['images']]))
     page.locator('#cx-add-type').select_option('gallery'); page.locator('#cx-add').click()
     page.wait_for_function("!!document.querySelector('#cx-editor [data-list=items] [data-list-add]')", timeout=10000)
+    page.wait_for_function("document.querySelectorAll('#cx-site .cx-gallery .cx-img-empty').length === 3", timeout=10000)
+    ge = page.evaluate("[document.querySelectorAll('#cx-editor [data-list=items] [data-item]').length, document.querySelector('#cx-site .cx-sec--gallery h2').textContent]")
+    check('images: a new gallery shows three labelled empty places to fill, each item with its own image field', ge == [3, 'Our work (sample)'], str(ge))
+    page.locator('#cx-editor [data-list=items] [data-item="2"] [data-list-act=remove]').click()
+    page.wait_for_function("document.querySelectorAll('#cx-editor [data-list=items] [data-item]').length === 2", timeout=10000)
     for i, rgb in enumerate(((200, 60, 40), (40, 160, 90))):
-        page.locator('#cx-editor [data-list=items] [data-list-add]').click()
         page.locator(f'#cx-editor [data-list=items] [data-item="{i}"] input[type=file]').set_input_files(files=[{'name': f'truck{i}.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 900, rgb)}])
         page.wait_for_function(f"!!document.querySelector('#cx-editor [data-list=items] [data-item=\"{i}\"] .cx-imgfield__thumb:not([hidden])')", timeout=30000)
         page.locator(f'#cx-editor [data-list=items] [data-item="{i}"] [data-item-field=alt]').fill(f'Delivery truck {i + 1}')
@@ -2904,6 +2908,17 @@ def test_images(browser):
     page.wait_for_function("(() => { const im = [...document.querySelectorAll('#cx-site img.cx-img')]; return im.length === 3 && im.every((i) => i.complete && i.naturalWidth > 0); })()", timeout=30000)
     rl = page.evaluate("[...document.querySelectorAll('#cx-site img.cx-img')].map((i) => i.currentSrc.slice(0, 5))")
     check('images: after the composer is reloaded the photos are still shown, from this browser\'s own store', rl == ['blob:'] * 3, str(rl))
+    wide = page.evaluate("parseFloat(getComputedStyle(document.querySelector('#cx-site .cx-split h2')).fontSize)")
+    page.locator('.cx-devices [data-device=mobile]').click()
+    page.wait_for_timeout(600)
+    page.locator('#cx-site .cx-sec--gallery').click()  # selecting a section in the preview must not change the device buttons
+    nm = page.evaluate("""(() => { const sp = document.querySelector('#cx-site .cx-split'), fig = sp.querySelector('.cx-figure'), txt = sp.querySelector('.cx-split__text'), g = document.querySelector('#cx-site .cx-gallery');
+      return { cols: getComputedStyle(sp).gridTemplateColumns.split(' ').length, below: fig.getBoundingClientRect().top >= txt.getBoundingClientRect().bottom - 1,
+        gcols: getComputedStyle(g).gridTemplateColumns.split(' ').length, h2: parseFloat(getComputedStyle(sp.querySelector('h2')).fontSize),
+        pressed: [...document.querySelectorAll('.cx-devices [data-device]')].map((b) => b.getAttribute('aria-pressed')), frame: document.getElementById('cx-frame').hasAttribute('aria-pressed') }; })()""")
+    check('composer phone preview: the photo goes under the text, the gallery has two columns, headings take their phone size, and a click in the preview leaves "Mobile" pressed',
+          nm['cols'] == 1 and nm['below'] and nm['gcols'] == 2 and nm['h2'] <= 30 < wide and nm['pressed'] == ['false', 'true'] and not nm['frame'], str([wide, nm]))
+    page.locator('.cx-devices [data-device=desktop]').click()
     # The store and the reference rules on their own: a small, a very tall and a broken file; forged references.
     u = page.evaluate("""import('./src/composer/images.js').then(async (m) => {
       const png = async (w, h) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, w, h); return new File([await c.convertToBlob({ type: 'image/png' })], 'x.png', { type: 'image/png' }); };

@@ -774,9 +774,14 @@ function wireSettings() {
     const next = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); next.pages = cleanPages(next.pages);
     loadSite(next, T('cx.resetDone'));
   });
-  for (const b of document.querySelectorAll('[data-device]')) b.addEventListener('click', () => {
-    document.querySelectorAll('[data-device]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  // Only the two buttons: the frame carries data-device too, and a click in the preview must not press it.
+  const deviceButtons = document.querySelectorAll('.cx-devices [data-device]');
+  for (const b of deviceButtons) b.addEventListener('click', () => {
+    deviceButtons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     $('cx-frame').dataset.device = b.dataset.device;
+    // The window stays wide, so the site's wide-screen rules would still match: data-narrow turns them off
+    // inside the frame and turns the phone rules on (site.css), so the preview shows the phone layout.
+    $('cx-frame').toggleAttribute('data-narrow', b.dataset.device === 'mobile');
   });
   $('cx-export').addEventListener('click', async () => {
     const btn = $('cx-export'); btn.disabled = true; page.report(T('cx.exporting'));

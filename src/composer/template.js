@@ -167,6 +167,14 @@ export const SECTION_SAMPLES = {
     he: { heading: 'שלחו לנו הודעה', body: 'טקסט לדוגמה: כתבו מתי אתם עונים, למשל תוך יום עבודה אחד.',
       privacy: 'הודעה לדוגמה, להחלפה: [שם העסק] מקבל את הפרטים שתשלחו כאן כדי לחזור אליכם. מסירת הפרטים היא מרצון; בלעדיהם לא נוכל לחזור אליכם. איננו מעבירים אותם לאף גורם אחר. אפשר לבקש לעיין בפרטים שלכם שנמצאים אצלנו ולתקן אותם: [טלפון או דוא״ל].' } } },
   text: textSample('t1', { heading: 'Sample heading', body: 'Sample copy. Write a paragraph here; an empty line starts a new one.' }, { heading: 'כותרת לדוגמה', body: 'טקסט לדוגמה. כתבו כאן פסקה; שורה ריקה פותחת פסקה חדשה.' }),
+  // v0.14 (D-049): photo sections come without photos. The composer shows each empty place, and the
+  // quality check reports them and the sample copy until real photos and words replace them.
+  image: { uid: 'i1', type: 'image', params: {}, copy: {
+    en: { heading: 'Sample heading', body: 'Sample copy: a sentence about what the photo shows. Choose a real photo that you have the right to use.', alt: '', layout: 'end' },
+    he: { heading: 'כותרת לדוגמה', body: 'טקסט לדוגמה: משפט על מה שרואים בתמונה. בחרו תמונה אמיתית שמותר לכם להשתמש בה.' } } },
+  gallery: { uid: 'i2', type: 'gallery', params: {}, copy: {
+    en: { heading: 'Our work (sample)', items: [{}, {}, {}] },
+    he: { heading: 'מהעבודה שלנו (לדוגמה)', items: [{}, {}, {}] } } },
   contact: { uid: 'c1', type: 'contact', params: {}, copy: {
     en: { heading: 'Contact', body: 'Sample copy: how to reach the business. Replace every detail below with real, checked details.', whatsapp: '000-0000000', whatsappText: 'Hello, I have a question about…', phone: '000-0000000', email: SAMPLE_EMAIL, address: 'Sample street 1, Sample city', hours: 'Sun–Thu 09:00–17:00 (sample)\nFri 09:00–13:00 (sample)' },
     he: { heading: 'יצירת קשר', body: 'טקסט לדוגמה: איך יוצרים קשר עם העסק. החליפו כל פרט למטה בפרטים אמיתיים ובדוקים.', whatsappText: 'שלום, יש לי שאלה לגבי…', address: 'רחוב לדוגמה 1, עיר לדוגמה', hours: 'א׳–ה׳ 09:00–17:00 (לדוגמה)\nו׳ 09:00–13:00 (לדוגמה)' } } },
