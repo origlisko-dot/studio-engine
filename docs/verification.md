@@ -2,6 +2,49 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.17 (branch `v0.17`)
+
+Run on 17–18 Dec 2026, in the same environments as v0.16 (local: Windows, Playwright's Chromium 151, software WebGL).
+
+| Run | Result |
+|---|---|
+| Local, the whole suite, before the fixes found by the screenshots | **670/670**: the 647 of v0.16, all still passing, and 23 in the new `motion` step |
+| Local, `styles` and `motion`, first run | 40/41: "no console errors" in `styles` failed because two requests to the local test server failed with `ERR_NETWORK_CHANGED` when this computer's network changed during the run |
+| Local, `motion`, `review`, `workflow` and `interface`, with the notes beside the play buttons | **61/61** |
+| Local, `styles` and `motion`, with the settling fix and its check | **44/44** |
+| Local, `features` and `motion`, with the figure sizing and the note above the sticky header, and their checks | **107/107** |
+| Local, the whole suite, final: 674 checks (the 647 of v0.16, 26 in `motion`, 1 new in `features`), in two runs | First run: all 392 checks up to the 3D story's Hebrew phone case passed, then the run stopped there: the 3D story had not started its 3D view, so the test found no stage. This computer's processor was at 97%, busy with another program, and the 3D view is drawn in software. The 3D story alone passed 37/37 right after, and a run of the 3D story and every step after it passed **315/315** |
+
+What was found and fixed:
+- **Sections that never entered (since v0.12), found in the screenshots:** the exported page decided which sections wait as soon as it was built, before the figures and the before/after had loaded. Those sections were still short, so a section after them counted as "first screen" and later appeared without its entrance. While the page settles (4 s, before the visitor scrolls), a section pushed below the first screen now waits too, out of sight. A check in the `motion` step grows a section above another, as a loading component does.
+- **The site-wide quality check dropped checks (since v0.14):** it walked only the first page's checks, so an empty photo on another page than the one on screen was left out of the result. It now keeps every check that any page ran; the `motion` step checks it with a long centred text on another page.
+- **Components in a band:** on a light page, the figures in a dark inverted band kept the light palette (a white card in a dark band), and in an accent band the page's dark one. They now take the band's colours. A form's error borders follow the band too.
+- **The reason nothing moved was out of sight:** with "Reduce motion" on or the motion off, the message went only to the status line at the end of the panel, far from "▶ Motion" above the preview. It is now beside the buttons, and under "▶ Play the entrance" before it is pressed. A section whose entrance is "None" said "the first screen never waits"; it now says its entrance is None.
+- **Hebrew, found in the screenshots:** the panel's group headings use an 11 px monospace font with wide letter-spacing, made for Latin capitals; "מראה ותנועה" was cramped. In Hebrew they are now 12.5 px Arial without the spacing.
+- **Figures past their card, found in the screenshots (since the figures were added):** their size followed only the width of the window, so with three figures side by side "99.9%" ran out of its card. Now each column is measured: when the longest figure would not fit at the usual size, every figure shrinks to one size that fits, down to 20 px, and beyond that wraps inside its card. Short figures keep the usual size. A check in the `features` step uses a long shekel amount in a narrow column.
+- **The note beside "▶ Motion" went under the site's header, found in the screenshots:** the site's header stays at the top of the preview and is drawn above the page, so it also covered the composer's note lying over the top of the preview. The preview is now a layer of its own, and nothing in the site can cover the composer's messages; the `motion` step checks that the note is on top.
+- **A class name shared with the composer:** the entrance's end state was called `is-done`, which the review notes already use; the static check caught it. It is now `is-entered`.
+- **Mistakes in the test:** Chrome reports mixed colours as `color(srgb …)`, which a quick parser in the test misread (the app's own parser is used now); and with the 3D sections removed to keep the step fast, the features were on the first screen of the exported page, so the step moves them lower first.
+
+What the new step covers:
+- **`motion`:**
+  - **Rules:** what each kind of section offers, what "Automatic" plays at each level, and what share links and project files keep (unknown values dropped).
+  - **The composer:** the Motion choice and its note; the "Look and motion" group, its labels and "Automatic (Rise)"; a background applied in place, announced, undone and redone; spacing (×0.6, ×1.45) and centring (the heading block, not the cards).
+  - **Playing in the preview:** choosing an entrance plays it piece by piece (the last card waits, then slides from the left in English and from the right in Hebrew) and leaves the preview as it was; "▶ Play the entrance" and "▶ Motion"; with the motion off and with "Reduce motion", the notes beside the buttons and the status line, and nothing moves; a section whose entrance is None.
+  - **Backgrounds:** text contrast on tinted, accent and inverted bands in the three styles, dark and light, and with a dark blue and an orange accent (10 runs of the quality check); the figures and the ticker in the band's colours.
+  - **The quality check:** the notes for each level, the drift note at lively, short centred texts passing and a long one on another page warning.
+  - **The exported page:** the looks and the level in the HTML without JavaScript, with nothing hidden in it; at lively, pieces waiting with at most six steps, the slide starting 48 px to the reading side, the photo drifting (`cx-drift`, where `animation-timeline: view()` is supported, as in this Chromium), keyboard focus showing a waiting section at once, the entrance when scrolled to and its end, a 6 px lift under the pointer, and the settling rule; with reduced motion nothing waits, drifts or lifts; with the motion off, no entrances, drift or lifts while the looks stay.
+- **`styles`:** now checks the pieces of a section waiting on an exported page.
+- **`features`:** now checks that the figures fit their columns at one size, and that short figures keep the usual size.
+
+## Not verified (v0.17)
+- **Assistive technology and devices:** no screen reader, no real phones, and no Safari or Firefox. Firefox does not run scroll-driven animations by default, so its photos should stay still; not tested there.
+- **Reduced motion:** tested with Chromium's emulation and the composer's own button, not with the setting of a real operating system.
+- **Smoothness on phones:** entrances animate opacity, transform and clip-path, which browsers can run without layout, but no frame rate was measured on a device.
+- **Contrast with any accent:** bands were measured with three accents (the default lime, a dark blue and an orange), not with every colour.
+- **Figure sizes in every font:** the fit is worked out from the number of characters (at most about two thirds of the text size each), which held for the figures in the tests and screenshots; a font with unusually wide figures could still need the wrap.
+- **Hebrew:** the new labels and messages have not been proofread.
+
 ## v0.16 (branch `v0.16`)
 
 Run on 17 Dec 2026, in the same environments as v0.15.

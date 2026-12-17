@@ -1,4 +1,4 @@
-# Component registry v0.16
+# Component registry v0.17
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -15,7 +15,7 @@ Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<ke
 | form/spotlight (new) | `spotlight.js` | CSS gradients + render loop | Eased light and optional ring cursor follow the pointer and reveal a grid; returns to centre on leave | Static centred light on touch / reduced motion | Decorative |
 | form/compare (new) | `compare.js` | Native `<input type=range>` + `clip-path` | Before/after slider by drag, click or keyboard; correct in RTL | Procedural panels if an image fails (`data-image-error`) | Default panels are procedural, not real photos |
 | form/marquee (new) | `marquee.js` | CSS keyframes | Endless ticker, `speed`, `direction`, `pauseOnHover`, pause/play button (WCAG 2.2.2) | Static wrapped list under reduced motion; pauses offscreen | Text items only |
-| form/counter (new) | `counter.js` | RAF count-up + `Intl.NumberFormat` | Counts up when first visible (or on load), replay button, `locale`, `easing`, prefix/suffix/decimals | Final values at once under reduced motion, including when it is turned on mid-count; screen readers get the final values | Default figures are labelled samples, not real metrics |
+| form/counter (new) | `counter.js` | RAF count-up + `Intl.NumberFormat` | Counts up when first visible (or on load), replay button, `locale`, `easing`, prefix/suffix/decimals; since v0.17 every figure shares one size that fits the longest in its column (`--fe-counter-chars`, container units, 20 px at least, then wrapping) | Final values at once under reduced motion, including when it is turned on mid-count; screen readers get the final values | Default figures are labelled samples, not real metrics |
 
 ## form/story3d (v0.5)
 Scroll-driven 3D story built on the studio3d renderer. Params: `chapters` (array of `{kicker, title, body, lighting, material, explode, camera:{az, el, dist, ty}}`; defaults are 5 labelled sample chapters), `shape` (`cylinder`|`bottle`), `color`, `chapterLength` (viewport heights per chapter), `smoothing`, `quality` (`auto`|`low`|`medium`|`high`), `maxPixelRatio`, `showRail`, `sampleLabel`, `ui` (strings), `engine` (`auto`|`text`), `onChapter(i)`.
@@ -110,6 +110,33 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - **Cleanup:** a download's object URL is revoked after a minute, and the dialog's close listener runs once.
 - **Tests:** the `project` step.
 
+## Motion (v0.17, D-056) and each section's look (D-057)
+- **`src/composer/look.js`** (shared by the composer, the checks and the renderer, so exported pages ship it):
+  - `MOTIONS` and `motionOf(site)`: off, subtle (also for a site without a level), lively;
+  - `LOOK`: the choices for `enter`, `bg`, `space` and `align`; `lookFields(type)`: the ones a kind of section offers;
+  - `autoEnter(type, level)` and `enterOf(sec, level)`: what "Automatic" plays, and what a section plays;
+  - `cleanLook(look)`: known choices only, for share links and project files (`validateSite()`); `lookValue(sec, key)`: a choice the section's kind offers, for the renderer.
+- **`src/composer/render.js`:**
+  - **Inputs:** `renderSection(sec, lang, {motion, theme, …})`; `sectionLook(el, sec, {motion, theme})` writes `data-bg`, `data-space`, `data-align`, `data-enter`, and `data-theme` on an inverted band, and is used by the composer to change them in place;
+  - **Entrances:** `markPieces(el)` marks the pieces (`data-piece`, `--cx-i` up to 6) and `enterNow(el, {instant})` plays one (`.is-in`, then `.is-entered` after 2.2 s, which drops the entrance's transitions);
+  - **`renderSite()`** observes the sections below the first screen on exported pages, and a `focusin` listener shows a waiting section at once. While the page settles (`SETTLE_MS`, 4 s, and only before the visitor scrolls), a section that a loading component or font pushed below the first screen starts waiting too;
+  - **`siteVars(site, bg)`:** the root's colour variables, with the accent band's (`bandVars()` in `color.js`) and the accent as text on an inverted band.
+- **`src/styles/site.css`:** the motion tokens per style (`--cx-dur`, `--cx-ease`, `--cx-rise`, `--cx-step`, `--cx-from`, `--cx-clip`), the entrances, the drift (`@keyframes cx-drift`, under `@supports (animation-timeline: view())`), the hover lifts, the bands (`--cx-a-band`, `--cx-a-ink`, `--cx-inv-bg`, `--cx-inv-ink`), the spacing factor `--cx-space` and the alignment. Photos sit in a `.cx-pic` frame.
+- **Composer:**
+  - `#cx-motion` in the Site block, described by `#cx-motion-note`;
+  - `#cx-play` ("▶ Motion") above the preview, described by `#cx-playnote`, which says for eight seconds why nothing played;
+  - `lookEditor(sec)`: the "Look and motion" group (`[data-look]`, one select per choice with `data-look-key`, `[data-look-play]`, and the note `[data-look-note]` that describes it);
+  - `play()`, `playInView()`, `playEntrance()` and `endPlay()`: an entrance in the preview, on request only; `whyStill()` gives the reason nothing can play.
+- **Quality check (`audit.js`):** the engine notes `engine-reveal` (by level) and `engine-drift` (lively); `centred` warns about a centred block over 200 characters. `mergeAudits()` keeps every check that any page ran.
+- **Fallback:**
+  - without JavaScript, in print or with reduced motion, nothing waits;
+  - without scroll-driven animations, photos stay still;
+  - an unknown level or choice from outside is dropped.
+- **Cleanup:**
+  - the observer, the `focusin` listener and the settling timers are removed on rebuild and destroy;
+  - a preview entrance removes its marks after 2.6 s, and a new play on the same section cancels the old timer.
+- **Tests:** the `motion` step; the `styles` step checks the pieces on an exported page.
+
 ## Phone preview (v0.14, D-050)
 - **`data-narrow`** on the composer's preview frame (set with the Mobile button): wide-screen rules in `site.css` and `components.css` end in `:where(:not([data-narrow] *))`, and phone-only rules are repeated for `[data-narrow]`.
 - **`--fe-vw`:** type that grows with the window uses `calc(N * var(--fe-vw,1vw))`; `[data-narrow]` sets 3.9 px (a 390 px phone).
@@ -132,7 +159,7 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 
 The tokens are on `.cx-site` in `site.css`, and `[data-style]` blocks change them. Fonts are in `vendor/fonts/` (built by `tools/fonts.py`, SIL OFL; sources in `SOURCES.md`), and the export ships only the current style's fonts.
 
-The reveal is in `renderSite()`. It runs only on exported pages, and only for sections that start below the first screen (not the header, the 3D hero, the page heading or the 3D story). It never runs under reduced motion, and print shows everything.
+The reveal is in `renderSite()`. It runs only on exported pages, and only for sections that start below the first screen (not the header, the 3D hero, the page heading or the 3D story). It never runs under reduced motion, and print shows everything. Since v0.17 it follows the site's motion level and each section's entrance, piece by piece (see "Motion" above).
 - **Cleanup:** the observer is disconnected on rebuild and destroy.
 - **Fallback:** without JavaScript, the static copy has no reveal.
 - **Tests:** the `styles` step.
