@@ -3291,7 +3291,7 @@ def test_project(browser):
     with page.expect_download(timeout=120000) as dl:
         page.locator('#cx-save-file').click()
     name = dl.value.suggested_filename
-    proj = tmp / 'project.zip'
+    proj = tmp / name  # kept under the name the browser suggests, as a person's Downloads folder would
     dl.value.save_as(str(proj))
     page.wait_for_function("document.getElementById('status').textContent.startsWith('Project file saved')", timeout=10000)
     z = zipfile.ZipFile(proj)

@@ -448,3 +448,54 @@ Considered and left out:
 - **Ctrl+D for duplicate:** browsers use it for bookmarks.
 - **Backspace for remove:** too easy to press by mistake on a Mac.
 - **Collapsing panel blocks:** the quick links reach every area without hiding anything.
+
+## D-054 — Project files: the whole site, with its photos, in one file (v0.16)
+Until now the work lived only in the browser: the site in `localStorage`, the photos in IndexedDB (D-049). Clearing the browser's data, a new computer or a colleague meant starting again. A share link carries no photos, "Download site.json" could not be opened again, and D-049 left moving photos to another device undone.
+
+**The file.** "Save project file" (or Ctrl+S) downloads one ZIP named after the site and the time, for example `North Star Gas - project 2026-12-17-1520.zip`:
+- **`form-project.json`:** `{format: 'form-project', version: 1, app, saved, site, images[]}`. The site is the working copy, notes and status marks included.
+- **`assets/`:** every photo the site uses, full size and the phone copy, under the names an export gives them.
+- **`README.txt`:** what the file is and how to open it, in English and Hebrew.
+
+The ZIP is stored, not compressed: photos are compressed already, and it opens in Explorer, Finder and unzip. Photos that are not on this device (they came in a share link) cannot go in; the message counts them.
+
+**Opening.** "Open project…", or a file dropped on the composer, takes:
+- **a project file,** also after Explorer or Finder zipped it again (compressed, inside one folder, with Mac extras);
+- **an exported site** (`site.json` and `assets/`), so a site that exists only as its export can be edited again. It has no notes, since exports never do;
+- **a `site.json` alone** (from "Download site.json"), without photos.
+
+Before anything changes, a dialog says what the file holds: the site's name, pages, sections, the photos in the file, the photos the site uses that the file lacks, open notes, and when and by which version it was saved. Open replaces the site, and Undo brings the old one back until the page is reloaded. Focus starts on Open and returns to "Open project…" afterwards.
+
+**Not losing work.**
+- **A line under the project buttons:** "This site is only in this browser" until a project file is saved. Then it says "Project file saved · 15:20", and adds "changed since" after an edit. It compares a signature of the site's JSON, kept in `localStorage` (`studio-composer:file`).
+- **Opening over unsaved work:** the dialog warns, with "Save it first" focused, which saves a project file without leaving the dialog. The untouched demo of a new browser is not work, so it gets no warning.
+- **The save warning (D-053)** now asks for a project file (Ctrl+S). It used to ask for `site.json`, which had no photos and could not be opened again.
+
+**Checks on the way in.** A file is untrusted, as a share link is.
+- **Sizes:** the file at most 300 MB, its JSON at most 8 MB, each photo at most 40 MB.
+- **The ZIP reader (`readZip()` in `zip.js`):**
+  - it reads the central directory and stored or deflated entries, and checks the CRC-32 of every entry it reads;
+  - encrypted, split and ZIP64 archives are refused;
+  - a deflated entry inflates only to its stated size, so a small file cannot expand to gigabytes;
+  - the file is read in slices, and a photo is read only after Open.
+- **The site:** `validateSite()`, the share link's rules (types, lengths, known sections, no links to other hosts). The one difference is that a page may have 200 sections instead of 40, so a long page is not cut.
+- **Photos (`importImage()`):**
+  - only the photos the site uses, found by their export names, are read;
+  - each must be WebP or JPEG by its first bytes, and must decode fully;
+  - one larger than 1600 × 2400 is resized like a new photo;
+  - a valid photo is kept byte for byte, so it loses nothing each time it travels, and a missing or wrong phone copy is made again;
+  - the reference takes the decoded size, not what the file says.
+- **Ids:** a photo keeps its id, so opening the same file twice stores nothing twice. A different photo already stored under that id is never replaced; the opened one gets a new id.
+- **Nothing is run:** no entry is written anywhere by its name, and words are shown as text.
+
+**Drag and drop.** A project file dropped anywhere opens the same dialog, with an overlay while it is dragged. Any other file goes to a part of the page that takes it (a 3D view that takes a model). If none does, the composer keeps the browser from leaving to show the file, and says what can be dropped.
+
+Considered and left out:
+- **Saving back to the same file** (the File System Access API): it is Chrome-only, and its permission prompts cannot be tested here. Each save is a new download.
+- **Merging** a file into the open site: opening replaces it, as a share link does (D-052).
+- **Removing stored photos that no site uses** (D-049) is still not done.
+
+## D-055 — Letter shortcuts follow the key, whatever the keyboard layout (v0.16)
+With a Hebrew layout, Ctrl+Z reports the key "ז". The composer compared `e.key` with "z", so Undo did nothing for someone typing in Hebrew, and the new Ctrl+S would have fallen through to the browser's own "Save page". `keyIs()` accepts the letter, or, when the key is not a Latin letter, the physical key (`KeyZ`). A Latin layout such as Dvorak keeps its own letters. Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y and Ctrl+S use it. The list keys (arrows, Home, End, Delete) never depended on the layout.
+
+Tested with key events that carry the Hebrew letters and the physical keys, not on a real Hebrew keyboard.
