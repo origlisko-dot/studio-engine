@@ -15,7 +15,8 @@
 - v0.12 (branch `v0.12`, from `main`): three visual styles (studio, magazine, friendly) with self-hosted Hebrew and Latin fonts under the SIL Open Font License (D-044), and sections that rise into view on exported pages (D-045). It needs the owner's approval; the owner picks the style for the Dabach Gas site.
 - v0.13 (branch `v0.13`, stacked on v0.12): the composer fitted for building business sites. It adds a new-site dialog (D-048), business details typed once (D-046), list editors instead of JSON, and Hebrew field labels (D-047). It needs the owner's approval, after v0.12.
 - 17 Dec 2026: the owner approved merging #13 and #14. Both are merged; CI on main after the merge (6594d36, run 49950321484): 585/585.
-- v0.14 (branch `v0.14`): photos (D-049) and a phone preview that matches a phone (D-050). It adds Image and Gallery sections; photos are resized in the browser and kept on the device, and the export ships them in `assets/`. It needs the owner's approval.
+- v0.14 (branch `v0.14`): photos (D-049) and a phone preview that matches a phone (D-050). It adds Image and Gallery sections; photos are resized in the browser and kept on the device, and the export ships them in `assets/`. #15 is merged, and CI on main after the merge (db4e6fa, run 50040083030) passed 599/599.
+- v0.15 (branch `v0.15`): a photo opening with a switch to and from 3D (D-051), notes, replies and status marks for review (D-052), and the workflow: duplicate, keyboard, shortcuts, quick links and a save line (D-053). It needs the owner's approval.
 - Seven working demonstrations, local preview, fallback, basic browser tests, and role contracts.
 - Keep cost at zero for local development; commercial hosting and client assets are separately approved.
 

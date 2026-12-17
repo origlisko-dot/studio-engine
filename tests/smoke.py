@@ -1,4 +1,4 @@
-"""Studio Engine v0.14 browser tests.
+"""Studio Engine v0.15 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -3212,7 +3212,7 @@ def test_workflow(browser):
     page.locator('#cx-title').fill('Changed title')
     page.wait_for_function("document.getElementById('cx-saved').classList.contains('is-error')", timeout=5000)
     fail = page.evaluate("[document.getElementById('cx-saved').getAttribute('role'), document.getElementById('cx-saved').textContent]")
-    page.evaluate("Storage.prototype.setItem = window.__set")
+    page.evaluate("(() => { Storage.prototype.setItem = window.__set; })()")
     page.locator('#cx-title').fill('Changed title again')
     page.wait_for_function("!document.getElementById('cx-saved').classList.contains('is-error')", timeout=5000)
     ok = page.evaluate("[document.getElementById('cx-saved').getAttribute('role'), document.getElementById('status').textContent, document.getElementById('cx-saved').textContent]")

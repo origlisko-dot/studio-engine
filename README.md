@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.14
+# FORM / Studio Engine v0.15
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -81,6 +81,20 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.15 makes the composer a place to work with a client:
+- **A photo at the top of the page (D-051):** a photo opening (beside the text, or across the section with the words on a readable panel) as an alternative to the 3D view. A switch in the editor goes between the two and keeps the words. The photo loads first, and a site without 3D ships no 3D code.
+- **Notes and status (D-052):** each section can be marked In progress, To review, Waiting for the client or Ready, and can carry notes with replies. They show in the section list, as a tag in the preview, in an open-notes list and in the quality check. They travel in share links, so a client can answer, and are never exported.
+- **Workflow (D-053):**
+  - duplicating a section;
+  - keyboard control of the section list, and a shortcuts list ("?");
+  - quick links to each area of the panel;
+  - a save line that warns when the browser refuses to save.
+
+בעברית: גרסה 0.15 הופכת את בונה העמודים למקום לעבוד בו עם לקוח:
+- תמונה בראש העמוד במקום התלת-ממד, עם מעבר בלחיצה אחת בין השניים.
+- הערות ותשובות על כל מקטע, וסימון מצב ("בעבודה", "לבדיקה", "ממתין ללקוח", "מוכן"). הם עוברים בקישור שיתוף ולא מתפרסמים לעולם.
+- שכפול מקטעים, קיצורי מקלדת (רשימה מלאה ב-"?"), קישורים מהירים בין אזורי הפאנל, והתראה אם השמירה נכשלה.
+
 v0.14 adds photos:
 - **Sections:** an Image section (wide, or beside the text) and a Gallery of up to 12 photos.
 - **Processing:** a chosen photo is resized in the browser (WebP, at most 1600 px wide, plus an 800 px copy for phones when it is wider) and kept in this browser; nothing is uploaded. Keep the originals: clearing the browser's data deletes the stored copies.

@@ -376,3 +376,75 @@ Container queries were considered: the site would follow its own width everywher
 **A fix found on the way.** The device buttons were found with `[data-device]`, which also matched the preview frame. A click anywhere in the preview set `aria-pressed` on the frame, and both buttons showed as not pressed. Now only the two buttons are wired.
 
 **Still approximate.** Heights that follow the window (`70vh` for the 3D hero) use the window's height, not a phone's.
+
+## D-051 — The opening with a photo, and a switch between 3D and photo (v0.15)
+A local business often has no product to turn in 3D; its strongest picture is the work, the team or the vehicles. A new section type, `heroimage` ("Hero with photo" / "פתיח עם תמונה"), is the same opening with a photo instead of the 3D view:
+- the heading is the page's h1;
+- the photo is beside the text (`split`) or across the section (`cover`);
+- an optional button links to a page, a phone (`tel:`) or an address, through the same link rule as the call to action (`LINK_RE`).
+
+**The switch.**
+- **In the editor:** a 3D opening offers "Use a photo instead", and a photo opening offers "Use the 3D view instead". The words (eyebrow, heading, text) stay. The other kind's settings stay in the section, so switching back restores them: the 3D parameters, or the chosen photo.
+- **In the new-site dialog:** it asks what goes at the top of the home page, a 3D view (ready at once) or a photo (chosen next).
+
+**Speed.**
+- **The photo comes first:** it is the page's largest image, so it is fetched with `fetchpriority="high"` and never lazily; other photos stay lazy (D-049).
+- **No 3D code without 3D:** a site whose opening is a photo and has no other 3D section ships no 3D code, because the export only collects the components its sections use.
+- **Link previews:** the photo is the page's preview image (`og:image`) and the business's image for search engines, as a 3D opening's poster is.
+
+**Readable over any photo.** On `cover`, the words sit on a panel of 62% black, and every text colour inside it is white.
+- **The worst case still passes:** over a white photo, the panel behind the text is about #616161, and white on it is about 6.2:1, above the 4.5:1 that small text needs. So the automatic contrast result, which composites the panel over the section's colour, also holds over any photo.
+- **The friendly style's eyebrow pill:** it is lighter, and over a white photo it would bring its small text to about 4.3:1. On the panel it becomes an outline instead.
+
+Not done: choosing the photo's focal point for `cover` (it is centred), and a video opening.
+
+## D-052 — Notes, replies and status marks for review (v0.15)
+Building a site for a client is a conversation: "replace this photo", "confirm the prices", "waiting for the owner". Until now that lived in WhatsApp and memory. Each section can now carry review data, `sec.review = {mark?, notes[]}`:
+- **A status mark:** "In progress", "To review", "Waiting for the client" or "Ready". Each has a sign (✎ ⚑ ⌛ ✓), but the words carry the meaning, so it is never colour or sign alone.
+- **Notes:** author, time and text. Each note can have replies, be marked resolved or reopened, and be deleted (Undo brings it back).
+
+**Where it shows.**
+- **"Notes and status" in the editor:** a disclosure at the top, open when the section has open notes. Ctrl+Enter adds a note or a reply, and Escape closes a reply. Resolved notes are behind "Show resolved notes (n)". The author's name is kept in this browser only (`localStorage`, not in the site).
+- **The section list:** the mark and the open-note count are words inside the section's button, so they are in its accessible name.
+- **The preview:** a small tag at the top of the section. It is drawn by CSS with empty alternative text (`content: attr(...) / ""`), because the list already says the same in words.
+- **"Notes and status" in the panel:** every open note and every section not marked ready, page by page, with "Go to section", which opens the notes. Before anything is used, it explains how to start.
+- **The quality check:**
+  - open notes and sections not marked ready are warnings, with "Go to section";
+  - the check adds these items only on a site that uses notes or marks.
+
+**What it never does.**
+- **It is never published:** review data is stripped from every exported page, from the exported `site.json`, and from the accessibility report in the ZIP.
+- **It never changes the page:** editing notes saves, then updates the list, the tag and the open-notes list, without rendering the section again.
+
+**Share links carry it**, so a client can open the link, reply and send a link back. `cleanReview()` checks it on the way in:
+- **Marks:** only known values.
+- **Notes:** at most 50 per section and 50 replies per note.
+- **Text:** at most 2,000 characters per text and 60 per name; empty notes are dropped.
+- **Other fields:** times are numbers, and ids are checked or replaced.
+
+Notes are shown as text, never as markup.
+
+**Not done:**
+- **Merging:** a link sent back replaces the site; changes made in the meantime are not merged.
+- **Notification:** there are no accounts and no server, so nobody is notified.
+- **Pinning:** notes are not attached to a spot inside a section.
+
+## D-053 — A workflow for the keyboard, and for not losing work (v0.15)
+- **Saving says so.** A line under Undo says "Saved in this browser · hh:mm:ss".
+  - **Before:** a refused save (private browsing, no space) failed silently, and a reload lost the work.
+  - **Now:** a refused save becomes an alert that asks for a `site.json` download, and stays until a save succeeds ("Saved again").
+- **Duplicate.** Each section has a duplicate button (⧉). The copy comes right after the original, with the same content but without its notes, and it is selected and focused. A site has one header and one footer (D-040), so those two cannot be duplicated.
+- **The keyboard in the section list:**
+  - **↑ ↓, Home and End** go between sections;
+  - **Alt+↑ ↓** moves the section, and the focus stays on it;
+  - **Shift+Alt+↓** duplicates it (as editors copy a line down);
+  - **Delete** removes it and says that Undo brings it back.
+
+  The keys are in `aria-keyshortcuts` and in a hint under the list.
+- **Shortcuts list.** "Shortcuts" at the top of the panel, or "?" outside a text field, opens a dialog listing every shortcut. Escape closes it and focus returns. Inside a text field, "?" is just typed.
+- **Quick links.** A row of links at the top of the panel goes to each area: site, business, pages, sections, editing, notes, check and export. The target takes the focus, so the keyboard carries on from there.
+
+Considered and left out:
+- **Ctrl+D for duplicate:** browsers use it for bookmarks.
+- **Backspace for remove:** too easy to press by mistake on a Mac.
+- **Collapsing panel blocks:** the quick links reach every area without hiding anything.
