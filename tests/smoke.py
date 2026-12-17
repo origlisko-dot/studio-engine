@@ -1875,6 +1875,7 @@ def test_composer(browser, shots):
     check('composer: copy-driven params are not duplicated in the params editor', page.locator('#cx-editor [data-param=label]').count() == 0 and page.locator('#cx-editor [data-param=onModelLoad]').count() == 0)
     # bad JSON keeps the last valid value
     page.locator('#cx-sections > li').nth(order().split(',').index('counter')).locator('[data-act=select]').click()
+    page.locator('#cx-editor [data-list=items] .cx-listed__json summary').click()  # v0.13: JSON is the advanced view of a list (D-047)
     ta = page.locator('#cx-editor [data-copy=items][data-lang=en]')
     ta.fill('[{"value": 1, "label": ')
     check('composer: invalid JSON is flagged and not applied', ta.get_attribute('aria-invalid') == 'true' and page.locator('#cx-editor .cx-err').first.is_visible())
@@ -2107,6 +2108,7 @@ def test_composer_templates(browser):
     check('quote: renders blockquote + caption, labelled as a placeholder', q.locator('blockquote').count() == 1 and 'Sample quote' in q.inner_text() and 'Placeholder' in q.locator('figcaption').inner_text())
     # editing rows (JSON) updates the table; HTML stays text
     page.locator('#cx-sections > li').nth(4).locator('[data-act=select]').click()
+    page.locator('#cx-editor [data-list=rows] .cx-listed__json summary').click()  # v0.13: JSON is the advanced view of a list (D-047)
     ta = page.locator('#cx-editor [data-copy=rows][data-lang=en]')
     ta.fill('[{"label":"<b>Size</b>","value":"42"}]')
     page.wait_for_function("document.querySelectorAll('#cx-site .cx-specs dt').length === 1", timeout=10000)
@@ -2770,6 +2772,81 @@ def test_styles(browser):
     srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_interface(browser):
+    """v0.13: business details typed once (D-046), list editors (D-047) and the new-site dialog (D-048)."""
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.locator('#cx-new').click()
+    opened = page.evaluate("""(() => { const d = document.getElementById('cx-wizard'); return [d.open, d.matches(':modal'), document.activeElement && d.contains(document.activeElement),
+      [...d.querySelectorAll('input[name=tpl]')].map((r) => r.value), [...d.querySelectorAll('input[name=style]:checked')].map((r) => r.value)]; })()""")
+    check('new site: a modal dialog with focus inside offers the kinds of site; the local business comes with the friendly style',
+          opened[:3] == [True, True, True] and opened[3] == ['local', 'demo', 'launch'] and opened[4] == ['friendly'], str(opened))
+    mail = 'orders@' + 'levi-gas.co.il'
+    for k, v in (('name', 'גז לוי'), ('phone', '04-8123456'), ('whatsapp', '050-1234567'), ('email', mail), ('address', 'הנמל 5, חיפה'), ('hours', 'א׳–ה׳ 08:00–18:00')):
+        page.locator(f'#cx-wizard [name={k}]').fill(v)
+    page.locator('#cx-wizard button[value=create]').click()
+    page.wait_for_function("studioComposer.site.business && studioComposer.site.business.phone === '04-8123456' && !document.getElementById('cx-wizard').open", timeout=15000)
+    s = page.evaluate("""(() => { const s = studioComposer.site; return { lang: s.lang, style: s.style, pages: s.pages.map((p) => p.slug), title: s.title.he, name: s.business.name.he,
+      brand: document.querySelector('#cx-site .cx-brand').textContent, bizField: document.getElementById('cx-biz-phone').value }; })()""")
+    check('new site: a Hebrew, friendly, five-page site with the business details, its name in the header and in the business block',
+          s == {'lang': 'he', 'style': 'friendly', 'pages': ['services', 'about', 'contact', 'accessibility'], 'title': 'גז לוי', 'name': 'גז לוי', 'brand': 'גז לוי', 'bizField': '04-8123456'}, str(s))
+    page.evaluate("studioComposer.flushHistory()")
+    page.locator('#cx-undo').click()
+    u = page.evaluate("[studioComposer.site.lang, !!(studioComposer.site.business && studioComposer.site.business.phone)]")
+    page.locator('#cx-redo').click()
+    r = page.evaluate("studioComposer.site.business.phone")
+    check('new site: Undo brings back the previous site, and Redo the new one', u == ['en', False] and r == '04-8123456', str([u, r]))
+
+    page.evaluate("studioComposer.showPage(studioComposer.site.pages.find((p) => p.slug === 'contact').uid)")
+    page.wait_for_function("!!document.querySelector('#cx-site #contact a[href^=\"tel:\"]')", timeout=15000)
+    c = page.evaluate("""(() => ({ links: [...document.querySelectorAll('#cx-site #contact a')].map((a) => a.getAttribute('href')), send: document.querySelector('#cx-site #form form').dataset.send,
+      addr: (document.querySelector('#cx-site .cx-contact__addr') || {}).textContent, hours: [...document.querySelectorAll('#cx-site .cx-contact__hours li')].map((l) => l.textContent) }))()""")
+    check('business details: the contact page shows the phone, WhatsApp, email, address and hours typed once, and the form sends to that WhatsApp',
+          'tel:048123456' in c['links'] and any(l.startswith('https://wa.me/972501234567') for l in c['links']) and f'mailto:{mail}' in c['links']
+          and c['addr'] == 'הנמל 5, חיפה' and c['hours'] == ['א׳–ה׳ 08:00–18:00'] and c['send'] == 'whatsapp', str(c))
+    page.locator('#cx-biz-phone').fill('04-8765432')
+    page.wait_for_function("!!document.querySelector('#cx-site #contact a[href=\"tel:048765432\"]')", timeout=15000)
+    check('business details: a phone changed in one place changes on the page', True)
+    page.locator('#cx-sections [data-sec-uid] [data-act=select]').first.click()
+    page.wait_for_function("!!document.querySelector('#cx-editor [data-copy=phone][data-lang=he]')", timeout=10000)
+    hint = page.evaluate("[document.querySelector('#cx-editor [data-copy=phone][data-lang=he]').placeholder, (document.querySelector('#cx-editor [data-biz-hint=phone]') || {}).textContent]")
+    page.locator('#cx-editor [data-copy=phone][data-lang=he]').fill('03-5555555')
+    page.wait_for_function("!!document.querySelector('#cx-site #contact a[href=\"tel:035555555\"]')", timeout=15000)
+    check('business details: an empty section field shows the business value; a phone typed in the section wins', hint[0] == '04-8765432' and '04-8765432' in (hint[1] or ''), str(hint))
+    page.evaluate("studioComposer.showPage(studioComposer.site.pages.find((p) => p.slug === 'accessibility').uid)")
+    page.wait_for_function("!!document.querySelector('#cx-site #accessibility')", timeout=10000)
+    st = page.evaluate("[...document.querySelectorAll('#cx-site #accessibility a')].map((a) => a.getAttribute('href'))")
+    check('business details: the accessibility statement takes the phone and email too', 'tel:048765432' in st and f'mailto:{mail}' in st, str(st))
+
+    page.evaluate("studioComposer.showPage('home')")
+    page.locator('[data-sec-uid="b3"] [data-act=select]').click()
+    page.wait_for_function("document.querySelectorAll('#cx-editor [data-list=items] [data-item]').length === 3", timeout=10000)
+    page.locator('#cx-editor [data-list=items] [data-item="1"] [data-item-field=title]').fill('שירות חדש')
+    page.wait_for_function("(document.querySelector('#cx-site .cx-features li:nth-child(2) h3') || {}).textContent === 'שירות חדש'", timeout=10000)
+    page.locator('#cx-editor [data-list=items] [data-list-add]').click()
+    fo = page.evaluate("[document.activeElement.dataset.itemField, document.activeElement.closest('[data-item]').dataset.item]")
+    page.keyboard.type('פריט רביעי')
+    page.wait_for_function("document.querySelectorAll('#cx-site .cx-features li').length === 4 && document.querySelector('#cx-site .cx-features li:nth-child(4) h3').textContent === 'פריט רביעי'", timeout=10000)
+    page.locator('#cx-editor [data-list=items] [data-item="3"] [data-list-act=up]').click()
+    page.wait_for_function("(document.querySelector('#cx-site .cx-features li:nth-child(3) h3') || {}).textContent === 'פריט רביעי'", timeout=10000)
+    fo2 = page.evaluate("[document.activeElement.dataset.listAct, document.activeElement.closest('[data-item]').dataset.item]")
+    page.locator('#cx-editor [data-list=items] [data-item="0"] [data-list-act=remove]').click()
+    page.wait_for_function("document.querySelectorAll('#cx-site .cx-features li').length === 3", timeout=10000)
+    page.locator('#cx-editor [data-list=items] .cx-listed__json summary').click()
+    js = page.evaluate("JSON.parse(document.querySelector('#cx-editor [data-copy=items][data-lang=he]').value).map((x) => x.title)")
+    check('lists: items are edited in fields; add puts focus on the new item, move keeps focus on the moved item, remove works, and the JSON view agrees',
+          fo == ['title', '3'] and fo2 == ['up', '2'] and js == ['שירות חדש', 'פריט רביעי', 'סיבה לדוגמה שלוש'], str([fo, fo2, js]))
+    page.locator('#dir').click()
+    he = page.evaluate("""(() => ({ legend: document.querySelector('#cx-editor [data-list=items] legend').textContent, title: document.querySelector('#cx-editor [data-list=items] [data-item=\"0\"] label').textContent,
+      biz: document.querySelector('#cx-biz-h').textContent, newSite: document.getElementById('cx-new').textContent }))()""")
+    check('interface in Hebrew: field labels, list labels, the business block and the new-site button', he == {'legend': 'פריטים', 'title': 'כותרת', 'biz': 'פרטי העסק', 'newSite': 'אתר חדש…'}, str(he))
+    check('interface: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
+
 CFG_STATE = """(() => { const s = document.querySelector('#configure'), fe = s && s.querySelector('[data-fe=studio3d]');
   const radios = s ? [...s.querySelectorAll('input[type=radio]')] : [], view = fe && fe.querySelector('canvas[aria-label], [role="img"][aria-label]');
   const ask = s && s.querySelector('a[href^="https://wa.me"]');
@@ -2897,7 +2974,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()
