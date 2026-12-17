@@ -72,5 +72,9 @@ export function readable(fg, bg, min = 4.5) {
 export function accentVars(accentHex, bgColor) {
   const acc = parseColor(accentHex) || parseColor('#d8fc83');
   const bg = parseColor(bgColor) || [17, 19, 18, 1];
-  return { '--fe-accent': hex(acc), '--accent': hex(acc), '--cx-accent-text': readable(acc, bg), '--fe-accent-ink': inkOn(acc) };
+  // Accent text sits on the page and on cards and tinted sections, up to 6% of the text colour over the
+  // page (D-044). It is made readable against that surface, so it passes on the page and on every card:
+  // measured against the page alone, the feature numbers on a card came to 4.41:1 on the light studio page.
+  const surface = mix(bg, luminance(bg) > 0.18 ? [0, 0, 0] : [255, 255, 255], 0.06);
+  return { '--fe-accent': hex(acc), '--accent': hex(acc), '--cx-accent-text': readable(acc, surface), '--fe-accent-ink': inkOn(acc) };
 }

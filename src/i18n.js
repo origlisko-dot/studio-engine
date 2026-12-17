@@ -5,7 +5,7 @@ export const LANGS = { ltr: 'en', rtl: 'he' };
 
 const ui = {
   en: {
-    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.11', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
+    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.12', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
     'cx.sections': 'Sections', 'cx.addType': 'Section type', 'cx.add': 'Add section', 'cx.export': 'Export site (.zip)', 'cx.json': 'Download site.json', 'cx.reset': 'Apply template', 'cx.template': 'Template', 'cx.tplDemo': 'Product page (demo)', 'cx.tplLaunch': 'Dark launch', 'cx.tplLocal': 'Local business (5 pages, Hebrew first)', 'cx.undo': 'Undo', 'cx.redo': 'Redo', 'cx.history': 'History', 'cx.undone': 'Undone', 'cx.redone': 'Redone', 'cx.share': 'Copy share link', 'cx.shareLabel': 'Share link (the whole page is inside the link; nothing is uploaded)', 'cx.shareCopied': 'Share link copied', 'cx.shareReady': 'Share link ready (copy it from the field)', 'cx.shareLoaded': 'Page loaded from a share link', 'cx.shareBad': 'The share link could not be read; your saved page was kept', 'cx.shareLong': 'The link is long; some apps may cut it',
     'cx.exportNote': 'The ZIP is a static folder: unzip it and serve it with any static server (python3 -m http.server). Nothing is uploaded or deployed.',
     'cx.preview': 'Live preview', 'cx.width': 'Preview width', 'cx.desktop': 'Desktop', 'cx.mobile': 'Mobile', 'cx.up': 'Move up', 'cx.down': 'Move down', 'cx.remove': 'Remove',
@@ -15,6 +15,7 @@ const ui = {
     'cx.quality': 'Quality check', 'cx.qualityNote': 'Automated checks against SI 5568 (level AA), the accessibility statement and the content. Not a certificate: the report also lists what a person has to check.', 'cx.audit': 'Run the check', 'cx.auditDone': 'Quality check done', 'cx.auditShort': 'quality check',
     'cx.aFail': 'to fix', 'cx.aWarn': 'warnings', 'cx.aPass': 'passed', 'cx.aManual': 'manual checks', 'cx.aEngine': 'built into the engine', 'cx.go': 'Go to section', 'cx.reportIn': 'the ZIP includes accessibility-report.html', 'cx.fillAdj': 'Fill the adjustments from the quality check (only what passed)', 'cx.filledAdj': 'Adjustments filled from the quality check',
     'cx.pageTitle': 'Page title (browser tab and search results)', 'cx.desc': 'Description (search results and link previews)', 'cx.url': 'Site address (makes link previews and search work)',
+    'cx.style': 'Style', 'cx.styleStudio': 'Studio: dark, grotesk type', 'cx.styleEditorial': 'Magazine: serif headlines, paper tones', 'cx.styleFriendly': 'Friendly: rounded, warm, big buttons',
     'cx.pages': 'Pages', 'cx.addPageType': 'Page type', 'cx.addPage': 'Add page',
     'cx.pg.about': 'About', 'cx.pg.services': 'Services', 'cx.pg.contact': 'Contact', 'cx.pg.accessibility': 'Accessibility statement', 'cx.pg.blank': 'Blank page',
     'cx.pageUp': 'Move page up', 'cx.pageDown': 'Move page down', 'cx.pageRemove': 'Delete page',
@@ -70,7 +71,7 @@ const ui = {
     'cat.destroy': 'Destroy', 'cat.mount': 'Mount', 'cat.mounted': 'mounted', 'cat.destroyed': 'destroyed',
   },
   he: {
-    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.11', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
+    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.12', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
     'cx.sections': 'מקטעים', 'cx.addType': 'סוג מקטע', 'cx.add': 'הוספת מקטע', 'cx.export': 'ייצוא אתר (zip)', 'cx.json': 'הורדת site.json', 'cx.reset': 'החלת תבנית', 'cx.template': 'תבנית', 'cx.tplDemo': 'עמוד מוצר (הדגמה)', 'cx.tplLaunch': 'השקה כהה', 'cx.tplLocal': 'עסק מקומי (5 עמודים, בעברית)', 'cx.undo': 'ביטול', 'cx.redo': 'חזרה על פעולה', 'cx.history': 'היסטוריה', 'cx.undone': 'הפעולה בוטלה', 'cx.redone': 'הפעולה שוחזרה', 'cx.share': 'העתקת קישור לשיתוף', 'cx.shareLabel': 'קישור לשיתוף (כל העמוד נמצא בתוך הקישור; שום דבר לא מועלה)', 'cx.shareCopied': 'הקישור הועתק', 'cx.shareReady': 'הקישור מוכן (אפשר להעתיק מהשדה)', 'cx.shareLoaded': 'העמוד נטען מקישור שיתוף', 'cx.shareBad': 'לא ניתן לקרוא את קישור השיתוף; העמוד השמור נשאר', 'cx.shareLong': 'הקישור ארוך; אפליקציות מסוימות עלולות לקצר אותו',
     'cx.exportNote': 'קובץ ה-ZIP הוא תיקייה סטטית: חלצו אותה והריצו עם כל שרת סטטי (python3 -m http.server). שום דבר לא מועלה או נפרס.',
     'cx.preview': 'תצוגה חיה', 'cx.width': 'רוחב תצוגה', 'cx.desktop': 'מחשב', 'cx.mobile': 'נייד', 'cx.up': 'הזזה למעלה', 'cx.down': 'הזזה למטה', 'cx.remove': 'הסרה',
@@ -80,6 +81,7 @@ const ui = {
     'cx.quality': 'בדיקת איכות', 'cx.qualityNote': 'בדיקות אוטומטיות מול ת״י 5568 (רמה AA), הצהרת הנגישות והתוכן. זה לא אישור: הדוח מפרט גם מה אדם צריך לבדוק.', 'cx.audit': 'הרצת הבדיקה', 'cx.auditDone': 'בדיקת האיכות הסתיימה', 'cx.auditShort': 'בדיקת איכות',
     'cx.aFail': 'לתיקון', 'cx.aWarn': 'אזהרות', 'cx.aPass': 'עברו', 'cx.aManual': 'בדיקות ידניות', 'cx.aEngine': 'מובנה במנוע', 'cx.go': 'מעבר למקטע', 'cx.reportIn': 'קובץ ה-ZIP כולל את accessibility-report.html', 'cx.fillAdj': 'מילוי ההתאמות מבדיקת האיכות (רק מה שעבר)', 'cx.filledAdj': 'ההתאמות מולאו מבדיקת האיכות',
     'cx.pageTitle': 'כותרת העמוד (בלשונית הדפדפן ובתוצאות חיפוש)', 'cx.desc': 'תיאור (בתוצאות חיפוש ובתצוגה מקדימה של קישורים)', 'cx.url': 'כתובת האתר (מאפשרת תצוגה מקדימה וחיפוש)',
+    'cx.style': 'סגנון', 'cx.styleStudio': 'סטודיו: כהה, טיפוגרפיה חדה', 'cx.styleEditorial': 'מגזין: כותרות סריף, גווני נייר', 'cx.styleFriendly': 'ידידותי: מעוגל, חם, כפתורים גדולים',
     'cx.pages': 'עמודים', 'cx.addPageType': 'סוג עמוד', 'cx.addPage': 'הוספת עמוד',
     'cx.pg.about': 'אודות', 'cx.pg.services': 'שירותים', 'cx.pg.contact': 'יצירת קשר', 'cx.pg.accessibility': 'הצהרת נגישות', 'cx.pg.blank': 'עמוד ריק',
     'cx.pageUp': 'העברת העמוד למעלה', 'cx.pageDown': 'העברת העמוד למטה', 'cx.pageRemove': 'מחיקת העמוד',

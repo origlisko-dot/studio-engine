@@ -2,6 +2,7 @@
 // Each section mounts its component lazily; destroy() releases every component.
 import { SECTION_TYPES, configOptions, LINK_RE } from './sections.js';
 import { accentVars } from './color.js';
+import { styleOf } from './styles.js';
 import { h } from '../core.js';
 
 // Literal paths so an exported site only ships the modules its sections use (the exporter
@@ -106,6 +107,8 @@ export function copyOf(sec, lang) {
 export function applyLook(root, site, lang) {
   root.lang = lang; root.dir = lang === 'he' ? 'rtl' : 'ltr';
   root.dataset.theme = site.theme === 'light' ? 'light' : 'dark';
+  // The style first (D-044): the accent's text colours are worked out against the style's background.
+  root.dataset.style = styleOf(site);
   for (const [k, v] of Object.entries(accentVars(site.accent || '#d8fc83', getComputedStyle(root).backgroundColor))) root.style.setProperty(k, v);
 }
 
@@ -491,9 +494,11 @@ export function renderPageHead(name, lang) {
  */
 export function renderSite(root, site, opts = {}) {
   let lang = opts.lang || site.lang || 'en';
-  let parts = [];
+  let parts = [], revealIo = null;
   function build() {
     parts.forEach((p) => p.destroy()); parts = [];
+    if (revealIo) { revealIo.disconnect(); revealIo = null; }
+    delete root.dataset.reveal;
     root.replaceChildren();
     root.classList.add('cx-site');
     applyLook(root, site, lang);
@@ -527,6 +532,19 @@ export function renderSite(root, site, opts = {}) {
     }
     const t = site.title && (site.title[lang] || site.title.en);
     if (t && opts.setTitle) document.title = t;
+    // Exported pages (D-045): sections that start below the first screen rise into place once as they
+    // come into view. Nothing on the first screen is hidden, nothing under reduced motion, and the
+    // header, the 3D hero, the page heading and the 3D story (which choreographs its own scroll) never.
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (opts.posterFirst && !opts.static && !still && typeof IntersectionObserver === 'function') {
+      const vh = window.innerHeight || 800;
+      const later = parts.filter((p) => !['header', 'pagehead', 'hero3d', 'story'].includes(p.el.dataset.type) && p.el.getBoundingClientRect().top > vh);
+      if (later.length) {
+        root.dataset.reveal = '';
+        revealIo = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { e.target.classList.add('is-in'); revealIo.unobserve(e.target); } }, { rootMargin: '0px 0px -8% 0px' });
+        for (const p of later) { p.el.dataset.revealItem = ''; revealIo.observe(p.el); }
+      }
+    }
   }
   build();
   return {
@@ -535,7 +553,7 @@ export function renderSite(root, site, opts = {}) {
     ready: () => Promise.all(parts.map((p) => p.ready)),
     setLang(l) { lang = l; build(); },
     rebuild: build,
-    destroy() { parts.forEach((p) => p.destroy()); parts = []; root.replaceChildren(); },
+    destroy() { if (revealIo) { revealIo.disconnect(); revealIo = null; } parts.forEach((p) => p.destroy()); parts = []; root.replaceChildren(); },
   };
 }
 

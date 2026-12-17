@@ -36,6 +36,7 @@ import { mount as mountBasic } from './webgl.js';
  * @property {boolean} allowDrop       Accept a dropped / chosen .glb file.
  * @property {boolean} applyMaterialToModel  Replace a loaded model's materials with the chosen preset.
  * @property {boolean} controls        Show the material / lighting / camera selectors.
+ * @property {boolean} tools           Show the final-render, PNG and video export buttons (the pause button is always shown).
  * @property {string} engine           'auto' | 'three' | 'basic' — 'basic' skips Three.js; 'three' shows an error instead of falling back.
  * @property {Function} onModelLoad    Called with {name, triangles} after a GLB loads.
  * @property {Function} onRenderComplete  Called when final render reaches `samples`.
@@ -101,6 +102,7 @@ export const meta = {
     { name: 'allowDrop', kind: 'boolean', type: 'boolean', default: true, description: 'Accept a dropped or chosen .glb file (read locally, never uploaded).' },
     { name: 'applyMaterialToModel', kind: 'boolean', type: 'boolean', default: false, description: "Replace a loaded model's own materials with the chosen preset." },
     { name: 'controls', kind: 'boolean', type: 'boolean', default: true, description: 'Show material, lighting and camera selectors.' },
+    { name: 'tools', kind: 'boolean', type: 'boolean', default: true, description: 'Show the final-render, PNG and video export buttons. The turntable pause button is always shown (moving content must be pausable).' },
     { name: 'engine', kind: 'enum', type: "'auto' | 'three' | 'basic'", values: ['auto', 'three', 'basic'], default: 'auto', description: "'auto' uses Three.js and falls back to the lightweight renderer; 'basic' skips Three.js; 'three' never falls back (shows a message)." },
     { name: 'onModelLoad', kind: 'function', type: '(info: {name: string, triangles: number}) => void', default: null, description: 'Called after a GLB model loads.' },
     { name: 'onRenderComplete', kind: 'function', type: '(info: {samples: number}) => void', default: null, description: 'Called when final render reaches `samples`.' },
@@ -139,7 +141,7 @@ export function mount(el, params) {
     const fileInput = h('input', { type: 'file', accept: '.glb,model/gltf-binary', class: 'fe-sr', tabindex: '-1', 'aria-hidden': 'true' });
     const loadBtn = h('button', { type: 'button', class: 'fe-studio3d__load' }, ui.load);
     const canRecord = typeof VideoEncoder === 'function' || typeof MediaRecorder === 'function';
-    const tools = h('div', { class: 'fe-studio3d__tools' }, orbitBtn, finalBtn, exportBtn, ...(canRecord ? [videoBtn] : []), ...(p.allowDrop ? [loadBtn, fileInput] : []));
+    const tools = h('div', { class: 'fe-studio3d__tools' }, orbitBtn, ...(p.tools ? [finalBtn, exportBtn, ...(canRecord ? [videoBtn] : [])] : []), ...(p.allowDrop ? [loadBtn, fileInput] : []));
     const dropHint = h('div', { class: 'fe-studio3d__drop', 'aria-hidden': 'true' }, ui.drop);
     const select = (name, values, prefix, value) => {
       const s = h('select', { 'data-control': name, 'aria-label': ui[name] });

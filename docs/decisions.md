@@ -254,4 +254,38 @@ Not done: different shapes or models per option, prices, sizes, AR, and saving o
 
 **Buttons in the composer.** A button in the preview no longer navigates the composer away. A link to a page of the site opens that page in the composer, an `#anchor` scrolls, and other links are reported.
 
-**Dabach Gas.** `docs/clients/dabach-gas-intake.md` lists what to collect from the client. The site will be built from this template once the material arrives. Until then nothing describes the business, because every detail has to come from the client and be checked.
+**Dabach Gas.** `docs/clients/dabach-gas-intake.md` lists what to collect from the client.
+
+## D-044 — Three visual styles, with self-hosted Hebrew and Latin fonts (v0.12)
+Every site looked the same: one grotesk, monospace details, dark first. Hebrew text fell back to system fonts (Arial on Windows). AGENTS.md asks for materially different visual directions for the owner to choose from, so a site now has a **style** (`site.style`, `src/composer/styles.js`):
+- **Studio** (the default and the original look): grotesk headlines, monospace details, dark first.
+- **Magazine** (`editorial`): serif headlines in Frank Ruhl Libre and text in Assistant; paper tones and hairline rules instead of cards; a thin line before small titles; large quotation marks; more space between sections.
+- **Friendly** (`friendly`): Rubik throughout, a warm light background, alternate sections on a soft surface, rounded cards with shadows, numbers in accent circles, a pill behind small titles, and buttons and fields 52 px tall.
+
+**How it works.** The styles are design tokens on `.cx-site`: fonts, heading weight, line height and letter spacing, corner radii, section spacing and colours. `[data-style]` blocks in `site.css` change them; the studio look's values did not change. Theme (dark or light) and accent still apply. The accent's text colours are worked out against the style's own background, and the export uses the same background for its colours and the browser bar (`theme-color`). Components keep their own stylesheet; the few that name a font (the kinetic line, the 3D story text, figures, the marquee) are overridden per style in `site.css`.
+
+**Fonts.**
+- **Source:** the three fonts come from the google/fonts repository, each under the SIL Open Font License 1.1.
+- **Built by `tools/fonts.py`:** it keeps Hebrew, Latin, punctuation and the shekel sign, writes variable WOFF2 files to `vendor/fonts/` with each licence next to its font, and records the source URL and git blob of every file in `SOURCES.md`. Sizes: Frank Ruhl Libre 63 KB, Assistant 25 KB, Rubik 43 KB.
+- **Self-hosted:** no request goes to another server. A browser fetches a font only when the style uses it, and the export ships only that style's fonts and licences. The headline font is preloaded so the first heading does not change font after the first paint.
+- **The quality check** says so, as an engine item.
+
+**Contrast.** Secondary text is a little stronger in the two new styles (68% and 72% ink instead of 62%). By calculation, the friendly style's light background would otherwise give 4.4:1, under 4.5:1. The test runs the quality check's contrast measurement in every style, dark and light.
+
+**Found while comparing the styles in screenshots, and fixed:**
+- **Studio tools on visitors' screens.** The 3D hero and the configurator showed the studio's "Final render", "Export PNG" and "Export video" buttons to the site's visitors. studio3d gains `tools` (default on, as before). Site sections turn it off, keeping only the pause button that moving content needs.
+- **Hebrew letter spacing.** Small titles, numbers, the brand and the note were letter-spaced. That suits Latin capitals, not Hebrew, so Hebrew pages now set almost no tracking.
+- **The composer's styles reaching the preview.** The composer's own `nav a` rule (monospace, capitals, letter spacing) reached the site's page list in the preview, so the preview did not match the export. The page list now sets its own type.
+
+Not done: a fourth style, per-section style choices, custom fonts uploaded by the owner, and a style editor.
+
+## D-045 — Sections rise into view on exported pages (v0.12)
+Static sections appeared all at once, which felt flat next to the 3D work. On an exported page, sections that start below the first screen now fade in and rise into place once as they come into view (a 16–24 px rise; the magazine style only fades).
+
+They never hide anything that matters:
+- **Not affected:** anything on the first screen, the header, the 3D hero, the page heading and the 3D story (which has its own scroll choreography).
+- **Reduced motion:** nothing is hidden or moved when the device asks for reduced motion.
+- **Without JavaScript or in print:** the static copy has no reveal, and print shows everything.
+- **The composer preview** does not use it, so nothing is hidden while editing.
+
+The quality check lists it as an engine item. The site will be built from this template once the material arrives. Until then nothing describes the business, because every detail has to come from the client and be checked.

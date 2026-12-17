@@ -1,4 +1,4 @@
-# Component registry v0.11
+# Component registry v0.12
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -37,6 +37,20 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - A 3D hero with a poster shows the poster first and loads the 3D view after the poster has painted, when the hero is near and the browser is idle. Under reduced motion or Save-Data it loads on a "View in 3D" button.
 - A 3D story mounts when it comes within 1.5 screens.
 - `applyLook()` sets the theme, the direction and the accent variables: `--accent`, `--fe-accent`, `--cx-accent-text` and `--fe-accent-ink`. See D-036 and D-037.
+
+## Visual styles (v0.12, D-044) and scroll reveal (D-045)
+`src/composer/styles.js`:
+- `STYLES`: studio, editorial, friendly;
+- `styleOf()`;
+- `STYLE_FONTS`: the fonts each style uses;
+- `STYLE_BG`: the page background per style and theme.
+
+The tokens are on `.cx-site` in `site.css`, and `[data-style]` blocks change them. Fonts are in `vendor/fonts/` (built by `tools/fonts.py`, SIL OFL; sources in `SOURCES.md`), and the export ships only the current style's fonts.
+
+The reveal is in `renderSite()`. It runs only on exported pages, and only for sections that start below the first screen (not the header, the 3D hero, the page heading or the 3D story). It never runs under reduced motion, and print shows everything.
+- **Cleanup:** the observer is disconnected on rebuild and destroy.
+- **Fallback:** without JavaScript, the static copy has no reveal.
+- **Tests:** the `styles` step.
 
 ## 3D configurator (v0.11, D-042)
 The `configurator` section type mounts studio3d with `controls: false`.

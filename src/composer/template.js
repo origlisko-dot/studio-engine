@@ -41,6 +41,7 @@ export const DEMO_TEMPLATE = {
   version: 1,
   lang: 'en',
   theme: 'dark',
+  style: 'studio',
   accent: '#d8fc83',
   title: { en: 'Sample product page — Studio Engine demo', he: 'עמוד מוצר לדוגמה — הדגמת Studio Engine' },
   // v0.8 (D-038): what search results and link previews show; the site address makes previews absolute.
@@ -100,6 +101,7 @@ export const LAUNCH_TEMPLATE = {
   version: 1,
   lang: 'en',
   theme: 'dark',
+  style: 'studio',
   accent: '#9cc4ff',
   title: { en: 'Sample launch page — Studio Engine demo', he: 'עמוד השקה לדוגמה — הדגמת Studio Engine' },
   description: { en: 'Sample description of a launch page for search results and link previews. Replace it before publishing.', he: 'תיאור לדוגמה של עמוד השקה לתוצאות חיפוש ולתצוגה מקדימה. החליפו לפני פרסום.' },
@@ -227,6 +229,7 @@ export const LOCAL_TEMPLATE = {
   version: 1,
   lang: 'he',
   theme: 'light',
+  style: 'friendly',
   accent: '#1f5fd6',
   title: { en: 'Sample local business — Studio Engine template', he: 'עסק מקומי לדוגמה — תבנית Studio Engine' },
   description: { en: 'Sample description of a local service business for search results and link previews. Replace it with one or two real sentences.', he: 'תיאור לדוגמה של עסק שירות מקומי לתוצאות חיפוש ולתצוגה מקדימה של קישורים. החליפו במשפט או שניים אמיתיים.' },
