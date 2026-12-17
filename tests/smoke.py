@@ -1,4 +1,4 @@
-"""Studio Engine v0.16 browser tests.
+"""Studio Engine v0.17 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -23,6 +23,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+APP_VERSION = re.search(r"VERSION = '([\d.]+)'", (ROOT / 'src' / 'registry.js').read_text(encoding='utf-8')).group(1)
 # Registry order (catalog). The lab shows studio3d as its hero and leaves the lightweight webgl to the catalog.
 COMPONENT_KEYS = ['studio3d', 'story3d', 'webgl', 'magnet', 'morph', 'material', 'type', 'scroll', 'field', 'spotlight', 'compare', 'marquee', 'counter']
 LAB_KEYS = [k for k in COMPONENT_KEYS if k != 'webgl']
@@ -904,6 +905,22 @@ def test_features(browser):
     page.wait_for_function("document.querySelector('#host-counter').dataset.done==='true'", timeout=4000)
     check('counter: locale formatting (he-IL) and prefix', page.locator('#host-counter .fe-counter__num').inner_text() == '₪1,234,567.89', page.locator('#host-counter .fe-counter__num').inner_text())
     unmount_h(page)
+    # v0.17: a long value in a narrow column shrinks every number to one size that fits, on one line; short values keep the usual size.
+    fit_js = """() => [...document.querySelectorAll('#host-counter .fe-counter__item')].map((it) => {
+      const n = it.querySelector('.fe-counter__num'), cs = getComputedStyle(it), b = it.getBoundingClientRect(), r = n.getBoundingClientRect(), size = parseFloat(getComputedStyle(n).fontSize);
+      const lo = b.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft), hi = b.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+      return { fits: r.left >= lo - .5 && r.right <= hi + .5, oneLine: r.height < size * 1.8, size: Math.round(size * 10) / 10, w: Math.round(r.width), room: Math.round(hi - lo) };
+    })"""
+    fits = []
+    for items, width in (([{'value': 1234567.891, 'label': 'x', 'decimals': 2, 'prefix': '₪'}, {'value': 98.5, 'label': 'y', 'suffix': '%', 'decimals': 1}], 340), ([{'value': 7, 'label': 'a'}, {'value': 11, 'label': 'b'}], 480)):
+        mount_h(page, 'counter', {'items': items, 'trigger': 'mount', 'duration': 200}, width=width)
+        page.wait_for_function("document.querySelector('#host-counter').dataset.done==='true'", timeout=4000)
+        fits.append(page.evaluate(fit_js))
+        unmount_h(page)
+    long_, short = fits
+    check('counter: a long value in a narrow column shrinks every number to one size that fits its column, on one line; short values keep the usual size (v0.17)',
+          len(long_) == 2 and all(f['fits'] and f['oneLine'] for f in long_) and long_[0]['size'] == long_[1]['size'] and 20 <= long_[0]['size'] < 58
+          and len(short) == 2 and all(f['fits'] and f['oneLine'] and f['size'] == 58 for f in short), str(fits))
     set_reduced(page, True)
     host = mount_h(page, 'counter', {'trigger': 'mount'})
     check('counter: reduced motion shows final values immediately', host.get_attribute('data-done') == 'true' and page.locator('#host-counter .fe-counter__num').first.inner_text() == '7')
@@ -2770,16 +2787,19 @@ def test_styles(browser):
     rv = sp.evaluate("""(async () => { await document.fonts.ready; const root = document.getElementById('site'), items = [...document.querySelectorAll('.cx-sec[data-reveal-item]')];
       const first = [...document.querySelectorAll('.cx-sec')].filter((s) => s.getBoundingClientRect().top < innerHeight);
       const below = items.filter((s) => s.getBoundingClientRect().top > innerHeight);
-      return { on: root.hasAttribute('data-reveal'), n: below.length, waiting: below.every((s) => getComputedStyle(s).opacity === '0'), firstShown: first.every((s) => !s.hasAttribute('data-reveal-item') || s.classList.contains('is-in')),
+      // Since v0.17 (D-056) a section enters piece by piece: each piece waits unseen (transparent, or clipped when it uncovers).
+      const waits = (s) => { const ps = [...s.querySelectorAll('[data-piece]')]; return ps.length > 0 && ps.every((p) => getComputedStyle(p).opacity === '0' || getComputedStyle(p).clipPath !== 'none'); };
+      return { on: root.hasAttribute('data-reveal'), n: below.length, waiting: below.every(waits), firstShown: first.every((s) => !s.hasAttribute('data-reveal-item') || s.classList.contains('is-in')),
         font: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, '')) }; })()""")
-    check('exported site: sections below the first screen wait to rise in, nothing on the first screen is hidden, and Rubik loads from the site', rv['on'] and rv['n'] >= 2 and rv['waiting'] and rv['firstShown'] and 'Rubik' in rv['font'], str(rv))
+    check('exported site: sections below the first screen wait to enter, piece by piece; nothing on the first screen is hidden, and Rubik loads from the site', rv['on'] and rv['n'] >= 2 and rv['waiting'] and rv['firstShown'] and 'Rubik' in rv['font'], str(rv))
     sp.locator('.cx-sec[data-reveal-item]').last.scroll_into_view_if_needed()
+    shown_js = "(() => { const l = [...document.querySelectorAll('.cx-sec[data-reveal-item]')].pop(); return [l.classList.contains('is-in'), [...new Set([...l.querySelectorAll('[data-piece]')].map((p) => getComputedStyle(p).opacity))].join()]; })()"
     try:
-        sp.wait_for_function("(() => { const l = [...document.querySelectorAll('.cx-sec[data-reveal-item]')].pop(); return l.classList.contains('is-in') && getComputedStyle(l).opacity === '1'; })()", timeout=10000)
+        sp.wait_for_function(f"(() => {{ const r = {shown_js}; return r[0] && r[1] === '1'; }})()", timeout=10000)
     except Exception:
         pass
-    shown = sp.evaluate("(() => { const l = [...document.querySelectorAll('.cx-sec[data-reveal-item]')].pop(); return [l.classList.contains('is-in'), getComputedStyle(l).opacity]; })()")
-    check('exported site: a section rises in when it is scrolled to', shown == [True, '1'], str(shown))
+    shown = sp.evaluate(shown_js)
+    check('exported site: a section enters when it is scrolled to', shown == [True, '1'], str(shown))
     check('exported site: no console errors, no failed requests', not serrors, str(serrors[:4]))
     sctx.close()
     rerrors = []
@@ -3303,7 +3323,7 @@ def test_project(browser):
     check('project file: one ZIP named after the site and the time, holding the site, both photos (with the phone copy of the wide one) and a README; every entry passes its CRC check',
           re.fullmatch(r'North Star Gas \(sample\) - project \d{4}-\d\d-\d\d-\d{4}\.zip', name) and names == want and z.testzip() is None, str([name, names]))
     check('project file: the site inside keeps its notes, replies and status marks, and the file records the photo names, the app version and the time',
-          man['format'] == 'form-project' and man['version'] == 1 and man['app'] == '0.16.0' and img_sec.get('review', {}).get('mark') == 'client'
+          man['format'] == 'form-project' and man['version'] == 1 and man['app'] == APP_VERSION and img_sec.get('review', {}).get('mark') == 'client'
           and img_sec['review']['notes'][0]['replies'][0]['text'] == 'Sending it tomorrow' and sorted(i['name'] for i in man['images']) == ['team.png', 'truck.png'] and man['saved'][:2] == '20',
           str([man.get('app'), img_sec.get('review'), man.get('images')]))
     rd = z.read('README.txt').decode()
@@ -3357,7 +3377,7 @@ def test_project(browser):
     rows = dict(dlg['rows'])
     check('open on another computer: "Open project…" shows what the file holds before anything changes (site, pages, sections, photos, open notes, when and by which version it was saved); a new browser has nothing to lose, so there is no warning and Open has the focus',
           dlg['modal'] and dlg['file'] == name and dlg['kind'].startswith('A FORM project file') and rows.get('Site') == 'North Star Gas (sample)' and rows.get('Photos in the file') == '2'
-          and rows.get('Open notes') == '1' and 'FORM 0.16.0' in rows.get('Saved', '') and dlg['warn'] and dlg['focus'] == 'cx-opendlg-go' and 'cx-opendlg-unsaved' not in dlg['desc'], str(dlg))
+          and rows.get('Open notes') == '1' and f'FORM {APP_VERSION}' in rows.get('Saved', '') and dlg['warn'] and dlg['focus'] == 'cx-opendlg-go' and 'cx-opendlg-unsaved' not in dlg['desc'], str(dlg))
     p2.locator('#cx-opendlg-go').click()
     p2.wait_for_function(TWO_PHOTOS, timeout=60000)
     o = p2.evaluate("""(() => { const s = studioComposer.site, img = s.sections.find((x) => x.type === 'image'), gal = s.sections.find((x) => x.type === 'gallery');
@@ -3532,6 +3552,365 @@ def test_project(browser):
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+# v0.17: play an entrance in the composer's preview and watch it frame by frame: the pieces marked, the last
+# one waiting (transparent) and how far it starts off to the side.
+PLAY_JS = """async ({ uid, how, value }) => {
+  const root = document.getElementById('cx-site'), el = root.querySelector(`[data-uid="${uid}"]`);
+  if (how === 'choose') { const sel = document.querySelector('#cx-editor [data-look-key=enter]'); sel.value = value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+  else if (how === 'button') document.querySelector('#cx-editor [data-look-play]').click();
+  else document.getElementById('cx-play').click();
+  const seen = { pieces: 0, reveal: false, hidden: false, dx: 0 };
+  const t0 = performance.now();
+  await new Promise((res) => { const tick = () => {
+    const ps = [...el.querySelectorAll('[data-piece]')];
+    seen.pieces = Math.max(seen.pieces, ps.length); if (root.hasAttribute('data-reveal')) seen.reveal = true;
+    const last = ps[ps.length - 1];
+    if (last) { const cs = getComputedStyle(last); if (+cs.opacity < 0.99) seen.hidden = true;
+      if (cs.transform !== 'none') { const e = Math.round(new DOMMatrixReadOnly(cs.transform).e); if (Math.abs(e) > Math.abs(seen.dx)) seen.dx = e; } }
+    if (performance.now() - t0 < 600) requestAnimationFrame(tick); else res(); }; requestAnimationFrame(tick); });
+  return { ...seen, status: document.getElementById('status').textContent };
+}"""
+PREVIEW_CLEAN = "!document.getElementById('cx-site').hasAttribute('data-reveal') && !document.querySelector('#cx-site [data-piece], #cx-site [data-reveal-item], #cx-site .is-in')"
+AUDIT_MOTION = """async () => { const r = await studioComposer.audit(); const g = (id) => { const i = r.items.find((x) => x.id === id); return i ? [i.status, i.title.en, (i.found || []).map((f) => f.text)] : null; };
+  return { reveal: g('engine-reveal'), drift: g('engine-drift'), centred: g('centred'), contrast: g('contrast') }; }"""
+
+
+def test_motion(browser):
+    """v0.17: the site's motion, entrances piece by piece, and each section's look: background, spacing, alignment (D-056, D-057)."""
+    import io, json, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); })()")  # no 3D views: quicker on software GL
+
+    rules = page.evaluate("""(async () => {
+      const L = await import('/src/composer/look.js'), S = await import('/src/composer/share.js');
+      const site = structuredClone(studioComposer.site);
+      site.motion = 'lively';
+      site.sections.find((s) => s.type === 'features').look = { enter: 'slide', bg: 'neon', space: 'roomy', align: 'center', extra: 1 };
+      site.sections.find((s) => s.type === 'cta').look = 'zoom';
+      const back = await S.decodeSite('#' + await S.encodeSite(site)), bad = await S.decodeSite('#' + await S.encodeSite({ ...site, motion: 'wild' }));
+      return {
+        fields: ['header', 'hero3d', 'heroimage', 'story', 'configurator', 'features', 'text', 'form', 'footer'].map((t) => t + ':' + L.lookFields(t).join('/')),
+        auto: ['features', 'image', 'cta', 'text', 'story'].map((t) => t + ':' + ['subtle', 'lively', 'off'].map((l) => L.autoEnter(t, l)).join('/')),
+        own: ['subtle', 'off'].map((l) => L.enterOf({ type: 'text', look: { enter: 'zoom' } }, l)).join('/') + '/' + L.enterOf({ type: 'header', look: { enter: 'zoom' } }, 'lively'),
+        motion: [back.motion, 'motion' in bad ? bad.motion : 'absent', L.motionOf(bad)],
+        look: [JSON.stringify(back.sections.find((s) => s.type === 'features').look), back.sections.find((s) => s.type === 'cta').look === undefined],
+      }; })()""")
+    check('motion: what each kind of section offers (no entrance for the first screen or the 3D story, no background for the openings and 3D views, alignment only where centring suits) and what "Automatic" plays at each level',
+          rules['fields'] == ['header:bg', 'hero3d:space', 'heroimage:space', 'story:', 'configurator:enter/space', 'features:enter/bg/space/align', 'text:enter/bg/space/align', 'form:enter/bg/space', 'footer:enter/bg/space/align']
+          and rules['auto'] == ['features:rise/rise/none', 'image:rise/uncover/none', 'cta:zoom/zoom/none', 'text:fade/rise/none', 'story:none/none/none'] and rules['own'] == 'zoom/none/none', str(rules))
+    check('motion: share links and project files keep the motion level and each section\'s look; unknown values are dropped, and a site without a level moves subtly',
+          rules['motion'] == ['lively', 'absent', 'subtle'] and rules['look'] == ['{"enter":"slide","space":"roomy","align":"center"}', True], str(rules))
+
+    ui = page.evaluate("""(() => { const m = document.getElementById('cx-motion');
+      return { opts: [...m.options].map((o) => o.value), value: m.value, label: m.labels[0].querySelector('span').textContent, note: (document.getElementById(m.getAttribute('aria-describedby')) || {}).textContent || '',
+        root: document.getElementById('cx-site').dataset.motion, bar: document.getElementById('cx-play').textContent, bt: document.getElementById('cx-play').type }; })()""")
+    check('motion, site: a Motion choice (off, subtle, lively; subtle for a new site) described by a note on reduced motion, and a "▶ Motion" button above the preview',
+          ui['opts'] == ['off', 'subtle', 'lively'] and ui['value'] == 'subtle' and ui['label'] == 'Motion' and 'less motion' in ui['note'] and ui['root'] == 'subtle' and ui['bar'] == '▶ Motion' and ui['bt'] == 'button', str(ui))
+
+    page.evaluate("studioComposer.select('s5', true)")
+    page.wait_for_selector('#cx-editor [data-look-key=enter]', timeout=10000)
+    le = page.evaluate("""(() => { const g = document.querySelector('#cx-editor [data-look]');
+      return { head: g.querySelector('h3').textContent, keys: [...g.querySelectorAll('[data-look-key]')].map((s) => s.dataset.lookKey + ':' + (document.querySelector(`label[for="${s.id}"]`) || {}).textContent),
+        auto: g.querySelector('[data-look-key=enter]').options[0].textContent, bgs: [...g.querySelector('[data-look-key=bg]').options].map((o) => o.value || 'auto').join(','), play: (g.querySelector('[data-look-play]') || {}).textContent }; })()""")
+    page.evaluate("studioComposer.select('s1', true)")
+    hd = page.evaluate("[...document.querySelectorAll('#cx-editor [data-look-key]')].map((s) => s.dataset.lookKey).join(',') + '|' + !!document.querySelector('#cx-editor [data-look-play]')")
+    check('motion, editor: a section has a "Look and motion" group of labelled choices, "Automatic" naming what plays now (Rise), and a play button; the header offers only its background',
+          le == {'head': 'Look and motion', 'keys': ['enter:Entrance', 'bg:Background', 'space:Spacing', 'align:Alignment'], 'auto': 'Automatic (Rise)', 'bgs': 'auto,plain,tint,accent,invert', 'play': '▶ Play the entrance'}
+          and hd == 'bg|false', str([le, hd]))
+
+    page.evaluate("studioComposer.select('s5', true)")
+    page.wait_for_selector('#cx-editor [data-look-key=bg]', timeout=10000)
+    page.evaluate("document.querySelector('#cx-site [data-uid=s5]').__same = 1")
+    page.locator('#cx-editor [data-look-key=bg]').select_option('accent')
+    page.wait_for_function("document.querySelector('#cx-site [data-uid=s5]').dataset.bg === 'accent'", timeout=5000)
+    page.evaluate("studioComposer.flushHistory()")
+    b1 = page.evaluate("[document.querySelector('#cx-site [data-uid=s5]').__same === 1, JSON.stringify(studioComposer.site.sections.find((s) => s.uid === 's5').look), document.getElementById('status').textContent]")
+    page.evaluate("studioComposer.undo()")
+    page.wait_for_function("!document.querySelector('#cx-site [data-uid=s5]').dataset.bg", timeout=5000)
+    b2 = page.evaluate("[studioComposer.site.sections.find((s) => s.uid === 's5').look === undefined, (document.querySelector('#cx-editor [data-look-key=bg]') || {}).value]")
+    page.evaluate("studioComposer.redo()")
+    page.wait_for_function("document.querySelector('#cx-site [data-uid=s5]').dataset.bg === 'accent'", timeout=5000)
+    check('motion, editor: a background is applied in place (nothing rebuilt), kept with the site and announced; Undo takes it off and Redo puts it back',
+          b1 == [True, '{"bg":"accent"}', 'Background: Accent colour'] and b2 == [True, ''], str([b1, b2]))
+
+    pad = "parseFloat(getComputedStyle(document.querySelector('#cx-site [data-uid=s5] > .cx-inner')).paddingTop)"
+    p0 = page.evaluate(pad)
+    page.locator('#cx-editor [data-look-key=space]').select_option('compact')
+    page.wait_for_function("document.querySelector('#cx-site [data-uid=s5]').dataset.space === 'compact'", timeout=5000)
+    p1 = page.evaluate(pad)
+    page.locator('#cx-editor [data-look-key=space]').select_option('roomy')
+    page.wait_for_function("document.querySelector('#cx-site [data-uid=s5]').dataset.space === 'roomy'", timeout=5000)
+    p2 = page.evaluate(pad)
+    page.locator('#cx-editor [data-look-key=align]').select_option('center')
+    page.wait_for_function("document.querySelector('#cx-site [data-uid=s5]').dataset.align === 'center'", timeout=5000)
+    al = page.evaluate("(() => { const s = document.querySelector('#cx-site [data-uid=s5]'); return [getComputedStyle(s.querySelector('.cx-head')).textAlign, getComputedStyle(s.querySelector('.cx-features li')).textAlign]; })()")
+    check('motion, editor: spacing scales the section\'s own padding (compact 0.6, roomy 1.45), and centring centres the heading block, not the cards',
+          p0 > 0 and abs(p1 - p0 * .6) < 1.5 and abs(p2 - p0 * 1.45) < 1.5 and al[0] == 'center' and al[1] in ('start', 'left'), str([p0, p1, p2, al]))
+
+    r1 = page.evaluate(PLAY_JS, {'uid': 's5', 'how': 'choose', 'value': 'slide'})
+    try:
+        page.wait_for_function(PREVIEW_CLEAN, timeout=8000)
+    except Exception:
+        pass
+    c1 = page.evaluate(PREVIEW_CLEAN)
+    check('motion, preview: choosing an entrance plays it once, piece by piece (the last card waits, then slides in from the left on an English page), and leaves the preview as it was',
+          r1['pieces'] == 4 and r1['reveal'] and r1['hidden'] and r1['dx'] == -48 and r1['status'] == 'Entrance: Slide in from the side' and c1, str([r1, c1]))
+    page.locator('#cx-lang').select_option('he')
+    page.wait_for_function("document.getElementById('cx-site').dir === 'rtl' && !!document.querySelector('#cx-editor [data-look-play]')", timeout=10000)
+    r2 = page.evaluate(PLAY_JS, {'uid': 's5', 'how': 'button'})
+    try:
+        page.wait_for_function(PREVIEW_CLEAN, timeout=8000)
+    except Exception:
+        pass
+    page.locator('#cx-lang').select_option('en')
+    page.wait_for_function("document.getElementById('cx-site').dir === 'ltr' && !!document.querySelector('#cx-editor [data-look-play]')", timeout=10000)
+    check('motion, preview: "Play the entrance" plays it again and says so; on a Hebrew page the slide comes from the right, where reading starts',
+          r2['hidden'] and r2['dx'] == 48 and r2['status'] == 'Playing entrances: 1', str(r2))
+
+    note_js = "(() => { const n = document.querySelector('#cx-editor [data-look-note]'), b = document.querySelector('#cx-editor [data-look-play]'); return [n.hidden, n.textContent, b.getAttribute('aria-describedby') === n.id]; })()"
+    # The note lies over the top of the preview, where the site's sticky header is: it must be drawn above it.
+    bar_js = "(() => { const n = document.getElementById('cx-playnote'), r = n.getBoundingClientRect(), top = n.hidden ? null : document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [n.hidden, n.textContent, !!top && n.contains(top)]; })()"
+    page.locator('#cx-motion').select_option('off')
+    page.wait_for_function("document.getElementById('cx-site').dataset.motion === 'off'", timeout=5000)
+    off = page.evaluate("[document.querySelectorAll('#cx-site [data-enter]').length, document.querySelector('#cx-editor [data-look-key=enter]').options[0].textContent]")
+    off_note = page.evaluate(note_js)
+    page.locator('#cx-editor [data-look-play]').click()
+    off_msg = page.locator('#status').text_content()
+    page.locator('#cx-motion').select_option('subtle')
+    page.wait_for_function("document.getElementById('cx-site').dataset.motion === 'subtle' && document.querySelectorAll('#cx-site [data-enter]').length > 3", timeout=5000)
+    on_note = page.evaluate(note_js)
+    try:
+        page.wait_for_function(PREVIEW_CLEAN, timeout=8000)
+    except Exception:
+        pass
+    page.locator('#reduce').click()
+    red_note = page.evaluate(note_js)
+    page.locator('#cx-play').click()
+    bar = page.evaluate(bar_js)
+    page.locator('#cx-editor [data-look-play]').click()
+    still = [page.evaluate("document.documentElement.classList.contains('reduced')"), page.locator('#status').text_content(), page.evaluate(PREVIEW_CLEAN)]
+    page.locator('#reduce').click()
+    after = [page.evaluate(note_js)[0], page.evaluate(bar_js)[0]]
+    check('motion: with the motion off no section has an entrance, "Automatic" says so, and a note under the play button says why before it is pressed (the button is described by it)',
+          off == [0, "Automatic (the site's motion is off)"] and off_note[0] is False and off_note[1].startswith("The site's motion is off") and off_note[2] and off_msg.startswith("The site's motion is off")
+          and on_note[0] is True, str([off, off_note, off_msg, on_note]))
+    check('motion: with "Reduce motion" on, the note says so at once, "▶ Motion" says it beside itself (drawn above the site\'s sticky header) as well as in the status line, and nothing moves; turned off, the notes go',
+          red_note[0] is False and red_note[1].startswith('Less motion is asked for') and bar[0] is False and bar[1].startswith('Less motion is asked for') and bar[2]
+          and still[0] and still[1].startswith('Less motion is asked for') and still[2] and after == [True, True], str([red_note, bar, still, after]))
+    page.evaluate("document.getElementById('cx-preview').scrollTop = 0")
+    r3 = page.evaluate(PLAY_JS, {'uid': 's3', 'how': 'bar'})
+    try:
+        page.wait_for_function(PREVIEW_CLEAN, timeout=8000)
+    except Exception:
+        pass
+    check('motion, preview: "▶ Motion" plays the sections in view and says how many', r3['hidden'] and r3['status'].startswith('Playing entrances: ') and page.evaluate(PREVIEW_CLEAN), str(r3))
+    page.locator('#cx-editor [data-look-key=enter]').select_option('none')
+    page.wait_for_function("!document.querySelector('#cx-site [data-uid=s5]').dataset.enter", timeout=5000)
+    none_note = page.evaluate(note_js)
+    page.locator('#cx-editor [data-look-play]').click()
+    none_msg = page.locator('#status').text_content()
+    page.locator('#cx-editor [data-look-key=enter]').select_option('slide')
+    try:
+        page.wait_for_function(PREVIEW_CLEAN, timeout=8000)
+    except Exception:
+        pass
+    check('motion, preview: a section whose entrance is None says so instead of playing, and the note goes when an entrance is chosen again',
+          none_note[0] is False and none_note[1].startswith("This section's entrance is") and none_msg.startswith("This section's entrance is") and page.evaluate(note_js)[0] is True,
+          str([none_note, none_msg]))
+
+    # Bands on several kinds of section at once; their text must stay readable in every style and theme, with any accent.
+    page.evaluate("""(() => { const s = studioComposer.site.sections, by = (t) => s.find((x) => x.type === t);
+      by('statement').look = { bg: 'invert' }; by('features').look = { bg: 'accent', enter: 'slide', space: 'roomy', align: 'center' }; by('counter').look = { bg: 'invert' };
+      by('marquee').look = { bg: 'accent' }; by('cta').look = { bg: 'tint', align: 'center' }; studioComposer.rebuildPreview(); studioComposer.flushHistory(); })()""")
+    bands = {}
+    def band_contrast(key, theme):
+        page.locator('#cx-theme').select_option(theme)
+        page.wait_for_function(f"document.getElementById('cx-site').dataset.theme === '{theme}' && document.querySelector('#cx-site [data-uid=s7]').dataset.theme === '{'light' if theme == 'dark' else 'dark'}'", timeout=10000)
+        c = page.evaluate(AUDIT_MOTION)['contrast']
+        bands[key] = c[0] if c[0] == 'pass' else c
+    for style in ('studio', 'editorial', 'friendly'):
+        page.locator('#cx-style').select_option(style)
+        page.wait_for_function(f"document.getElementById('cx-site').dataset.style === '{style}'", timeout=10000)
+        for theme in ('dark', 'light'):
+            band_contrast(f'{style}/{theme}', theme)
+    page.locator('#cx-style').select_option('studio')
+    for acc in ('#1f3a93', '#e8590c'):
+        page.locator('#cx-accent').fill(acc)
+        for theme in ('dark', 'light'):
+            band_contrast(f'studio/{theme}/{acc}', theme)
+    check('motion, backgrounds: text keeps its contrast on tinted, accent and inverted bands in every style, dark and light, and with a dark blue or an orange accent (the quality check)',
+          all(v == 'pass' for v in bands.values()) and len(bands) == 10, str(bands))
+    page.locator('#cx-accent').fill('#d8fc83')
+    page.locator('#cx-theme').select_option('light')
+    page.wait_for_function("document.querySelector('#cx-site [data-uid=s7]').dataset.theme === 'dark'", timeout=10000)
+    # Mixed colours compute as color(srgb …): the app's own parser reads them.
+    pal = page.evaluate("""(async () => { const C = await import('/src/composer/color.js'), col = (el, p) => C.parseColor(getComputedStyle(el)[p]);
+      const cnt = document.querySelector('#cx-site [data-uid=s7] .fe-counter'), mq = document.querySelector('#cx-site [data-uid=s8] .fe-marquee'), band = document.querySelector('#cx-site [data-uid=s8]');
+      const cb = col(cnt, 'backgroundColor'), ci = col(cnt, 'color'), mb = col(mq, 'backgroundColor'), bb = col(band, 'backgroundColor');
+      return { counter: cb.slice(0, 3).map(Math.round), ink: ci.slice(0, 3).map(Math.round), ratio: +C.contrast(ci, cb).toFixed(2), alpha: [cb[3], mb[3]], off: Math.round(Math.max(...[0, 1, 2].map((i) => Math.abs(mb[i] - bb[i])))) }; })()""")
+    check('motion, backgrounds: components take the band\'s colours: on a light page the figures in an inverted band are light on dark, and the ticker in an accent band sits on the accent',
+          max(pal['counter']) < 60 and min(pal['ink']) > 200 and pal['ratio'] >= 4.5 and pal['alpha'] == [1, 1] and pal['off'] < 30, str(pal))
+    page.locator('#cx-theme').select_option('dark')
+    page.wait_for_function("document.querySelector('#cx-site [data-uid=s7]').dataset.theme === 'light'", timeout=10000)
+
+    # A photo, for the lively drift; then the quality check's notes for each level.
+    page.evaluate("studioComposer.select('s5')")
+    page.locator('#cx-add-type').select_option('image'); page.locator('#cx-add').click()
+    page.wait_for_function("!!document.querySelector('#cx-site .cx-sec--image .cx-img-empty')", timeout=10000)
+    page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'team.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 900)}])
+    page.wait_for_function("(() => { const i = document.querySelector('#cx-site .cx-sec--image img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+    page.locator('#cx-editor [data-copy=alt][data-lang=en]').fill('The team beside the delivery truck')
+    a_sub = page.evaluate(AUDIT_MOTION)
+    page.locator('#cx-motion').select_option('lively')
+    page.wait_for_function("document.getElementById('cx-site').dataset.motion === 'lively'", timeout=5000)
+    try:
+        page.wait_for_function(PREVIEW_CLEAN, timeout=8000)
+    except Exception:
+        pass
+    a_live = page.evaluate(AUDIT_MOTION)
+    # The features further down, below the exported page's first screen (which never waits to enter).
+    page.evaluate("studioComposer.move('s5', 3)")
+    page.wait_for_function("studioComposer.site.sections.findIndex((s) => s.uid === 's5') === 5 && [...document.querySelectorAll('#cx-site > .cx-sec')].findIndex((e) => e.dataset.uid === 's5') > 4", timeout=5000)
+    check('motion, quality check: it says what the level does (entrances piece by piece, focus shows a section at once; at lively, photos drift where the browser supports it), and short centred texts pass',
+          a_sub['reveal'][1].startswith('Sections below the first screen enter once, piece by piece') and a_sub['drift'] is None and a_sub['centred'] and a_sub['centred'][0] == 'pass'
+          and a_live['drift'] and a_live['drift'][0] == 'pass' and a_live['drift'][1].startswith('Photos drift only while they are in view'), str([a_sub, a_live]))
+
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    idx = z.read('studio-site/index.html').decode()
+    sj = json.loads(z.read('studio-site/site.json').decode())
+    tag = lambda uid: (re.search(r'<[a-z]+ [^>]*data-uid="' + uid + r'"[^>]*>', idx) or [''])[0]
+    st = {'s5': tag('s5'), 's7': tag('s7')}
+    check('export: the page without JavaScript has the looks (background, spacing, alignment; an inverted band takes the other theme) and the level, and nothing in it is hidden waiting to enter',
+          re.search(r'<main id="site"[^>]* data-motion="lively"', idx) is not None and all(a in st['s5'] for a in ('data-bg="accent"', 'data-space="roomy"', 'data-align="center"', 'data-enter="slide"'))
+          and 'data-bg="invert"' in st['s7'] and 'data-theme="light"' in st['s7'] and 'data-piece' not in idx and 'data-reveal' not in idx
+          and sj.get('motion') == 'lively' and sj['sections'][[s['uid'] for s in sj['sections']].index('s5')].get('look', {}).get('bg') == 'accent', str(st))
+    tmp = tempfile.mkdtemp(prefix='studio-motion-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    serrors = []
+    sctx, sp = new_page(browser, 1280, 720, serrors)
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    ex = sp.evaluate("""(async () => { await document.fonts.ready; const root = document.getElementById('site'), items = [...document.querySelectorAll('.cx-sec[data-reveal-item]')];
+      const f = document.querySelector('[data-uid=s5]'), fp = [...f.querySelectorAll('[data-piece]')], last = fp[fp.length - 1], tr = getComputedStyle(last).transform;
+      return { reveal: root.hasAttribute('data-reveal'), motion: root.dataset.motion, n: items.length,
+        maxI: Math.max(...items.flatMap((s) => [...s.querySelectorAll('[data-piece]')].map((p) => +p.style.getPropertyValue('--cx-i')))), most: Math.max(...items.map((s) => s.querySelectorAll('[data-piece]').length)),
+        f: [f.dataset.enter, fp.length, getComputedStyle(last).opacity, tr === 'none' ? 0 : Math.round(new DOMMatrixReadOnly(tr).e)],
+        drift: [CSS.supports('animation-timeline: view()'), getComputedStyle(document.querySelector('.cx-sec--image .cx-pic > .cx-img')).animationName], hover: matchMedia('(hover: hover)').matches }; })()""")
+    check('exported site, lively: sections below the first screen wait piece by piece (a piece waits at most six steps), the features off to the left for their slide; the photo drifts where the browser ties animation to scrolling',
+          ex['reveal'] and ex['motion'] == 'lively' and ex['n'] >= 5 and ex['most'] > 7 and ex['maxI'] == 6 and ex['f'] == ['slide', 4, '0', -48] and ex['drift'] in ([True, 'cx-drift'], [False, 'none']), str(ex))
+    fr = sp.evaluate("""(() => { const s = [...document.querySelectorAll('.cx-sec[data-reveal-item]:not(.is-in)')].find((x) => x.querySelector('a[href], button')); if (!s) return null;
+      s.querySelector('a[href], button').focus(); const p = s.querySelector('[data-piece]'), cs = getComputedStyle(p);
+      return [s.dataset.type, s.classList.contains('is-in') && s.classList.contains('is-entered'), cs.opacity, cs.transform, cs.clipPath]; })()""")
+    check('exported site: keyboard focus that reaches a section still waiting shows it at once, without moving', bool(fr) and fr[1] and fr[2:] == ['1', 'none', 'none'], str(fr))
+    sp.locator('[data-uid=s5]').scroll_into_view_if_needed()
+    done_js = "(() => { const f = document.querySelector('[data-uid=s5]'); return [f.classList.contains('is-entered'), [...f.querySelectorAll('[data-piece]')].map((p) => getComputedStyle(p).opacity + '/' + getComputedStyle(p).transform).join(' ')]; })()"
+    try:
+        sp.wait_for_function(f"(() => {{ const r = {done_js}; return r[0] && r[1].split(' ').every((x) => x === '1/none'); }})()", timeout=10000)
+    except Exception:
+        pass
+    sc = sp.evaluate(done_js)
+    check('exported site: the features slide in when scrolled to, and are let go when the entrance ends', sc[0] and all(x == '1/none' for x in sc[1].split(' ')), str(sc))
+    lift = None
+    if ex['hover']:
+        sp.locator('[data-uid=s5] .cx-features > li').first.hover()
+        sp.wait_for_timeout(700)
+        lift = sp.evaluate("getComputedStyle(document.querySelector('[data-uid=s5] .cx-features > li')).translate")
+    check('exported site, lively: a card lifts 6 px under the pointer, with `translate`, which leaves the entrance\'s transform alone', not ex['hover'] or lift == '0px -6px', str([ex['hover'], lift]))
+    # The page settles as components load: a section pushed below the first screen after the page was built
+    # waits too (it is out of sight then); once the visitor has scrolled, nothing more is hidden.
+    settle = sp.evaluate("""async () => {
+      const { renderSite } = await import('./src/composer/render.js');
+      const run = async (scrolled) => {
+        document.body.replaceChildren(); window.scrollTo(0, 0);
+        const root = document.createElement('main'); document.body.append(root);
+        const sec = (uid, heading) => ({ uid, type: 'text', copy: { en: { heading, body: 'A short paragraph.' }, he: {} } });
+        const ctl = renderSite(root, { lang: 'en', theme: 'dark', motion: 'subtle', sections: [sec('a', 'First'), sec('b', 'Second'), sec('c', 'Third')] }, { posterFirst: true });
+        const b = root.querySelector('[data-uid=b]'), before = [b.getBoundingClientRect().top < innerHeight, 'revealItem' in b.dataset];
+        if (scrolled) { root.append(Object.assign(document.createElement('div'), { style: 'height:3000px' })); window.scrollTo(0, 60); }
+        root.querySelector('[data-uid=a] .cx-inner').append(Object.assign(document.createElement('div'), { style: 'height:1600px' }));
+        await new Promise((r) => setTimeout(r, 1500));
+        const p = b.querySelector('[data-piece]'), after = ['revealItem' in b.dataset, p ? getComputedStyle(p).opacity : '1', b.getBoundingClientRect().top > innerHeight];
+        let entered = null;
+        if (!scrolled) { b.scrollIntoView({ block: 'center', behavior: 'instant' }); for (let i = 0; i < 90 && !b.classList.contains('is-in'); i++) await new Promise(requestAnimationFrame); entered = b.classList.contains('is-in'); }
+        ctl.destroy();
+        return { before, after, entered };
+      };
+      return { settled: await run(false), scrolled: await run(true) };
+    }""")
+    check('exported site: a section pushed below the first screen while the page settles (a component above it loading) waits to enter too, out of sight, and enters when scrolled to; after the visitor has scrolled, nothing more is hidden',
+          settle['settled']['before'] == [True, False] and settle['settled']['after'] == [True, '0', True] and settle['settled']['entered'] is True
+          and settle['scrolled']['before'] == [True, False] and settle['scrolled']['after'][0] is False, str(settle))
+    check('exported site, lively: no console errors, no failed requests', not serrors, str(serrors[:4]))
+    sctx.close()
+    rerrors = []
+    rctx, rp = new_page(browser, 1280, 720, rerrors, reduced_motion='reduce')
+    rp.goto(url); rp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    rm = rp.evaluate("[document.getElementById('site').hasAttribute('data-reveal'), document.querySelectorAll('[data-reveal-item], [data-piece]').length, getComputedStyle(document.querySelector('.cx-sec--image .cx-pic > .cx-img')).animationName]")
+    rlift = None
+    if ex['hover']:
+        rp.locator('[data-uid=s5] .cx-features > li').first.hover()
+        rp.wait_for_timeout(500)
+        rlift = rp.evaluate("getComputedStyle(document.querySelector('[data-uid=s5] .cx-features > li')).translate")
+    check('exported site, reduced motion: nothing waits, no photo drifts and cards do not lift', rm == [False, 0, 'none'] and (not ex['hover'] or rlift == 'none') and not rerrors, str([rm, rlift, rerrors[:3]]))
+    rctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+    page.locator('#cx-motion').select_option('off')
+    page.wait_for_function("document.getElementById('cx-site').dataset.motion === 'off'", timeout=5000)
+    a_off = page.evaluate(AUDIT_MOTION)
+    with page.expect_download(timeout=300000) as dl2:
+        page.locator('#cx-export').click()
+    z2 = zipfile.ZipFile(io.BytesIO(Path(dl2.value.path()).read_bytes()))
+    idx2 = z2.read('studio-site/index.html').decode()
+    tmp2 = tempfile.mkdtemp(prefix='studio-motion-off-'); z2.extractall(tmp2)
+    root = Path(tmp2) / 'studio-site'
+    srv2 = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv2.serve_forever, daemon=True).start()
+    oerrors = []
+    octx, op = new_page(browser, 1280, 720, oerrors)
+    op.goto(f'http://127.0.0.1:{srv2.server_address[1]}/'); op.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    of = op.evaluate("[document.getElementById('site').dataset.motion, document.getElementById('site').hasAttribute('data-reveal'), document.querySelectorAll('[data-enter], [data-piece]').length, getComputedStyle(document.querySelector('.cx-sec--image .cx-pic > .cx-img')).animationName]")
+    olift = None
+    if ex['hover']:
+        op.locator('[data-uid=s5] .cx-features > li').first.hover()
+        op.wait_for_timeout(500)
+        olift = op.evaluate("getComputedStyle(document.querySelector('[data-uid=s5] .cx-features > li')).translate")
+    check('exported site, motion off: no entrances, no drift and no lift, while the looks stay; the quality check says the motion is off',
+          of == ['off', False, 0, 'none'] and (not ex['hover'] or olift == 'none') and 'data-bg="accent"' in idx2 and a_off['reveal'][1].startswith('The motion is off') and a_off['drift'] is None and not oerrors,
+          str([of, olift, a_off['reveal'], oerrors[:3]]))
+    octx.close(); srv2.shutdown(); shutil.rmtree(tmp2, ignore_errors=True)
+
+    # A long centred text on another page: the site-wide result keeps the warning although the page on screen
+    # (checked first) has no centred section.
+    page.evaluate("""(() => { for (const s of studioComposer.site.sections) if (s.look) { delete s.look.align; if (!Object.keys(s.look).length) delete s.look; } studioComposer.rebuildPreview(); })()""")
+    page.evaluate("studioComposer.addPage('about')")
+    page.wait_for_function("studioComposer.page !== 'home' && !!document.querySelector('#cx-site .cx-sec--text')", timeout=10000)
+    page.evaluate("""(() => { const s = studioComposer.site.pages.find((p) => p.slug === 'about').sections.find((x) => x.type === 'text');
+      s.look = { align: 'center' }; s.copy.en.body = 'A long paragraph that keeps going for a good while. '.repeat(6); studioComposer.rebuildPreview(); })()""")
+    page.evaluate("studioComposer.showPage('home')")
+    page.wait_for_function("studioComposer.page === 'home' && !document.querySelector('#cx-site [data-align]')", timeout=10000)
+    a_long = page.evaluate(AUDIT_MOTION)
+    check('motion, quality check: a long centred text is a warning that names its page and section, even when it is on another page than the one on screen',
+          bool(a_long['centred']) and a_long['centred'][0] == 'warn' and any(t.startswith('About: Text: A long paragraph') for t in a_long['centred'][2]), str(a_long['centred']))
+    check('motion: no console errors or failed requests in the composer', not errors, str(errors[:4]))
+    ctx.close()
+
+
 CFG_STATE = """(() => { const s = document.querySelector('#configure'), fe = s && s.querySelector('[data-fe=studio3d]');
   const radios = s ? [...s.querySelectorAll('input[type=radio]')] : [], view = fe && fe.querySelector('canvas[aria-label], [role="img"][aria-label]');
   const ask = s && s.querySelector('a[href^="https://wa.me"]');
@@ -3659,7 +4038,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()
