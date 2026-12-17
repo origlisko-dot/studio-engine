@@ -1,4 +1,4 @@
-# Component registry v0.12
+# Component registry v0.13
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -37,6 +37,12 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - A 3D hero with a poster shows the poster first and loads the 3D view after the poster has painted, when the hero is near and the browser is idle. Under reduced motion or Save-Data it loads on a "View in 3D" button.
 - A 3D story mounts when it comes within 1.5 screens.
 - `applyLook()` sets the theme, the direction and the accent variables: `--accent`, `--fe-accent`, `--cx-accent-text` and `--fe-accent-ink`. See D-036 and D-037.
+
+## Business details (v0.13, D-046), list editors (D-047) and the new-site dialog (D-048)
+- **Business details:** `site.business` holds name, address and hours per language, and phone, WhatsApp and email once. `BUSINESS_FIELDS`, `businessValue()` and `copyOf(sec, lang, business)` in `render.js` fill a section field that is empty. Every call site passes the business details: render, quality check, export, page titles and the composer.
+- **List editors:** in `composer.js`, `listEditor()` builds one form per item, with add, move and remove, and keeps JSON under "Advanced". The item fields are described in `LISTS` in `sections.js`, and the Hebrew labels in `FIELD_HE`.
+- **New-site dialog:** `#cx-wizard` in `composer.html`, with `wireWizard()` and `createSite()` in `composer.js`.
+- **Tests:** the `interface` step, plus the updated JSON checks in the `composer` and `templates` steps.
 
 ## Visual styles (v0.12, D-044) and scroll reveal (D-045)
 `src/composer/styles.js`:

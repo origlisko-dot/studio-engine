@@ -2,6 +2,38 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.13 (branch `v0.13`)
+
+Run on 17 Dec 2026, in the same environments as v0.12.
+
+| Run | Result |
+|---|---|
+| Local, the new `interface` step | **15/15** on the first run |
+| CI, commit 7ed48c4 (push run 49942028731) | **success, 585/585 checks passed**, including the updated JSON checks in the `composer` and `templates` steps |
+
+Screenshots of the composer in Hebrew showed four problems, fixed in the next commit (CSS and wording only):
+- in the new-site dialog, some business fields sat beside their labels instead of under them;
+- phone, email and number fields had no composer styling;
+- field labels were in a letter-spaced monospace font, which suits Latin, not Hebrew;
+- the hours label read awkwardly in Hebrew.
+
+What the new checks cover:
+- **The new-site dialog:** it is modal with focus inside, offers three kinds of site, and gives the local business the friendly style. It creates a Hebrew, friendly, five-page site with the business details, the name in the header and in the business block. Undo brings back the previous site and Redo the new one.
+- **Business details:**
+  - the contact page shows the phone, WhatsApp, email, address and hours typed once, and the form sends to that WhatsApp;
+  - a phone changed in one place changes on the page;
+  - an empty section field shows the business value, and a phone typed in the section wins;
+  - the statement takes the phone and email.
+- **Lists:**
+  - items are edited in fields;
+  - "Add" puts focus on the new item, and moving keeps focus on the moved item;
+  - remove works, and the JSON view agrees.
+- **Hebrew:** with the composer in Hebrew, the field labels, list labels, the business block and the new-site button are in Hebrew.
+
+## Not verified (v0.13)
+- **Screen readers and mobile:** the dialog and the list editor were not tried with a screen reader. The composer itself was not tried on a phone.
+- **Hebrew:** the labels have not been proofread.
+
 ## v0.12 (branch `v0.12`)
 
 Run on 17 Dec 2026, in the same environments as v0.11.

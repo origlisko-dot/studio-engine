@@ -3,7 +3,7 @@
 // the module graph is crawled so only what the chosen sections need is included.
 import { SECTION_TYPES } from './sections.js';
 import { zipFiles } from './zip.js';
-import { copyOf, renderStatic, telDigits, EMAIL_RE } from './render.js';
+import { copyOf, renderStatic, telDigits, EMAIL_RE, businessValue } from './render.js';
 import { accentVars, inkOn, parseColor } from './color.js';
 import { HOME, pagesOf, pageView, allSections } from './pages.js';
 import { styleOf, styleBg, STYLE_FONTS } from './styles.js';
@@ -40,7 +40,7 @@ export function siteUrl(site) {
   } catch { return ''; }
 }
 const textOf = (site, lang, key) => (site[key] && (site[key][lang] || site[key].en)) || '';
-const brandOf = (site, lang) => { const hd = site.sections.find((s) => s.type === 'header'); return hd ? String(copyOf(hd, lang).brand || '').trim() : ''; };
+const brandOf = (site, lang) => { const hd = site.sections.find((s) => s.type === 'header'); return (hd ? String(copyOf(hd, lang, site.business).brand || '').trim() : '') || businessValue(site.business, 'name', lang); };
 
 /**
  * <head> lines for search engines and link previews (D-038): description, canonical address,
@@ -72,7 +72,7 @@ export function headMeta(site, lang, { path = '', poster: pagePoster, contact: p
   ];
   const contact = pageContact !== undefined ? pageContact : site.sections.find((s) => s.type === 'contact');
   if (contact) {
-    const c = copyOf(contact, lang), mail = String(c.email || '').trim();
+    const c = copyOf(contact, lang, site.business), mail = String(c.email || '').trim();
     const ld = { '@context': 'https://schema.org', '@type': 'LocalBusiness', name: brandOf(site, lang) || title, description: desc || undefined, url: url || undefined, image: image || undefined,
       telephone: telDigits(c.phone) ? String(c.phone).trim() : undefined, email: EMAIL_RE.test(mail) && !/@example\.(com|org|net)$/i.test(mail) ? mail : undefined, address: String(c.address || '').trim() || undefined };
     lines.push(`<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`);
@@ -208,7 +208,9 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
   // One HTML file per page (D-040), each with its own head tags and static copy. A page without a 3D
   // hero uses the home page's poster as its preview image; the LocalBusiness data is on the home page.
   const homePoster = (outSite.sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster || null;
-  const contact = allSections(outSite).find((s) => s.type === 'contact') || null;
+  // Business data for search engines (D-046): from the contact section, or from the business details alone.
+  const hasBusiness = ['phone', 'email', 'address'].some((k) => businessValue(outSite.business, k, lang));
+  const contact = allSections(outSite).find((s) => s.type === 'contact') || (hasBusiness ? { type: 'contact', copy: {} } : null);
   const out = pages.map((p) => {
     const view = pageView(outSite, p.id);
     const own = (view.sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster;

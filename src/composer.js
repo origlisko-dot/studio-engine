@@ -3,7 +3,7 @@
 // v0.9 (D-040): a site can have several pages; the composer edits one page at a time.
 import { registry } from './composer/registry-lite.js';
 import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER } from './composer/sections.js';
-import { renderSection, renderPageHead, copyOf, applyLook } from './composer/render.js';
+import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue } from './composer/render.js';
 import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
 import { encodeSite, decodeSite } from './composer/share.js';
@@ -65,7 +65,7 @@ function restore(json) {
   if (!secs().some((x) => x.uid === selected)) selected = secs()[0] && secs()[0].uid;
   editLang = site.lang || 'en';
   $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site);
-  fillMeta(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor(); histButtons();
+  fillMeta(); fillBusiness(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor(); histButtons();
   hist.restoring = false;
 }
 // Page title and description are per page language; the site address is one value (D-038).
@@ -82,7 +82,7 @@ const $ = (id) => document.getElementById(id);
 const preview = () => $('cx-site');
 const uid = () => 's' + Math.random().toString(36).slice(2, 8);
 const secLabel = (s) => { const d = SECTION_TYPES[s.type]; return d ? (L() === 'he' ? d.labelHe : d.label) : s.type; };
-const secTitle = (s) => { const c = copyOf(s, site.lang); return c.heading || c.brand || c.text || c.label || c.button || ''; };
+const secTitle = (s) => { const c = copyOf(s, site.lang, site.business); return c.heading || c.brand || c.text || c.label || c.button || ''; };
 
 // ------------------------------------------------------------------ preview
 function applySiteLook() { applyLook(preview(), site, site.lang); }
@@ -104,7 +104,7 @@ function viewItems() {
 }
 function mountItem(it, before) {
   const part = it.key === PAGEHEAD ? renderPageHead(it.view.pageName, site.lang)
-    : renderSection(it.sec, site.lang, { preview: true, ...(it.sec.type === 'header' ? { nav: it.view.nav } : {}) });
+    : renderSection(it.sec, site.lang, { preview: true, business: site.business, ...(it.sec.type === 'header' ? { nav: it.view.nav } : {}) });
   parts.set(it.key, part);
   preview().insertBefore(part.el, before || null);
   if (it.shared) part.el.dataset.shared = 'true';
@@ -234,6 +234,8 @@ function addPage(type) {
   let id = 'p' + Math.random().toString(36).slice(2, 8);
   while (pagesOf(site).some((p) => p.id === id)) id += 'x';
   const p = { uid: id, slug: freeSlug(site, tpl.slug), name: clone(tpl.name), description: clone(tpl.description), sections: tpl.sections.map((s) => ({ ...clone(s), uid: uid() })) };
+  // Where the site has business details, the new page's sections take them instead of sample values (D-046).
+  for (const s of p.sections) for (const [k, key] of Object.entries(BUSINESS_FIELDS[s.type] || {})) if (businessValue(site.business, key, site.lang)) for (const l of ['en', 'he']) if (s.copy && s.copy[l]) delete s.copy[l][k];
   let moved = false;
   if (type === 'accessibility') {
     // One statement per site: a statement that is already on the site moves here, with its text.
@@ -313,6 +315,8 @@ function add(type) {
   const def = SECTION_TYPES[type]; if (!def) return;
   const tpl = Object.values(TEMPLATES).map((t) => t.sections.find((s) => s.type === type)).find(Boolean) || SECTION_SAMPLES[type];
   const sec = tpl ? { ...clone(tpl), uid: uid() } : { uid: uid(), type, params: {}, copy: { en: {}, he: {} } };
+  // Where the site has business details, the new section takes them instead of its sample values (D-046).
+  for (const [k, key] of Object.entries(BUSINESS_FIELDS[type] || {})) if (businessValue(site.business, key, site.lang)) for (const l of ['en', 'he']) if (sec.copy && sec.copy[l]) delete sec.copy[l][k];
   const list = secs();
   const at = Math.max(0, list.findIndex((s) => s.uid === selected) + 1) || list.length;
   list.splice(at, 0, sec);
@@ -370,6 +374,125 @@ function renderListTitles() {
 }
 
 function field(label, ctrl, id) { return h('div', { class: 'cx-field' }, h('label', { for: id }, label), ctrl); }
+/** A field's label in the composer's language (D-047). */
+const labelOf = (f) => (L() === 'he' && f.labelHe ? f.labelHe : f.label);
+
+/**
+ * A list field (D-047): one small form per item, with move, remove and add, in the language being
+ * edited. JSON stays available under "Advanced". Typing changes the item in place; adding, moving or
+ * removing an item renders the editor again and puts focus back on the matching control.
+ */
+function listEditor(sec, f, cur) {
+  const lang = editLang, dir = lang === 'he' ? 'rtl' : 'ltr';
+  const items = Array.isArray(cur[f.name]) ? cur[f.name] : [];
+  const en = Array.isArray(sec.copy.en && sec.copy.en[f.name]) ? sec.copy.en[f.name] : [];
+  const fs = h('fieldset', { class: 'cx-listed', 'data-list': f.name, 'data-lang': lang }, h('legend', {}, labelOf(f)));
+  const det = h('details', { class: 'cx-listed__json' }, h('summary', {}, T('cx.listJson')));
+  const err = h('span', { class: 'cx-err', hidden: true }, T('cx.badjson'));
+  const ta = h('textarea', { id: `cx-${sec.uid}-${f.name}-${lang}`, rows: '6', spellcheck: 'false', dir: 'ltr', 'data-copy': f.name, 'data-lang': lang, 'aria-label': `${labelOf(f)} (JSON)` });
+  const syncJson = () => { if (document.activeElement !== ta) ta.value = Array.isArray(cur[f.name]) ? JSON.stringify(cur[f.name], null, 1) : ''; };
+  const set = (next, focusSel) => {
+    if (next.length) cur[f.name] = next; else delete cur[f.name];
+    renderEditor(); changed(sec.uid, true);
+    const n = focusSel && document.querySelector(`#cx-editor [data-list="${f.name}"] ${focusSel}`); if (n) n.focus();
+  };
+  if (!items.length && lang !== 'en' && en.length) {
+    const copyEn = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-list-copy-en': '' }, T('cx.listCopyEn'));
+    copyEn.addEventListener('click', () => set(clone(en), '[data-item="0"] :is(input, textarea, select)'));
+    fs.append(h('p', { class: 'cx-muted' }, T('cx.listFallback')), copyEn);
+  }
+  const ol = h('ol', { class: 'cx-listed__items' });
+  const itemWord = L() === 'he' ? (f.itemLabelHe || 'פריט') : (f.itemLabel || 'Item');
+  items.forEach((it, i) => {
+    const name = `${itemWord} ${i + 1}`;
+    const tool = (txt, act, label, disabled) => h('button', { type: 'button', class: 'cx-mini', 'data-list-act': act, 'aria-label': `${label}: ${name}`, disabled }, txt);
+    const up = tool('↑', 'up', T('cx.up'), i === 0), down = tool('↓', 'down', T('cx.down'), i === items.length - 1), del = tool('✕', 'remove', T('cx.remove'), false);
+    const swap = (j) => { const n = [...items]; [n[i], n[j]] = [n[j], n[i]]; return n; };
+    up.addEventListener('click', () => { set(swap(i - 1), `[data-item="${i - 1}"] [data-list-act=${i - 1 === 0 ? 'down' : 'up'}]`); page.report(`${T('cx.moved')} ${i}`); });
+    down.addEventListener('click', () => { set(swap(i + 1), `[data-item="${i + 1}"] [data-list-act=${i + 1 === items.length - 1 ? 'up' : 'down'}]`); page.report(`${T('cx.moved')} ${i + 2}`); });
+    del.addEventListener('click', () => {
+      const n = items.filter((_, k) => k !== i);
+      set(n, n.length ? `[data-item="${Math.min(i, n.length - 1)}"] [data-list-act=remove]` : '[data-list-add]');
+      page.report(`${T('cx.removed')}: ${name}`);
+    });
+    const li = h('li', { class: 'cx-listed__item', 'data-item': String(i) }, h('div', { class: 'cx-listed__head' }, h('b', {}, name), h('span', { class: 'cx-tools' }, up, down, del)));
+    const subs = f.itemKind === 'text' ? [{ name: null, kind: f.multiline ? 'textarea' : 'text', label: f.itemLabel || 'Item', labelHe: f.itemLabelHe }] : f.item;
+    for (const sf of subs) {
+      const id = `cx-${sec.uid}-${f.name}-${lang}-${i}${sf.name ? `-${sf.name}` : ''}`;
+      const val = sf.name ? (it && typeof it === 'object' ? it[sf.name] : undefined) : it;
+      let inp;
+      if (sf.kind === 'select') { inp = h('select', { id }, ...sf.values.map((v) => h('option', { value: v }, v || '—'))); inp.value = val ?? ''; }
+      else if (sf.kind === 'color') { inp = h('input', { id, type: 'color' }); inp.value = /^#[0-9a-f]{6}$/i.test(val || '') ? val : '#888888'; }
+      else if (sf.kind === 'number') { inp = h('input', { id, type: 'number', step: 'any', dir: 'ltr' }); inp.value = val ?? ''; }
+      else { inp = h(sf.kind === 'textarea' ? 'textarea' : 'input', { id, dir, ...(sf.kind === 'textarea' ? { rows: '2' } : { type: 'text' }) }); inp.value = typeof val === 'string' ? val : ''; }
+      if (sf.name) inp.dataset.itemField = sf.name;
+      inp.addEventListener(sf.kind === 'select' ? 'change' : 'input', () => {
+        const arr = cur[f.name];
+        if (!sf.name) arr[i] = inp.value;
+        else {
+          const o = { ...(arr[i] && typeof arr[i] === 'object' ? arr[i] : {}) };
+          const v = sf.kind === 'number' ? (inp.value === '' || !Number.isFinite(Number(inp.value)) ? undefined : Number(inp.value)) : inp.value;
+          if (v === undefined || v === '') delete o[sf.name]; else o[sf.name] = v;
+          arr[i] = o;
+        }
+        syncJson(); changed(sec.uid);
+      });
+      li.append(field(L() === 'he' && sf.labelHe ? sf.labelHe : sf.label, inp, id));
+    }
+    ol.append(li);
+  });
+  const add = h('button', { type: 'button', class: 'cx-btn', 'data-list-add': '', disabled: items.length >= (f.max || 12) }, `+ ${T('cx.listAdd')}`);
+  add.addEventListener('click', () => {
+    const n = [...items, f.itemKind === 'text' ? '' : {}];
+    set(n, `[data-item="${n.length - 1}"] :is(input, textarea, select)`);
+    page.report(`${T('cx.added')}: ${itemWord} ${n.length}`);
+  });
+  syncJson();
+  ta.addEventListener('input', () => {
+    if (!ta.value.trim()) { delete cur[f.name]; err.hidden = true; ta.removeAttribute('aria-invalid'); changed(sec.uid); return; }
+    try { const val = JSON.parse(ta.value); if (!Array.isArray(val)) throw new Error('array expected'); cur[f.name] = val; err.hidden = true; ta.removeAttribute('aria-invalid'); changed(sec.uid); }
+    catch { err.hidden = false; ta.setAttribute('aria-invalid', 'true'); }
+  });
+  // The item forms show what the JSON says once it is closed again.
+  det.addEventListener('toggle', () => { if (!det.open && !ta.hasAttribute('aria-invalid')) renderEditor(); });
+  det.append(ta, err);
+  fs.append(ol, add, det);
+  return fs;
+}
+
+// ------------------------------------------------------------------ business details (D-046)
+// Typed once; a section whose own field is empty takes it (BUSINESS_FIELDS in render.js).
+const BIZ_LANG = ['name', 'address', 'hours'], BIZ_ONE = ['phone', 'whatsapp', 'email'];
+function fillBusiness() {
+  const b = site.business || {}, d = site.lang === 'he' ? 'rtl' : 'ltr';
+  for (const k of BIZ_LANG) {
+    const el = $(`cx-biz-${k}`), v = b[k] && typeof b[k] === 'object' ? b[k] : {};
+    el.value = v[site.lang] || ''; el.dir = d; el.placeholder = site.lang !== 'en' && v.en ? v.en : '';
+  }
+  for (const k of BIZ_ONE) $(`cx-biz-${k}`).value = typeof b[k] === 'string' ? b[k] : '';
+}
+let bizTimer = 0;
+function wireBusiness() {
+  for (const k of [...BIZ_LANG, ...BIZ_ONE]) {
+    $(`cx-biz-${k}`).addEventListener('input', (e) => {
+      const b = site.business = { ...(site.business || {}) };
+      if (BIZ_LANG.includes(k)) b[k] = { ...(b[k] && typeof b[k] === 'object' ? b[k] : {}), [site.lang]: e.target.value };
+      else b[k] = e.target.value.trim();
+      save();
+      clearTimeout(bizTimer); bizTimer = setTimeout(refreshBusiness, 260);
+    });
+  }
+}
+/** Render again the sections that show business details (the shared header too), and the editor's hints. */
+function refreshBusiness() {
+  for (const it of viewItems()) {
+    if (!it.sec || !BUSINESS_FIELDS[it.sec.type]) continue;
+    const old = parts.get(it.key), next = old ? old.el.nextSibling : null;
+    if (old) old.destroy();
+    mountItem(it, next);
+  }
+  markSelected(); renderListTitles(); renderEditor();
+}
 
 function copyEditor(sec) {
   const def = SECTION_TYPES[sec.type];
@@ -381,6 +504,7 @@ function copyEditor(sec) {
   const cur = sec.copy[editLang];
   for (const f of def.copy) {
     const id = `cx-${sec.uid}-${f.name}-${editLang}`;
+    if (f.kind === 'list') { box.append(listEditor(sec, f, cur)); continue; }
     let ctrl;
     if (f.kind === 'json') {
       const err = h('span', { class: 'cx-err', hidden: true }, T('cx.badjson'));
@@ -400,7 +524,16 @@ function copyEditor(sec) {
       if (editLang === 'he') { const en = sec.copy.en && sec.copy.en[f.name]; if (typeof en === 'string' && en) ctrl.placeholder = en; }
       ctrl.addEventListener('input', () => { cur[f.name] = ctrl.value; changed(sec.uid); });
     }
-    box.append(field(f.label, ctrl, id));
+    const row = field(labelOf(f), ctrl, id);
+    // A field the business details can fill (D-046) says so, and shows the value it would take.
+    const bf = BUSINESS_FIELDS[sec.type] && BUSINESS_FIELDS[sec.type][f.name];
+    if (bf && f.kind !== 'json') {
+      const bv = businessValue(site.business, bf, editLang);
+      const en = editLang !== 'en' && sec.copy.en && typeof sec.copy.en[f.name] === 'string' && sec.copy.en[f.name].trim();
+      if (bv && !ctrl.value && !en) ctrl.placeholder = bv;
+      row.append(h('small', { class: 'cx-hint', 'data-biz-hint': bf }, bv ? `${T('cx.bizHint')}: ${bv.split('\n')[0]}` : T('cx.bizHintNone')));
+    }
+    box.append(row);
   }
   if (sec.type === 'access') {
     // The statement claims only what the quality check verified (D-036).
@@ -423,7 +556,7 @@ function paramsEditor(sec) {
   if (!meta) return null;
   const box = h('div', { class: 'cx-group' }, h('div', { class: 'cx-grouphead' }, h('h3', {}, T('cx.params')), h('code', {}, meta.id)));
   sec.params = sec.params || {};
-  const effective = { ...Object.fromEntries(meta.params.map((s) => [s.name, s.default])), ...def.toParams(copyOf(sec, site.lang), sec.params, site.lang) };
+  const effective = { ...Object.fromEntries(meta.params.map((s) => [s.name, s.default])), ...def.toParams(copyOf(sec, site.lang, site.business), sec.params, site.lang) };
   for (const s of meta.params) {
     if (s.kind === 'function' || def.copyParams.includes(s.name) || s.kind === 'array' || s.kind === 'object') continue;
     const id = `cx-p-${sec.uid}-${s.name}`;
@@ -568,16 +701,14 @@ function wireSettings() {
   $('cx-title').addEventListener('input', (e) => { site.title = { ...(site.title || {}), [site.lang]: e.target.value }; save(); });
   $('cx-desc').addEventListener('input', (e) => { site.description = { ...(site.description || {}), [site.lang]: e.target.value }; save(); });
   $('cx-url').addEventListener('input', (e) => { site.url = e.target.value.trim(); save(); });
-  lang.addEventListener('change', () => { site.lang = lang.value; editLang = site.lang; fillMeta(); save(); rebuildPreview(); renderPages(); renderPageSettings(); renderList(); renderEditor(); });
+  lang.addEventListener('change', () => { site.lang = lang.value; editLang = site.lang; fillMeta(); fillBusiness(); save(); rebuildPreview(); renderPages(); renderPageSettings(); renderList(); renderEditor(); });
   theme.addEventListener('change', () => { site.theme = theme.value; save(); rebuildPreview(); });
   accent.addEventListener('input', () => { site.accent = accent.value; save(); applySiteLook(); });
   $('cx-add').addEventListener('click', () => add($('cx-add-type').value));
   $('cx-reset').addEventListener('click', () => {
     if (!confirm(T('cx.resetConfirm'))) return;
-    site = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); site.pages = cleanPages(site.pages);
-    currentPage = HOME; selected = site.sections[1].uid; editLang = site.lang;
-    lang.value = site.lang; theme.value = site.theme; accent.value = site.accent; style.value = styleOf(site);
-    fillMeta(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor(); page.report(T('cx.resetDone'));
+    const next = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); next.pages = cleanPages(next.pages);
+    loadSite(next, T('cx.resetDone'));
   });
   for (const b of document.querySelectorAll('[data-device]')) b.addEventListener('click', () => {
     document.querySelectorAll('[data-device]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
@@ -605,7 +736,7 @@ function wireSettings() {
   document.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     // Text fields keep the browser's own undo for what is being typed.
-    if (e.target.closest && e.target.closest('input[type=text], textarea, [contenteditable]')) return;
+    if (e.target.closest && e.target.closest('input:is([type=text],[type=tel],[type=email],[type=url],[type=number],[type=search]), textarea, [contenteditable]')) return;
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) { if (undo()) e.preventDefault(); }
     else if ((k === 'z' && e.shiftKey) || k === 'y') { if (redo()) e.preventDefault(); }
@@ -625,6 +756,43 @@ function wireSettings() {
     const a = h('a', { href: url, download: 'site.json' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
   });
 }
+/** Replace the site being edited (a template or the new-site dialog); Undo brings the previous one back. */
+function loadSite(next, message) {
+  site = next;
+  currentPage = HOME; selected = (site.sections[1] || site.sections[0] || {}).uid || null; editLang = site.lang || 'en';
+  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site);
+  fillMeta(); fillBusiness(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor();
+  page.report(message);
+}
+
+// ------------------------------------------------------------------ new site (D-048)
+// One dialog: the kind of site, a style, the page language and the business details. The details go
+// into site.business, and every section field they cover is left empty so it takes them.
+function wireWizard() {
+  const dlg = $('cx-wizard'), form = $('cx-wizard-form');
+  const defaults = { local: 'friendly', demo: 'studio', launch: 'studio' };
+  form.addEventListener('change', (e) => { if (e.target.name === 'tpl') form.elements.style.value = defaults[e.target.value] || 'studio'; });
+  $('cx-new').addEventListener('click', () => { form.reset(); dlg.showModal(); });
+  dlg.addEventListener('close', () => { if (dlg.returnValue === 'create') createSite(new FormData(form)); dlg.returnValue = ''; });
+}
+function createSite(fd) {
+  const v = (k) => String(fd.get(k) || '').trim();
+  const lang = v('lang') === 'en' ? 'en' : 'he';
+  const next = clone(TEMPLATES[v('tpl')] || DEMO_TEMPLATE); next.pages = cleanPages(next.pages);
+  next.lang = lang; next.style = ['studio', 'editorial', 'friendly'].includes(v('style')) ? v('style') : 'studio';
+  const b = next.business = { ...(next.business || {}) };
+  const given = new Set();
+  for (const k of BIZ_LANG) if (v(k)) { b[k] = { ...(b[k] && typeof b[k] === 'object' ? b[k] : {}), [lang]: v(k) }; given.add(k); }
+  for (const k of BIZ_ONE) if (v(k)) { b[k] = v(k); given.add(k); }
+  if (v('name')) next.title = { ...(next.title || {}), [lang]: v('name') };
+  // Fields the dialog filled are taken from the business details everywhere, not from a template's sample.
+  for (const s of pagesOf(next).flatMap((p) => p.sections)) {
+    const map = BUSINESS_FIELDS[s.type]; if (!map) continue;
+    for (const [field2, key] of Object.entries(map)) if (given.has(key)) for (const l of ['en', 'he']) if (s.copy && s.copy[l]) delete s.copy[l][field2];
+  }
+  loadSite(next, T('cx.wzDone'));
+}
+
 function fillAddTypes() {
   // Other pages share the home page's header and footer, so they cannot add their own (D-040).
   const sel = $('cx-add-type'); const v = sel.value;
@@ -634,7 +802,7 @@ function fillAddTypes() {
 }
 
 page = initControls({ onDir: () => { fillAddTypes(); fillPageTypes(); renderPages(); renderPageSettings(); renderList(); renderEditor(); renderAudit(); }, onTheme: () => {} });
-fillAddTypes(); fillPageTypes(); wireSettings(); wirePages(); wireList(); wirePreviewLinks(); renderPages(); renderPageSettings(); renderList(); renderEditor(); rebuildPreview(); histButtons();
+fillAddTypes(); fillPageTypes(); wireSettings(); wirePages(); wireList(); wirePreviewLinks(); wireBusiness(); wireWizard(); fillBusiness(); renderPages(); renderPageSettings(); renderList(); renderEditor(); rebuildPreview(); histButtons();
 if (linkState === 'loaded') { save(); page.report(T('cx.shareLoaded')); }
 else if (linkState === 'bad') page.report(T('cx.shareBad'));
 window.studioComposer = {

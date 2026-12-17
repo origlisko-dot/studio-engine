@@ -91,11 +91,39 @@ export function formTarget(c) {
 // A link the privacy notice may point at: http(s), a page of the site (privacy.html) or an #anchor.
 const SAFE_LINK_RE = /^(https?:\/\/[^\s"'<>]+|[\w-]+\.html(#[\w-]+)?|#[\w-]+)$/i;
 
-/** Copy for a section in `lang`, falling back to English per field. */
-export function copyOf(sec, lang) {
+/**
+ * Fields a section takes from the site's business details when its own is empty (v0.13, D-046), so a
+ * phone number or an address is typed once. Section field -> business field.
+ */
+export const BUSINESS_FIELDS = {
+  header: { brand: 'name' },
+  contact: { whatsapp: 'whatsapp', phone: 'phone', email: 'email', address: 'address', hours: 'hours' },
+  form: { whatsapp: 'whatsapp', email: 'email' },
+  access: { contactPhone: 'phone', contactEmail: 'email' },
+  configurator: { whatsapp: 'whatsapp' },
+};
+/** A business detail in `lang`: one string for every language (numbers, email) or {en, he} (falls back to English). */
+export function businessValue(biz, key, lang) {
+  const v = biz && biz[key];
+  if (v && typeof v === 'object') return String(v[lang] || v.en || '').trim();
+  return typeof v === 'string' ? v.trim() : '';
+}
+
+/**
+ * Copy for a section in `lang`, falling back to English per field, then (for the fields in
+ * BUSINESS_FIELDS) to the business details `biz`. A value in the section always wins.
+ */
+export function copyOf(sec, lang, biz) {
   const en = (sec.copy && sec.copy.en) || {}, cur = (sec.copy && sec.copy[lang]) || {};
   const out = { ...en };
   for (const [k, v] of Object.entries(cur)) if (v !== '' && v != null && !(Array.isArray(v) && !v.length)) out[k] = v;
+  const map = biz && BUSINESS_FIELDS[sec.type];
+  if (map) {
+    for (const [k, f] of Object.entries(map)) {
+      if (typeof out[k] === 'string' ? out[k].trim() : out[k] != null) continue;
+      const v = businessValue(biz, f, lang); if (v) out[k] = v;
+    }
+  }
   return out;
 }
 
@@ -129,7 +157,7 @@ export function renderSection(sec, lang, opts = {}) {
   const el = h('section', { class: `cx-sec cx-sec--${sec.type}`, 'data-type': sec.type, 'data-uid': sec.uid || '' });
   if (!def) { el.append(h('p', {}, `Unknown section type: ${sec.type}`)); return { el, ready: Promise.resolve(), destroy() {}, handle: () => null }; }
   const ui = PAGE_UI[lang === 'he' ? 'he' : 'en'];
-  const c = copyOf(sec, lang);
+  const c = copyOf(sec, lang, opts.business);
   const inner = h('div', { class: 'cx-inner' });
   el.append(inner);
   const head = (cls = 'cx-head') => {
@@ -455,7 +483,7 @@ export function renderSection(sec, lang, opts = {}) {
    */
   function patchCopy(nextSec, nextLang) {
     if (dead || nextLang !== lang || !def.component || NO_PATCH.has(sec.type)) return false;
-    const nc = copyOf(nextSec, nextLang);
+    const nc = copyOf(nextSec, nextLang, opts.business);
     // The configurator's panel is built from these fields, so a change to them needs a full render.
     if (sec.type === 'configurator' && ['options', 'optionsLabel', 'askLabel', 'askText', 'whatsapp', 'product'].some((k) => JSON.stringify(nc[k]) !== JSON.stringify(c[k]))) return false;
     const np = def.toParams(nc, nextSec.params || {}, nextLang);
@@ -517,7 +545,7 @@ export function renderSite(root, site, opts = {}) {
     if (ph && !site.sections.some((s) => s.type === 'header')) { parts.push(ph); root.append(ph.el); }
     for (const sec of site.sections) {
       const extra = hasStatement && sec.type !== 'access' ? [statementLink()] : null;
-      const part = renderSection(sec, lang, { nav: sec.type === 'header' ? site.nav : null, langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' && !statementInNav ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst, static: !!opts.static });
+      const part = renderSection(sec, lang, { business: site.business, nav: sec.type === 'header' ? site.nav : null, langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' && !statementInNav ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst, static: !!opts.static });
       parts.push(part); root.append(part.el);
       if (ph && sec.type === 'header' && !parts.includes(ph)) { parts.push(ph); root.append(ph.el); }
     }

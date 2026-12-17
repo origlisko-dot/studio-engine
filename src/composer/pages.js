@@ -56,7 +56,7 @@ export function pageView(site, id) {
     view.sections = [header, ...pg.sections, footer].filter(Boolean);
     view.pageName = { en: nameOf(pg, 'en'), he: nameOf(pg, 'he') };
     const head = home.sections.find((s) => s.type === 'header');
-    const brand = (l) => (head && String(copyOf(head, l).brand || '').trim()) || (site.title && (site.title[l] || site.title.en)) || '';
+    const brand = (l) => (head && String(copyOf(head, l, site.business).brand || '').trim()) || (site.title && (site.title[l] || site.title.en)) || '';
     view.title = { en: [view.pageName.en, brand('en')].filter(Boolean).join(' | '), he: [view.pageName.he, brand('he')].filter(Boolean).join(' | ') };
     view.description = pg.description;
   }

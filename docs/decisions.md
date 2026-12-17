@@ -288,4 +288,46 @@ They never hide anything that matters:
 - **Without JavaScript or in print:** the static copy has no reveal, and print shows everything.
 - **The composer preview** does not use it, so nothing is hidden while editing.
 
-The quality check lists it as an engine item. The site will be built from this template once the material arrives. Until then nothing describes the business, because every detail has to come from the client and be checked.
+The quality check lists it as an engine item.
+
+## D-046 — Business details typed once (v0.13)
+Building a site for a local business meant typing the same phone number into the contact section, the form, the accessibility statement and the header, and a site with four copies of a number is a site where one of them is wrong. `site.business` now holds:
+- the name, address and opening hours, per language;
+- the phone, WhatsApp number and email, once for every language.
+
+A section takes a detail when its own field is empty (`BUSINESS_FIELDS` and `copyOf(sec, lang, business)` in `render.js`):
+- the header's brand;
+- the contact section's WhatsApp, phone, email, address and hours;
+- the form's WhatsApp and email;
+- the statement's phone and email;
+- the configurator's WhatsApp.
+
+A value typed in the section always wins. The fallback also feeds the quality check and the export, including the LocalBusiness data, which the home page now gets from the business details even without a contact section.
+
+**In the composer.**
+- **A Business details block** sits under the site settings. A change re-renders only the sections that show business details, the shared header included.
+- **Section fields** covered by the business details show the value they would take, and say "Empty = from the business details".
+- **New sections and pages** leave those fields empty when the site has the detail, so the details flow in instead of sample values.
+
+**Elsewhere.**
+- **Share links** carry the details as short strings. They become links only through the same checks as before (`waNumber`, `telDigits`, `EMAIL_RE`).
+- **The local business template** keeps its sample contact values in its business details, still labelled, and its sections leave those fields empty.
+
+## D-047 — Lists edited in forms, and the editor in Hebrew (v0.13)
+Feature items, specification rows, figures, marquee items, configurator options and the statement's adjustments were edited as JSON. That suits a developer, not a business owner. Each such field is now a list:
+- **Each item** is a small form: title and text, label and value, number with its text before and after, name with a colour and a finish.
+- **Changing the list:** add, move up and down, and remove. After each change, focus goes back to the matching control, and the change is announced.
+- **Typing** changes the item in place, so the cursor never jumps.
+- **On the Hebrew page,** an empty list says that the English items are shown, and offers to copy them for translation.
+- **JSON** stays available under "Advanced: edit as JSON", and the forms show the result when it is closed. The 3D story's chapters (cameras, lights, easing) stay JSON.
+
+Every editing field now has a Hebrew label (`FIELD_HE` in `sections.js`), shown when the composer is in Hebrew. The undo shortcut now leaves typing in phone, email, address and number fields to the browser's own undo; before, only plain text fields did.
+
+## D-048 — A new-site dialog (v0.13)
+"New site…" at the top of the composer opens a native modal `<dialog>`: focus stays inside, Esc closes it, and focus returns to the button. It asks for:
+- the kind of site (local business, product page, launch);
+- a style (the local business comes with the friendly style);
+- the page language (Hebrew first);
+- optionally, the business details.
+
+"Create the site" loads the template with these. Any field the dialog filled is taken from the business details everywhere, so the business's own phone replaces the template's sample in every section. The business name also becomes the page title. Undo brings back the site that was being edited. The site will be built from this template once the material arrives. Until then nothing describes the business, because every detail has to come from the client and be checked.

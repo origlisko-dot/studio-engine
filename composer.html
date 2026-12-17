@@ -1,8 +1,9 @@
 <!doctype html><html lang="en" dir="ltr" data-title-key="cx.title"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FORM / Page composer</title><link rel="icon" href="data:,"><link rel="stylesheet" href="src/styles/lab.css"><link rel="stylesheet" href="src/styles/components.css"><link rel="stylesheet" href="src/styles/site.css"><link rel="stylesheet" href="src/styles/composer.css"></head><body class="cx-body-page"><div id="filebanner" class="banner" role="alert" hidden><p lang="en" dir="ltr">This page uses ES modules, which browsers block when opened as a file (file://). Start a local server in this folder: <code>python3 -m http.server 8000</code>, then open <code>http://localhost:8000/composer.html</code></p><p lang="he" dir="rtl">הדף משתמש במודולי ES, ודפדפנים חוסמים אותם בפתיחה כקובץ (file://). הפעילו שרת מקומי: <code>python3 -m http.server 8000</code></p></div><script>if(location.protocol==='file:')document.getElementById('filebanner').hidden=false</script>
-<header><div class="mark">FORM<i>/</i></div><span class="micro" data-i18n="cx.tag">Page composer · v0.12</span><nav aria-label="Pages"><a href="index.html" data-i18n="nav.lab">Lab</a><a href="catalog.html" data-i18n="nav.catalog">Catalog</a><a href="composer.html" aria-current="page" data-i18n="nav.composer">Composer</a></nav><span class="cx-headtools"><button id="reduce" type="button" aria-pressed="false" data-i18n="toolbar.reduce">Reduce motion</button><button id="dir" type="button" aria-pressed="false" data-i18n="toolbar.dir">עברית (RTL)</button></span></header>
+<header><div class="mark">FORM<i>/</i></div><span class="micro" data-i18n="cx.tag">Page composer · v0.13</span><nav aria-label="Pages"><a href="index.html" data-i18n="nav.lab">Lab</a><a href="catalog.html" data-i18n="nav.catalog">Catalog</a><a href="composer.html" aria-current="page" data-i18n="nav.composer">Composer</a></nav><span class="cx-headtools"><button id="reduce" type="button" aria-pressed="false" data-i18n="toolbar.reduce">Reduce motion</button><button id="dir" type="button" aria-pressed="false" data-i18n="toolbar.dir">עברית (RTL)</button></span></header>
 <main class="cx-app">
   <aside class="cx-panel" aria-label="Composer" data-i18n-aria="cx.panel">
     <section class="cx-block">
+      <button id="cx-new" type="button" class="cx-btn cx-btn--primary cx-new" aria-haspopup="dialog" data-i18n="cx.newSite">New site…</button>
       <h2 class="cx-bh" data-i18n="cx.site">Site</h2>
       <div class="cx-row">
         <label class="cx-field"><span data-i18n="cx.lang">Page language</span><select id="cx-lang"><option value="en">English (LTR)</option><option value="he">עברית (RTL)</option></select></label>
@@ -14,6 +15,18 @@
       <label class="cx-field"><span data-i18n="cx.desc">Description (search results and link previews)</span><textarea id="cx-desc" rows="3" maxlength="320"></textarea></label>
       <label class="cx-field"><span data-i18n="cx.url">Site address (makes link previews and search work)</span><input id="cx-url" type="url" dir="ltr" inputmode="url" placeholder="https://www.example.co.il"></label>
       <div class="cx-history" role="group" aria-label="History" data-i18n-aria="cx.history"><button id="cx-undo" type="button" class="cx-btn cx-btn--ghost" disabled aria-keyshortcuts="Control+Z Meta+Z" data-i18n="cx.undo">Undo</button><button id="cx-redo" type="button" class="cx-btn cx-btn--ghost" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" data-i18n="cx.redo">Redo</button></div>
+    </section>
+    <section class="cx-block" aria-labelledby="cx-biz-h">
+      <h2 class="cx-bh" id="cx-biz-h" data-i18n="cx.business">Business details</h2>
+      <p class="cx-muted" data-i18n="cx.businessNote">Typed once and used across the site: contact details, the form, the accessibility statement, the header and the details for search engines. A value typed in a section wins.</p>
+      <label class="cx-field"><span data-i18n="cx.bizName">Business name</span><input id="cx-biz-name" type="text" maxlength="80" autocomplete="off"></label>
+      <div class="cx-row">
+        <label class="cx-field"><span data-i18n="cx.bizPhone">Phone</span><input id="cx-biz-phone" type="tel" dir="ltr" inputmode="tel" maxlength="30" autocomplete="off"></label>
+        <label class="cx-field"><span data-i18n="cx.bizWhatsapp">WhatsApp</span><input id="cx-biz-whatsapp" type="tel" dir="ltr" inputmode="tel" maxlength="30" autocomplete="off"></label>
+      </div>
+      <label class="cx-field"><span data-i18n="cx.bizEmail">Email</span><input id="cx-biz-email" type="email" dir="ltr" maxlength="120" autocomplete="off"></label>
+      <label class="cx-field"><span data-i18n="cx.bizAddress">Address</span><input id="cx-biz-address" type="text" maxlength="160" autocomplete="off"></label>
+      <label class="cx-field"><span data-i18n="cx.bizHours">Opening hours (one line per row)</span><textarea id="cx-biz-hours" rows="3" maxlength="600"></textarea></label>
     </section>
     <section class="cx-block" aria-labelledby="cx-pages-h">
       <h2 class="cx-bh" id="cx-pages-h" data-i18n="cx.pages">Pages</h2>
@@ -50,4 +63,35 @@
     <div id="cx-frame" class="cx-frame" data-device="desktop"><div id="cx-preview" class="cx-preview" data-fe-scroller tabindex="0"><main id="cx-site" class="cx-site"></main></div></div>
   </section>
 </main>
+<dialog id="cx-wizard" class="cx-wizard" aria-labelledby="cx-wizard-h">
+  <form method="dialog" id="cx-wizard-form">
+    <h2 id="cx-wizard-h" data-i18n="cx.wzTitle">New site</h2>
+    <fieldset><legend data-i18n="cx.wzType">What kind of site?</legend>
+      <label><input type="radio" name="tpl" value="local" checked> <span data-i18n="cx.tplLocal">Local business (5 pages, Hebrew first)</span></label>
+      <label><input type="radio" name="tpl" value="demo"> <span data-i18n="cx.tplDemo">Product page (demo)</span></label>
+      <label><input type="radio" name="tpl" value="launch"> <span data-i18n="cx.tplLaunch">Dark launch</span></label>
+    </fieldset>
+    <fieldset><legend data-i18n="cx.style">Style</legend>
+      <label><input type="radio" name="style" value="friendly" checked> <span data-i18n="cx.styleFriendly">Friendly: rounded, warm, big buttons</span></label>
+      <label><input type="radio" name="style" value="editorial"> <span data-i18n="cx.styleEditorial">Magazine: serif headlines, paper tones</span></label>
+      <label><input type="radio" name="style" value="studio"> <span data-i18n="cx.styleStudio">Studio: dark, grotesk type</span></label>
+    </fieldset>
+    <fieldset><legend data-i18n="cx.wzLang">Page language</legend>
+      <label><input type="radio" name="lang" value="he" checked> עברית</label>
+      <label><input type="radio" name="lang" value="en"> English</label>
+    </fieldset>
+    <fieldset class="cx-wizard__biz"><legend data-i18n="cx.wzBiz">Business details (optional; you can fill them in later)</legend>
+      <label class="cx-field"><span data-i18n="cx.bizName">Business name</span><input name="name" type="text" maxlength="80" autocomplete="off"></label>
+      <div class="cx-row">
+        <label class="cx-field"><span data-i18n="cx.bizPhone">Phone</span><input name="phone" type="tel" dir="ltr" inputmode="tel" maxlength="30" autocomplete="off"></label>
+        <label class="cx-field"><span data-i18n="cx.bizWhatsapp">WhatsApp</span><input name="whatsapp" type="tel" dir="ltr" inputmode="tel" maxlength="30" autocomplete="off"></label>
+      </div>
+      <label class="cx-field"><span data-i18n="cx.bizEmail">Email</span><input name="email" type="email" dir="ltr" maxlength="120" autocomplete="off"></label>
+      <label class="cx-field"><span data-i18n="cx.bizAddress">Address</span><input name="address" type="text" maxlength="160" autocomplete="off"></label>
+      <label class="cx-field"><span data-i18n="cx.bizHours">Opening hours (one line per row)</span><textarea name="hours" rows="3" maxlength="600"></textarea></label>
+    </fieldset>
+    <p class="cx-muted" data-i18n="cx.wzNote">This replaces the site you are editing. Undo brings it back.</p>
+    <div class="cx-wizard__actions"><button type="submit" value="cancel" class="cx-btn cx-btn--ghost" formnovalidate data-i18n="cx.cancel">Cancel</button><button type="submit" value="create" class="cx-btn cx-btn--primary" data-i18n="cx.wzCreate">Create the site</button></div>
+  </form>
+</dialog>
 <noscript><div class="banner">JavaScript is required for the composer.</div></noscript><script type="module" src="src/composer.js"></script></body></html>

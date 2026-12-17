@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.12
+# FORM / Studio Engine v0.13
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -81,6 +81,20 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.13 makes the composer fit for building business sites:
+- **New site…** asks for the kind of site, a style, the language and the business details, then creates the whole site.
+- **Business details** (name, phone, WhatsApp, email, address, hours) are typed once and appear wherever they are needed. A value typed in a section wins.
+- **Lists** (features, specifications, figures, options and more) are edited in forms with add, move and remove; JSON stays under "Advanced".
+- **Hebrew:** every editing field has a Hebrew label.
+
+D-046, D-047, D-048.
+
+בעברית: גרסה 0.13 מתאימה את בונה העמודים לבניית אתרים לעסקים:
+- "אתר חדש" שואל איזה אתר, באיזה סגנון ובאיזו שפה, ומה פרטי העסק, ובונה את כל האתר.
+- פרטי העסק (שם, טלפון, וואטסאפ, דוא״ל, כתובת ושעות) מוקלדים פעם אחת ומופיעים בכל מקום באתר.
+- רשימות נערכות בטפסים רגילים עם כפתורי הוספה, הזזה והסרה, בלי JSON.
+- לכל שדה עריכה יש שם בעברית.
+
 v0.12 adds three visual styles, chosen per site:
 - **Studio:** the original look.
 - **Magazine:** serif headlines, paper tones.

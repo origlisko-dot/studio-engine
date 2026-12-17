@@ -136,6 +136,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   const secs = site.sections || [];
   const every = whole ? allSections(whole) : secs;
   const subpage = !!site.page && site.page !== 'home';
+  const biz = (whole || site).business; // business details fill empty contact fields (D-046)
   const label = (uid) => { const s = every.find((x) => x.uid === uid) || secs.find((x) => x.uid === uid); const d = s && SECTION_TYPES[s.type]; return d ? M(d.label, d.labelHe) : M(uid, uid); };
 
   // ---- automated accessibility checks
@@ -208,7 +209,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   if (!acc) items.push(item('statement', 'law', '35E', 'fail', M('Accessibility statement', 'הצהרת נגישות'),
     M('Add the "Accessibility statement" section. Regulation 35E requires one, in a prominent place, from anyone who must make the site accessible (an exempt dealer, or a turnover up to ILS 100,000, is exempt).', 'הוסיפו את המקטע "הצהרת נגישות". תקנה 35ה מחייבת הצהרה במקום בולט מכל מי שחייב להנגיש את האתר (עוסק פטור, או מחזור עד 100,000 ₪, פטורים).')));
   else {
-    const probs = statementProblems(copyOf(acc, lang));
+    const probs = statementProblems(copyOf(acc, lang, biz));
     items.push(item('statement', 'law', '35E', probs.length ? 'fail' : 'pass', M('Accessibility statement', 'הצהרת נגישות'),
       probs.length ? M('Still missing: ' + probs.map((p) => p.en).join('; ') + '.', 'חסר עדיין: ' + probs.map((p) => p.he).join('; ') + '.') : M('Contact details, a review date and your own text are filled in; the exported page links to it from the header and footer.', 'פרטי קשר, תאריך בדיקה ונוסח משלכם מולאו; העמוד המיוצא מקשר אליה מהכותרת העליונה והתחתונה.'),
       [{ uid: acc.uid, text: label(acc.uid)[lang] }]));
@@ -243,7 +244,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
     url ? M(url, url) : M('Without it there is no canonical address, no sitemap and no preview image when the link is shared.', 'בלעדיה אין כתובת קנונית, אין מפת אתר ואין תמונה בתצוגה המקדימה כשמשתפים את הקישור.')));
   const contactSec = every.find((s) => s.type === 'contact');
   if (contactSec) {
-    const c = copyOf(contactSec, lang), bad = [];
+    const c = copyOf(contactSec, lang, biz), bad = [];
     const mail = String(c.email || '').trim(), mailOk = EMAIL_RE.test(mail) && !/@example\.(com|org|net)$/i.test(mail);
     if (String(c.whatsapp || '').trim() && !waNumber(c.whatsapp)) bad.push(M('WhatsApp number', 'מספר וואטסאפ'));
     if (String(c.phone || '').trim() && !telDigits(c.phone)) bad.push(M('phone number', 'מספר טלפון'));
@@ -261,7 +262,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   if (forms.length) {
     const bad = [], dest = [];
     for (const f of forms) {
-      const c = copyOf(f, lang), tg = formTarget(c), name = label(f.uid)[lang];
+      const c = copyOf(f, lang, biz), tg = formTarget(c), name = label(f.uid)[lang];
       if (tg.kind === 'bad') bad.push({ uid: f.uid, text: `${name}: ${lang === 'he' ? 'כתובת שירות הטפסים חייבת להתחיל ב-https://' : 'the form service address must start with https://'}` });
       else if (tg.kind === 'none') bad.push({ uid: f.uid, text: `${name}: ${lang === 'he' ? 'אין מספר וואטסאפ, דוא״ל או שירות טפסים שעובדים' : 'no working WhatsApp number, email or form service'}` });
       else dest.push(tg.kind === 'service' ? tg.host : tg.kind === 'whatsapp' ? `WhatsApp ${tg.number}` : tg.email);
@@ -272,11 +273,11 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
       bad.length ? M('Section 11 of the Privacy Protection Law: next to the button, say who receives the details and how to reach them, why, that sending them is voluntary and what happens without them, who else gets them, and that people may see and correct them.', 'סעיף 11 לחוק הגנת הפרטיות: ליד הכפתור כתבו מי מקבל את הפרטים ואיך יוצרים איתו קשר, לשם מה, שהמסירה מרצון ומה קורה בלעדיה, למי עוד הם מועברים, ושאפשר לעיין בהם ולתקן אותם.')
         : M(`Messages go to: ${dest.join(', ')}. Check that this is right.`, `ההודעות נשלחות אל: ${dest.join(', ')}. ודאו שזה נכון.`), bad));
   }
-  const ctas = every.filter((s) => s.type === 'cta' && !String(copyOf(s, lang).href || '').trim());
+  const ctas = every.filter((s) => s.type === 'cta' && !String(copyOf(s, lang, biz).href || '').trim());
   // A link to a page of the site (contact.html) must name a page that exists (D-043).
   const files = pagesOf(whole || site).map((p) => p.file);
-  const broken = every.filter((s) => { if (s.type !== 'cta') return false; const m = /^([\w-]+\.html)(#|$)/i.exec(String(copyOf(s, lang).href || '').trim()); return !!m && !files.includes(m[1].toLowerCase()); });
-  const ctaBad = [...ctas.map((s) => ({ uid: s.uid, text: label(s.uid)[lang] })), ...broken.map((s) => ({ uid: s.uid, text: `${label(s.uid)[lang]}: ${String(copyOf(s, lang).href).trim()}` }))];
+  const broken = every.filter((s) => { if (s.type !== 'cta') return false; const m = /^([\w-]+\.html)(#|$)/i.exec(String(copyOf(s, lang, biz).href || '').trim()); return !!m && !files.includes(m[1].toLowerCase()); });
+  const ctaBad = [...ctas.map((s) => ({ uid: s.uid, text: label(s.uid)[lang] })), ...broken.map((s) => ({ uid: s.uid, text: `${label(s.uid)[lang]}: ${String(copyOf(s, lang, biz).href).trim()}` }))];
   items.push(item('cta', 'content', '', ctaBad.length ? 'warn' : 'pass', M('Call-to-action buttons lead somewhere', 'כפתורי הקריאה לפעולה מובילים ליעד'),
     ctaBad.length ? M('Add a link (a page of the site such as contact.html, a phone tel:, an email mailto: or an #anchor). A link to a page must name a page of this site.', 'הוסיפו קישור (עמוד באתר כמו contact.html, טלפון tel:, דוא״ל mailto: או #עוגן). קישור לעמוד חייב להיות לעמוד שקיים באתר.') : null, ctaBad));
 
