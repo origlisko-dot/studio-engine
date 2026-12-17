@@ -234,7 +234,8 @@ export function renderSection(sec, lang, opts = {}) {
       const img = picture(c.image, txt(c.alt), layout === 'cover' ? '100vw' : '(min-width: 860px) 55vw, 100vw', { first: true });
       const hd = head('cx-head cx-hero__text');
       const href = txt(c.href).trim(), label = txt(c.button).trim();
-      const btn = label && href && LINK_RE.test(href) ? h('p', { class: 'cx-hero__actions' }, h('a', { class: 'cx-contact__btn cx-hero__btn', href }, label)) : null;
+      // The page's main action: the solid accent button, whose text colour is worked out against the accent.
+      const btn = label && href && LINK_RE.test(href) ? h('p', { class: 'cx-hero__actions' }, h('a', { class: 'cx-contact__btn cx-contact__btn--wa cx-hero__btn', href }, label)) : null;
       const text = hd || (btn ? h('div', { class: 'cx-head cx-hero__text' }) : null);
       if (text && btn) text.append(btn);
       const media = img || opts.preview ? h('div', { class: 'cx-hero__media' }, img || h('div', { class: 'cx-img-empty' }, ui.imgEmpty)) : null;

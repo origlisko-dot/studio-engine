@@ -474,7 +474,7 @@ function reviewPanel(sec) {
   sel.addEventListener('change', () => { setMark(sec, sel.value); reviewChanged(sec, sel.value ? `${T('cx.mark')}: ${markWords(sel.value)}` : T('cx.markCleared'), '[data-review-mark]'); });
   d.append(field(T('cx.mark'), sel, mid));
   // Notes: the open ones, then (on request) the resolved ones
-  const list = h('ol', { class: 'cx-notes', 'aria-label': T('cx.notes') });
+  const list = h('ol', { class: 'cx-rnotes', 'aria-label': T('cx.notes') });
   const showDone = reviewShowDone.has(sec.uid);
   for (const n of [...open, ...(showDone ? done : [])]) list.append(noteItem(sec, n));
   if (r.notes.length) d.append(list); else d.append(h('p', { class: 'cx-muted' }, T('cx.notesNone')));
@@ -484,7 +484,7 @@ function reviewPanel(sec) {
     d.append(tog);
   }
   // A new note
-  const nid = `cx-note-new-${sec.uid}`, meId = `cx-me-${sec.uid}`;
+  const nid = `cx-rnote-new-${sec.uid}`, meId = `cx-me-${sec.uid}`;
   const ta = h('textarea', { id: nid, rows: '2', maxlength: '2000', dir: 'auto', 'data-note-new': '', 'aria-keyshortcuts': 'Control+Enter' });
   const me = h('input', { id: meId, type: 'text', maxlength: '60', autocomplete: 'name', dir: 'auto', 'data-me': '' }); me.value = myName();
   me.addEventListener('change', () => { try { localStorage.setItem(ME, me.value.trim()); } catch { /* storage blocked */ } });
@@ -497,33 +497,33 @@ function reviewPanel(sec) {
   };
   addBtn.addEventListener('click', submit);
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } });
-  d.append(h('div', { class: 'cx-note-new' }, field(T('cx.noteNew'), ta, nid), field(T('cx.me'), me, meId), addBtn), h('p', { class: 'cx-muted' }, T('cx.notesPrivate')));
+  d.append(h('div', { class: 'cx-rnote-new' }, field(T('cx.noteNew'), ta, nid), field(T('cx.me'), me, meId), addBtn), h('p', { class: 'cx-muted' }, T('cx.notesPrivate')));
   return d;
 }
 function noteItem(sec, n) {
   const who = n.by || T('cx.noName');
-  const li = h('li', { class: `cx-note${n.done ? ' is-done' : ''}`, 'data-note-id': n.id });
-  const meta = (x) => h('p', { class: 'cx-note__meta' }, h('b', { dir: 'auto' }, x.by || T('cx.noName')), x.at ? ' · ' : '', x.at ? h('time', { datetime: new Date(x.at).toISOString() }, fmtTime(x.at)) : '');
+  const li = h('li', { class: `cx-rnote${n.done ? ' is-done' : ''}`, 'data-note-id': n.id });
+  const meta = (x) => h('p', { class: 'cx-rnote__meta' }, h('b', { dir: 'auto' }, x.by || T('cx.noName')), x.at ? ' · ' : '', x.at ? h('time', { datetime: new Date(x.at).toISOString() }, fmtTime(x.at)) : '');
   li.append(meta(n));
-  if (n.done) li.querySelector('.cx-note__meta').append(` · ✓ ${T('cx.noteResolved')}`);
-  li.append(h('p', { class: 'cx-note__text', dir: 'auto' }, n.text));
+  if (n.done) li.querySelector('.cx-rnote__meta').append(` · ✓ ${T('cx.noteResolved')}`);
+  li.append(h('p', { class: 'cx-rnote__text', dir: 'auto' }, n.text));
   if (n.replies && n.replies.length) {
     li.append(h('ol', { class: 'cx-replies', 'aria-label': T('cx.replies') }, ...n.replies.map((x) => {
       const del = h('button', { type: 'button', class: 'cx-mini', 'data-reply-del': x.id, 'aria-label': `${T('cx.replyDelete')}: ${x.by || T('cx.noName')}` }, '✕');
       del.addEventListener('click', () => { deleteReply(sec, n.id, x.id); reviewChanged(sec, T('cx.replyDeleted'), `[data-note-id="${n.id}"] [data-note-reply]`); });
-      return h('li', { 'data-reply-id': x.id }, h('div', { class: 'cx-reply__head' }, meta(x), del), h('p', { class: 'cx-note__text', dir: 'auto' }, x.text));
+      return h('li', { 'data-reply-id': x.id }, h('div', { class: 'cx-reply__head' }, meta(x), del), h('p', { class: 'cx-rnote__text', dir: 'auto' }, x.text));
     })));
   }
   const reply = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-note-reply': '', 'aria-expanded': 'false', 'aria-label': `${T('cx.noteReply')}: ${who}` }, T('cx.noteReply'));
   const doneBtn = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-note-done': '', 'aria-label': `${T(n.done ? 'cx.noteReopen' : 'cx.noteDone')}: ${who}` }, T(n.done ? 'cx.noteReopen' : 'cx.noteDone'));
   const del = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-note-del': '', 'aria-label': `${T('cx.noteDelete')}: ${who}` }, T('cx.noteDelete'));
-  li.append(h('div', { class: 'cx-note__acts' }, reply, doneBtn, del));
+  li.append(h('div', { class: 'cx-rnote__acts' }, reply, doneBtn, del));
   // The reply form opens under the note
   const rid = `cx-reply-${n.id}`;
   const rta = h('textarea', { id: rid, rows: '2', maxlength: '2000', dir: 'auto', 'data-reply-text': '', 'aria-keyshortcuts': 'Control+Enter' });
   const send = h('button', { type: 'button', class: 'cx-btn', 'data-reply-send': '' }, T('cx.noteSend'));
   const cancel = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost' }, T('cx.cancel'));
-  const form = h('div', { class: 'cx-reply-form', hidden: true }, field(T('cx.noteReplyLabel'), rta, rid), h('div', { class: 'cx-note__acts' }, send, cancel));
+  const form = h('div', { class: 'cx-reply-form', hidden: true }, field(T('cx.noteReplyLabel'), rta, rid), h('div', { class: 'cx-rnote__acts' }, send, cancel));
   li.append(form);
   const sendReply = () => {
     if (!rta.value.trim()) { rta.focus(); return; }
@@ -822,7 +822,7 @@ function paramsEditor(sec) {
       const out = h('output', { for: id }, String(v));
       const r = h('input', { id, type: 'range', min: String(s.min), max: String(s.max), step: String(step), value: String(v), 'data-param': s.name });
       r.addEventListener('input', () => { out.textContent = r.value; set(Number(r.value), false); });
-      ctrl = h('span', { class: 'cx-num' }, r, out);
+      ctrl = h('span', { class: 'cx-range' }, r, out);
     } else { ctrl = h('input', { id, type: 'text', value: String(v ?? ''), dir: 'ltr', 'data-param': s.name }); ctrl.addEventListener('input', () => set(ctrl.value, false)); }
     const f = field(s.name, ctrl, id); f.title = s.description; box.append(f);
   }

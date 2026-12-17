@@ -82,6 +82,22 @@ def static_checks():
     leaked = [f.name for f in list(ROOT.rglob('*')) if f.is_file() and '.git' not in f.parts and f.suffix in ('.js', '.html', '.css', '.md', '.py', '.yml')
               and re.search(r'(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})', f.read_text(encoding='utf-8', errors='ignore'))]
     check('no obvious secrets in tracked file types', not leaked, ', '.join(leaked))
+    # The composer's own styles load next to site.css, so a class they share with the site would restyle the
+    # preview and make it differ from the published page (v0.15: a review-note class did this to the header's note).
+    def css_classes(path):
+        css = re.sub(r'/\*.*?\*/', '', path.read_text(encoding='utf-8'), flags=re.S)
+        out = {}
+        for m in re.finditer(r'([^{}]+)\{[^{}]*\}', css):
+            for sel in m.group(1).split(','):
+                sel = sel.strip()
+                if sel and not sel.startswith('@'):
+                    for c in re.findall(r'\.([\w-]+)', sel):
+                        out.setdefault(c, []).append(sel)
+        return out
+    site_cls, comp_cls = css_classes(ROOT / 'src/styles/site.css'), css_classes(ROOT / 'src/styles/composer.css')
+    clash = {c: [s for s in sels if not re.match(r'(\.cx-preview|\.cx-frame|\.cx-panel|\.cx-stage)\b', s)] for c, sels in comp_cls.items() if c in site_cls}
+    clash = {c: s for c, s in clash.items() if s}
+    check('composer styles never restyle the site: a class shared with site.css appears only in rules scoped to the preview', not clash, str(clash))
 
 
 # ---------------------------------------------------------------- instrumentation (leak tracking)
@@ -3015,6 +3031,8 @@ def test_hero_photo(browser):
         params: s.params, focus: !!document.activeElement && document.activeElement.hasAttribute('data-hero-switch') }; })()""")
     check('photo opening: "Use a photo instead" turns the 3D opening into a photo opening with the same words and h1, no 3D view and a place for the photo; the 3D settings stay and focus stays on the switch',
           sw['type'] == 'heroimage' and sw['h1'] == before['h1'] and sw['h1s'] == 1 and not sw['threeD'] and sw['empty'] and sw['params'] == before['params'] and sw['focus'], str([before, sw]))
+    # The friendly style on a light page: its outlined button was unreadable on the dark panel before v0.15's fix.
+    page.locator('#cx-style').select_option('friendly'); page.locator('#cx-theme').select_option('light')
     page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'trucks.png', 'mimeType': 'image/png', 'buffer': make_png(2000, 1200, (30, 90, 160))}])
     page.wait_for_function("(() => { const i = document.querySelector('#cx-site .cx-sec--heroimage img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
     page.locator('#cx-editor [data-copy=alt][data-lang=en]').fill('Our delivery trucks at the depot')
@@ -3023,11 +3041,11 @@ def test_hero_photo(browser):
     page.locator('#cx-editor [data-copy=href][data-lang=en]').fill('tel:+97241234567')
     page.wait_for_function("(() => { const a = document.querySelector('#cx-site .cx-hero--cover .cx-hero__btn'), i = document.querySelector('#cx-site .cx-hero--cover img.cx-img'); return !!a && !!i && i.alt === 'Our delivery trucks at the depot'; })()", timeout=15000)
     hp = page.evaluate("""(() => { const el = document.querySelector('#cx-site [data-uid=s2]'), i = el.querySelector('img.cx-img'), panel = el.querySelector('.cx-hero__text');
-      return { pri: i.getAttribute('fetchpriority'), lazy: i.getAttribute('loading'), href: el.querySelector('.cx-hero__btn').getAttribute('href'),
+      return { pri: i.getAttribute('fetchpriority'), lazy: i.getAttribute('loading'), href: el.querySelector('.cx-hero__btn').getAttribute('href'), btn: getComputedStyle(el.querySelector('.cx-hero__btn')).backgroundColor,
         colors: [...panel.querySelectorAll('.cx-h, .cx-body, .cx-eyebrow')].map((n) => getComputedStyle(n).color), bg: getComputedStyle(panel).backgroundColor }; })()""")
     a = page.evaluate(AUDIT_JS)['by']
-    check('photo opening: the photo is fetched first (high priority, not lazy); "cover" puts the words in white on a 62% black panel, the button calls the number, and the check passes contrast and text alternatives',
-          hp['pri'] == 'high' and hp['lazy'] is None and hp['href'] == 'tel:+97241234567' and hp['bg'] == 'rgba(0, 0, 0, 0.62)' and set(hp['colors']) == {'rgb(255, 255, 255)'}
+    check('photo opening: the photo is fetched first (high priority, not lazy); "cover" puts the words in white on a 62% black panel, the button is solid and calls the number, and the check passes contrast (friendly style, light page) and text alternatives',
+          hp['pri'] == 'high' and hp['lazy'] is None and hp['href'] == 'tel:+97241234567' and hp['btn'] not in ('rgba(0, 0, 0, 0)', 'transparent') and hp['bg'] == 'rgba(0, 0, 0, 0.62)' and set(hp['colors']) == {'rgb(255, 255, 255)'}
           and a['contrast']['status'] == 'pass' and a['images']['status'] == 'pass' and 'image-empty' not in a, str([hp, a.get('contrast'), a.get('images')]))
     page.locator('#cx-editor [data-hero-switch]').click()
     page.wait_for_function("!!document.querySelector('#cx-site [data-uid=s2] [data-fe=studio3d]')", timeout=30000)
@@ -3071,13 +3089,13 @@ def test_review(browser):
     page.locator('#cx-editor [data-me]').fill('Dana')
     page.locator('#cx-editor [data-note-new]').fill('Check the prices with the owner')
     page.locator('#cx-editor [data-note-new]').press('Control+Enter')
-    page.wait_for_function("!!document.querySelector('#cx-editor .cx-note')", timeout=10000)
+    page.wait_for_function("!!document.querySelector('#cx-editor .cx-rnote')", timeout=10000)
     page.locator('#cx-editor [data-review-mark]').select_option('client')
     page.wait_for_timeout(400)
     st = page.evaluate("""(() => { const s = studioComposer.site.sections.find((x) => x.uid === 's5'), el = document.querySelector('#cx-site [data-uid=s5]');
       return { review: s.review, badges: [...document.querySelectorAll('[data-sec-uid=s5] .cx-badge')].map((n) => n.textContent), name: document.querySelector('[data-sec-uid=s5] [data-act=select]').textContent,
         tag: el.dataset.reviewTag, inPage: el.textContent.includes('Check the prices'), inbox: [...document.querySelectorAll('#cx-inbox [data-inbox-row]')].map((n) => n.dataset.inboxRow),
-        sum: (document.querySelector('[data-inbox-sum]') || {}).textContent || '', meta: document.querySelector('#cx-editor .cx-note__meta').textContent, stored: localStorage.getItem('studio-composer:me') }; })()""")
+        sum: (document.querySelector('[data-inbox-sum]') || {}).textContent || '', meta: document.querySelector('#cx-editor .cx-rnote__meta').textContent, stored: localStorage.getItem('studio-composer:me') }; })()""")
     n0 = st['review']['notes'][0]
     check('review: a note keeps its author and time (Ctrl+Enter adds it); the section is marked "Waiting for the client"; the list says both in words, the preview shows a tag, and the note stays out of the page',
           st['review']['mark'] == 'client' and n0['by'] == 'Dana' and n0['text'] == 'Check the prices with the owner' and n0['at'] > 0 and st['badges'] == ['⌛ Waiting for the client', 'Notes: 1']
@@ -3091,6 +3109,13 @@ def test_review(browser):
     page.locator('#cx-inbox [data-inbox-go="s5"]').click()
     go = page.evaluate("[document.querySelector('[data-sec-uid=s5] [data-act=select]').getAttribute('aria-pressed'), (document.activeElement.closest('[data-sec-uid]') || {dataset: {}}).dataset.secUid, document.querySelector('#cx-editor [data-review]').open]")
     check('review: "Go to section" in the list selects the section, focuses it and opens its notes', go == ['true', 's5', True], str(go))
+    rf0 = page.evaluate("(() => { const f = document.querySelector('#cx-editor .cx-reply-form'); return [f.hidden, getComputedStyle(f).display]; })()")
+    page.locator('#cx-editor [data-note-reply]').click()
+    rf1 = page.evaluate("(() => { const f = document.querySelector('#cx-editor .cx-reply-form'); return [f.hidden, getComputedStyle(f).display, document.activeElement.hasAttribute('data-reply-text')]; })()")
+    page.keyboard.press('Escape')
+    rf2 = page.evaluate("[document.querySelector('#cx-editor .cx-reply-form').hidden, document.activeElement.hasAttribute('data-note-reply'), document.querySelector('#cx-editor [data-note-reply]').getAttribute('aria-expanded')]")
+    check('review: the reply box stays hidden until "Reply", which opens it with focus inside; Escape closes it and returns to "Reply"',
+          rf0 == [True, 'none'] and rf1 == [False, 'grid', True] and rf2 == [True, True, 'false'], str([rf0, rf1, rf2]))
     page.locator('#cx-editor [data-note-reply]').click()
     page.locator('#cx-editor [data-reply-text]').fill('Prices confirmed (sample)')
     page.locator('#cx-editor [data-reply-text]').press('Control+Enter')
@@ -3098,19 +3123,19 @@ def test_review(browser):
     page.locator('#cx-editor [data-note-done]').click()
     page.wait_for_timeout(300)
     rs = page.evaluate("""(() => { const n = studioComposer.site.sections.find((x) => x.uid === 's5').review.notes[0];
-      return { replies: n.replies.map((r) => [r.by, r.text]), done: n.done === true, shown: document.querySelectorAll('#cx-editor .cx-note').length, tog: (document.querySelector('#cx-editor [data-notes-done]') || {}).textContent || '',
+      return { replies: n.replies.map((r) => [r.by, r.text]), done: n.done === true, shown: document.querySelectorAll('#cx-editor .cx-rnote').length, tog: (document.querySelector('#cx-editor [data-notes-done]') || {}).textContent || '',
         focus: !!document.activeElement && document.activeElement.hasAttribute('data-note-new'), badges: [...document.querySelectorAll('[data-sec-uid=s5] .cx-badge')].map((x) => x.textContent) }; })()""")
     page.locator('#cx-editor [data-notes-done]').click()
-    shown = page.evaluate("[document.querySelectorAll('#cx-editor .cx-note.is-done').length, document.querySelector('#cx-editor [data-notes-done]').getAttribute('aria-expanded')]")
+    shown = page.evaluate("[document.querySelectorAll('#cx-editor .cx-rnote.is-done').length, document.querySelector('#cx-editor [data-notes-done]').getAttribute('aria-expanded')]")
     check('review: a reply goes under its note with the author; "Mark as resolved" hides the note behind "Show resolved notes (1)", focus moves to the new-note box, and the list drops the count',
           rs['replies'] == [['Dana', 'Prices confirmed (sample)']] and rs['done'] and rs['shown'] == 0 and rs['tog'].startswith('Show resolved notes (1)') and rs['focus'] and rs['badges'] == ['⌛ Waiting for the client'] and shown == [1, 'true'], str([rs, shown]))
     evil = '<img src=x onerror="window.__xss=1"> is this bold?'
     page.locator('#cx-editor [data-note-new]').fill(evil)
     page.locator('#cx-editor [data-note-add]').click()
     page.wait_for_timeout(400)
-    xs = page.evaluate("[document.querySelectorAll('#cx-editor .cx-note__text img, #cx-inbox img').length, [...document.querySelectorAll('#cx-editor .cx-note__text')].some((n) => n.textContent.startsWith('<img src=x')), window.__xss === undefined]")
+    xs = page.evaluate("[document.querySelectorAll('#cx-editor .cx-rnote__text img, #cx-inbox img').length, [...document.querySelectorAll('#cx-editor .cx-rnote__text')].some((n) => n.textContent.startsWith('<img src=x')), window.__xss === undefined]")
     check('review: a note is shown as text, never as markup', xs == [0, True, True], str(xs))
-    page.locator('#cx-editor .cx-note:not(.is-done) [data-note-del]').click()
+    page.locator('#cx-editor .cx-rnote:not(.is-done) [data-note-del]').click()
     page.evaluate("studioComposer.flushHistory()")
     gone = page.evaluate("studioComposer.site.sections.find((x) => x.uid === 's5').review.notes.length")
     page.locator('#cx-undo').click()
