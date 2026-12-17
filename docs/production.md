@@ -17,7 +17,7 @@
 - 17 Dec 2026: the owner approved merging #13 and #14. Both are merged; CI on main after the merge (6594d36, run 49950321484): 585/585.
 - v0.14 (branch `v0.14`): photos (D-049) and a phone preview that matches a phone (D-050). It adds Image and Gallery sections; photos are resized in the browser and kept on the device, and the export ships them in `assets/`. #15 is merged, and CI on main after the merge (db4e6fa, run 50040083030) passed 599/599.
 - v0.15 (branch `v0.15`): a photo opening with a switch to and from 3D (D-051), notes, replies and status marks for review (D-052), and the workflow: duplicate, keyboard, shortcuts, quick links and a save line (D-053). The owner merged #16; CI on main after the merge (a76a0c5, run 50086761685) passed 626/626.
-- v0.16 (branch `v0.16`): project files (D-054), which carry the whole site with its photos, notes and marks to another computer and open exported sites too; letter shortcuts on any keyboard layout (D-055). It needs the owner's approval.
+- v0.16 (branch `v0.16`): project files (D-054), which carry the whole site with its photos, notes and marks to another computer and open exported sites too; letter shortcuts on any keyboard layout (D-055). Pull request #17; CI on 8cbd035 passed 647/647 (push and pull request). It needs the owner's approval.
 - Seven working demonstrations, local preview, fallback, basic browser tests, and role contracts.
 - Keep cost at zero for local development; commercial hosting and client assets are separately approved.
 

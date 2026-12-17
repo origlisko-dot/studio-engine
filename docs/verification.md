@@ -11,6 +11,7 @@ Run on 17 Dec 2026, in the same environments as v0.15.
 | CI, commit bae7fe8 (push run 50131491542) | **success, 647/647 checks passed**: the 626 of v0.15, all still passing, and 21 in the new `project` step |
 | CI, commit 1d967a4 (push run 50135342833, the Hebrew wording) | 646/647: the check of Cancel in the open dialog read the status line before the dialog's close event had changed it, so it still showed the save made a moment before. The test now waits for the change |
 | CI, commit b0ed416 (these notes) | push run 50137406901: **success, 647/647**; pull-request run 50137601874: 646/647, the same race |
+| CI, commit 8cbd035 (the test waits for the close event) | push run 50141321472 and pull-request run 50141333987: **success, 647/647** each |
 | Local, `workflow` and `project`, before the last fixes to the test | `workflow` 7/7; `project` 19/21: the two "no console errors" checks caught the failed save that the test forces on purpose, which the composer logs. The test now drops that one expected entry |
 | Local, `project`, commit bae7fe8 | **27/27** (its 21 checks and the 6 that every run makes) |
 | Local, `project`, commit 1d967a4 (the Hebrew wording) | 26/27: every check of the step passed, the Hebrew one included. "No console errors" failed because two requests to the local test server failed with `ERR_NETWORK_CHANGED` when this computer's network changed during the run |
