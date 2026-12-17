@@ -205,7 +205,7 @@ export const SECTION_TYPES = {
 const FIELD_HE = {
   heading: 'כותרת', body: 'טקסט', eyebrow: 'כותרת קטנה מעל', text: 'טקסט', note: 'הערה', brand: 'שם המותג או העסק',
   replayLabel: 'כפתור הפעלה חוזרת', label: 'תיאור לקורא מסך', button: 'כפתור', href: 'קישור (כתובת, עמוד כמו contact.html, או #עוגן; ריק = בלי)',
-  whatsapp: 'מספר וואטסאפ', whatsappText: 'הודעה ראשונה בוואטסאפ (רשות)', phone: 'טלפון', email: 'דוא״ל', address: 'כתובת', hours: 'שעות פתיחה (שורה לכל שורה)',
+  whatsapp: 'מספר וואטסאפ', whatsappText: 'הודעה ראשונה בוואטסאפ (רשות)', phone: 'טלפון', email: 'דוא״ל', address: 'כתובת', hours: 'שעות פתיחה (כל שורה מוצגת בנפרד)',
   sampleLabel: 'תווית "לדוגמה"', chapters: 'פרקים (JSON)', beforeLabel: 'תווית "לפני"', afterLabel: 'תווית "אחרי"', alt: 'תיאור התמונה', handleLabel: 'תווית ידית ההשוואה',
   cite: 'מי אמר', pauseLabel: 'כפתור עצירה', playLabel: 'כפתור הפעלה', product: 'שם המוצר (בתיאור התלת-ממד ובהודעה)',
   optionsLabel: 'השאלה מעל האפשרויות (ריק = "בחרו גימור")', askLabel: 'כפתור (ריק = "שאלו עליו בוואטסאפ")', askText: 'ההודעה ({product} ו-{option} מתמלאים לבד; ריק = משפט רגיל)',
