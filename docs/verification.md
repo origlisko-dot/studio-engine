@@ -14,6 +14,7 @@ Run on 17–18 Dec 2026, in the same environments as v0.16 (local: Windows, Play
 | Local, `styles` and `motion`, with the settling fix and its check | **44/44** |
 | Local, `features` and `motion`, with the figure sizing and the note above the sticky header, and their checks | **107/107** |
 | Local, the whole suite, final: 674 checks (the 647 of v0.16, 26 in `motion`, 1 new in `features`), in two runs | First run: all 392 checks up to the 3D story's Hebrew phone case passed, then the run stopped there: the 3D story had not started its 3D view, so the test found no stage. This computer's processor was at 97%, busy with another program, and the 3D view is drawn in software. The 3D story alone passed 37/37 right after, and a run of the 3D story and every step after it passed **315/315** |
+| CI, commit ea0fc58 (push run 50183084376 and pull-request run 50183163144, PR #18) | **success, 674/674** each |
 
 What was found and fixed:
 - **Sections that never entered (since v0.12), found in the screenshots:** the exported page decided which sections wait as soon as it was built, before the figures and the before/after had loaded. Those sections were still short, so a section after them counted as "first screen" and later appeared without its entrance. While the page settles (4 s, before the visitor scrolls), a section pushed below the first screen now waits too, out of sight. A check in the `motion` step grows a section above another, as a loading component does.
