@@ -4,6 +4,7 @@
 import { SECTION_TYPES } from './sections.js';
 import { cleanPages } from './pages.js';
 import { STYLES } from './styles.js';
+import { cleanReview } from './review.js';
 
 const b64url = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64url = (str) => { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
@@ -57,10 +58,15 @@ function validate(o) {
   const here = (v) => { try { const u = new URL(v, location.href); return /^https?:$/.test(u.protocol) && u.origin === location.origin; } catch { return false; } };
   const safeParams = (p) => Object.fromEntries(Object.entries(plain(p)).filter(([, v]) => typeof v !== 'string' || here(v)));
   const strs = (t) => Object.fromEntries(Object.entries(plain(t)).filter(([k, v]) => (k === 'en' || k === 'he') && typeof v === 'string'));
-  const cleanSections = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s === 'object' && SECTION_TYPES[s.type]).slice(0, 40).map((s, i) => ({
-    type: s.type, uid: typeof s.uid === 'string' && /^[\w-]{1,24}$/.test(s.uid) ? s.uid : `s${i}x${Math.random().toString(36).slice(2, 6)}`,
-    copy: { en: plain(plain(s.copy).en), he: plain(plain(s.copy).he) }, params: safeParams(s.params),
-  }));
+  // Review notes and marks (D-052) travel too, so a client can answer in the link; cleanReview() gives
+  // every field a type and a limit. They are text only and are never exported.
+  const cleanSections = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s === 'object' && SECTION_TYPES[s.type]).slice(0, 40).map((s, i) => {
+    const review = cleanReview(s.review);
+    return {
+      type: s.type, uid: typeof s.uid === 'string' && /^[\w-]{1,24}$/.test(s.uid) ? s.uid : `s${i}x${Math.random().toString(36).slice(2, 6)}`,
+      copy: { en: plain(plain(s.copy).en), he: plain(plain(s.copy).he) }, params: safeParams(s.params), ...(review ? { review } : {}),
+    };
+  });
   const sections = cleanSections(o.sections);
   if (!sections.length) return null;
   // Other pages (D-040): the same rules for their sections, plus a usable, unique address each.

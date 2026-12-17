@@ -2,6 +2,56 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.15 (branch `v0.15`)
+
+Run on 17 Dec 2026, in the same environments as v0.14.
+
+| Run | Result |
+|---|---|
+| CI, commit ec4b8ce (push run 50066527664) | **success, 624/624 checks passed**: the 599 of v0.14, all still passing, and 25 in the new `hero`, `review` and `workflow` steps |
+| Local, `hero` and `review` after the fixes (717d666 and the test-server fix) | `hero` 6/6; `review` 19/19 (its 13 checks and the 6 that every run makes) |
+| Local, `workflow` (before the fixes, which do not touch it) | 12/12 (its 7 checks and the 5 every run made then) |
+| CI on main after merging #15 (db4e6fa, run 50040083030) | **success, 599/599** |
+
+What was found and fixed:
+- **Mistakes in the tests:**
+  - restoring `Storage.prototype.setItem` returned a browser function that the test runner cannot carry back;
+  - a Python string had a doubled backslash.
+- **The test server on Windows:** a forged-link check timed out because the page never became ready. With a listen backlog of 5, Windows refused some of the composer's many parallel module requests. The test server now has a backlog of 128. On its own, the same link loads in 0.9 s with no errors.
+- **Screenshots of the composer in Hebrew:**
+  - the photo opening's button was an outline in the friendly style, unreadable on the dark panel; it is now the solid accent button, and the test runs that style on a light page;
+  - the new review notes used the class `cx-note`, which is also the site header's note, so the preview's header got a frame;
+  - the parameter slider has used `cx-num`, the features' number class, since v0.6;
+  - the reply box always showed, because `display:grid` overrode `hidden`;
+  - a section chosen from the list scrolled under the sticky header, hiding its tag (fixed with `scroll-margin-top`);
+  - the quick links took a letter-spaced monospace font;
+  - key names in the Hebrew hints were reordered by bidi. They are now isolated, and a measurement confirmed that each key combination reads left to right.
+- **A new static check** fails whenever composer.css styles a site class outside the preview.
+
+What the new steps cover:
+- **`hero`:**
+  - **The switch:** the words, the h1 and the 3D settings stay; focus stays on the switch; switching back and forth restores the 3D view and the same photo.
+  - **The photo:** it is fetched first (`fetchpriority="high"`, not lazy). On `cover`, the panel is 62% black with white text, and the button is solid.
+  - **The quality check:** in the friendly style on a light page, it passes contrast and text alternatives.
+  - **The export:** it ships no 3D code, the photo is fetched first and becomes `og:image`, and the new-site dialog's photo choice works.
+- **`review`:**
+  - **Notes:** a note has author and time and is added with Ctrl+Enter; its text never reaches the page; text that looks like markup stays text; a deleted note comes back with Undo.
+  - **Where it shows:** the mark and the open count are words in the section's button and in the preview tag; the open-notes list explains itself while empty; the quality check warns, with "Go to section", which focuses the section and opens its notes.
+  - **Replies:** the reply box opens on "Reply" and closes on Escape; a reply goes under its note; a resolved note hides behind "Show resolved notes (1)".
+  - **Export:** no note, reply or mark in the pages, `site.json` or the report.
+  - **Shared link:** carries them all to another browser.
+  - **Forged link:** cleaned to 50 notes, 2,000 characters and 60-character names, with unknown marks, bad times, ids, flags and replies dropped.
+- **`workflow`:**
+  - **Duplicate:** the copy comes right after the original, without its notes, selected and focused; the header and footer cannot be duplicated.
+  - **The list keyboard:** ↑ ↓, Home, End, Alt+↑ (focus kept), Shift+Alt+↓ and Delete (with the Undo hint), and Ctrl+Z brings the section back.
+  - **Shortcuts and quick links:** "?" opens the shortcuts and Escape returns focus; "?" in a text field is typed; the button opens the same list; quick links move the focus.
+  - **The save line:** it shows the time, becomes an alert when saving is refused, and clears with "Saved again".
+
+## Not verified (v0.15)
+- **Assistive technology and devices:** no screen-reader pass, no real phones, and no Safari or Firefox. The shortcuts may be taken by a screen reader in browse mode; the buttons do everything the keys do.
+- **Links sent back by a client:** they replace the site, without merging.
+- **Hebrew:** the new labels and messages have not been proofread.
+
 ## v0.14 (branch `v0.14`)
 
 Run on 17 Dec 2026, in the same environments as v0.13.

@@ -1,10 +1,11 @@
 <!doctype html><html lang="en" dir="ltr" data-title-key="cx.title"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FORM / Page composer</title><link rel="icon" href="data:,"><link rel="stylesheet" href="src/styles/lab.css"><link rel="stylesheet" href="src/styles/components.css"><link rel="stylesheet" href="src/styles/site.css"><link rel="stylesheet" href="src/styles/composer.css"></head><body class="cx-body-page"><div id="filebanner" class="banner" role="alert" hidden><p lang="en" dir="ltr">This page uses ES modules, which browsers block when opened as a file (file://). Start a local server in this folder: <code>python3 -m http.server 8000</code>, then open <code>http://localhost:8000/composer.html</code></p><p lang="he" dir="rtl">הדף משתמש במודולי ES, ודפדפנים חוסמים אותם בפתיחה כקובץ (file://). הפעילו שרת מקומי: <code>python3 -m http.server 8000</code></p></div><script>if(location.protocol==='file:')document.getElementById('filebanner').hidden=false</script>
-<header><div class="mark">FORM<i>/</i></div><span class="micro" data-i18n="cx.tag">Page composer · v0.14</span><nav aria-label="Pages"><a href="index.html" data-i18n="nav.lab">Lab</a><a href="catalog.html" data-i18n="nav.catalog">Catalog</a><a href="composer.html" aria-current="page" data-i18n="nav.composer">Composer</a></nav><span class="cx-headtools"><button id="reduce" type="button" aria-pressed="false" data-i18n="toolbar.reduce">Reduce motion</button><button id="dir" type="button" aria-pressed="false" data-i18n="toolbar.dir">עברית (RTL)</button></span></header>
+<header><div class="mark">FORM<i>/</i></div><span class="micro" data-i18n="cx.tag">Page composer · v0.15</span><nav aria-label="Pages"><a href="index.html" data-i18n="nav.lab">Lab</a><a href="catalog.html" data-i18n="nav.catalog">Catalog</a><a href="composer.html" aria-current="page" data-i18n="nav.composer">Composer</a></nav><span class="cx-headtools"><button id="reduce" type="button" aria-pressed="false" data-i18n="toolbar.reduce">Reduce motion</button><button id="dir" type="button" aria-pressed="false" data-i18n="toolbar.dir">עברית (RTL)</button></span></header>
 <main class="cx-app">
   <aside class="cx-panel" aria-label="Composer" data-i18n-aria="cx.panel">
+    <nav id="cx-jump" class="cx-jump" aria-label="Composer areas" data-i18n-aria="cx.areas"><a href="#cx-site-h" data-i18n="cx.jSite">Site</a><a href="#cx-biz-h" data-i18n="cx.jBiz">Business</a><a href="#cx-pages-h" data-i18n="cx.jPages">Pages</a><a href="#cx-sections-h" data-i18n="cx.jSections">Sections</a><a href="#cx-editor" data-i18n="cx.jEdit">Edit</a><a href="#cx-inbox-h" data-i18n="cx.jReview">Notes</a><a href="#cx-quality-h" data-i18n="cx.jCheck">Check</a><a href="#cx-export" data-i18n="cx.jExport">Export</a><button id="cx-keys-open" type="button" class="cx-btn cx-btn--ghost" aria-haspopup="dialog" aria-keyshortcuts="Shift+Slash" data-i18n="cx.keysShort">Shortcuts</button></nav>
     <section class="cx-block">
       <button id="cx-new" type="button" class="cx-btn cx-btn--primary cx-new" aria-haspopup="dialog" data-i18n="cx.newSite">New site…</button>
-      <h2 class="cx-bh" data-i18n="cx.site">Site</h2>
+      <h2 class="cx-bh" id="cx-site-h" tabindex="-1" data-i18n="cx.site">Site</h2>
       <div class="cx-row">
         <label class="cx-field"><span data-i18n="cx.lang">Page language</span><select id="cx-lang"><option value="en">English (LTR)</option><option value="he">עברית (RTL)</option></select></label>
         <label class="cx-field"><span data-i18n="cx.theme">Theme</span><select id="cx-theme"><option value="dark" data-i18n="cx.dark">Dark</option><option value="light" data-i18n="cx.light">Light</option></select></label>
@@ -15,9 +16,10 @@
       <label class="cx-field"><span data-i18n="cx.desc">Description (search results and link previews)</span><textarea id="cx-desc" rows="3" maxlength="320"></textarea></label>
       <label class="cx-field"><span data-i18n="cx.url">Site address (makes link previews and search work)</span><input id="cx-url" type="url" dir="ltr" inputmode="url" placeholder="https://www.example.co.il"></label>
       <div class="cx-history" role="group" aria-label="History" data-i18n-aria="cx.history"><button id="cx-undo" type="button" class="cx-btn cx-btn--ghost" disabled aria-keyshortcuts="Control+Z Meta+Z" data-i18n="cx.undo">Undo</button><button id="cx-redo" type="button" class="cx-btn cx-btn--ghost" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" data-i18n="cx.redo">Redo</button></div>
+      <p id="cx-saved" class="cx-saved"></p>
     </section>
     <section class="cx-block" aria-labelledby="cx-biz-h">
-      <h2 class="cx-bh" id="cx-biz-h" data-i18n="cx.business">Business details</h2>
+      <h2 class="cx-bh" id="cx-biz-h" tabindex="-1" data-i18n="cx.business">Business details</h2>
       <p class="cx-muted" data-i18n="cx.businessNote">Typed once and used across the site: contact details, the form, the accessibility statement, the header and the details for search engines. A value typed in a section wins.</p>
       <label class="cx-field"><span data-i18n="cx.bizName">Business name</span><input id="cx-biz-name" type="text" maxlength="80" autocomplete="off"></label>
       <div class="cx-row">
@@ -29,19 +31,24 @@
       <label class="cx-field"><span data-i18n="cx.bizHours">Opening hours (one line per row)</span><textarea id="cx-biz-hours" rows="3" maxlength="600"></textarea></label>
     </section>
     <section class="cx-block" aria-labelledby="cx-pages-h">
-      <h2 class="cx-bh" id="cx-pages-h" data-i18n="cx.pages">Pages</h2>
+      <h2 class="cx-bh" id="cx-pages-h" tabindex="-1" data-i18n="cx.pages">Pages</h2>
       <ol id="cx-pages" class="cx-list cx-list--pages"></ol>
       <div class="cx-add"><label class="cx-sr" for="cx-add-page-type" data-i18n="cx.addPageType">Page type</label><select id="cx-add-page-type"></select><button id="cx-add-page" type="button" class="cx-btn" data-i18n="cx.addPage">Add page</button></div>
       <div id="cx-page-settings" class="cx-pageset"></div>
     </section>
     <section class="cx-block" aria-labelledby="cx-sections-h">
-      <h2 class="cx-bh" id="cx-sections-h">Sections</h2>
-      <ol id="cx-sections" class="cx-list"></ol>
+      <h2 class="cx-bh" id="cx-sections-h" tabindex="-1">Sections</h2>
+      <ol id="cx-sections" class="cx-list" aria-describedby="cx-sections-keys"></ol>
+      <p id="cx-sections-keys" class="cx-muted" data-i18n="cx.listKeys">In the list: ↑ ↓ move between sections, Alt+↑ ↓ moves one, Shift+Alt+↓ duplicates it, Delete removes it.</p>
       <div class="cx-add"><label class="cx-sr" for="cx-add-type" data-i18n="cx.addType">Section type</label><select id="cx-add-type"></select><button id="cx-add" type="button" class="cx-btn" data-i18n="cx.add">Add section</button></div>
     </section>
-    <section class="cx-block" id="cx-editor" aria-live="off"></section>
+    <section class="cx-block" id="cx-editor" tabindex="-1" aria-live="off"></section>
+    <section class="cx-block cx-inboxblock" aria-labelledby="cx-inbox-h">
+      <h2 class="cx-bh" id="cx-inbox-h" tabindex="-1" data-i18n="cx.inbox">Notes and status</h2>
+      <div id="cx-inbox"></div>
+    </section>
     <section class="cx-block cx-quality" aria-labelledby="cx-quality-h">
-      <h2 class="cx-bh" id="cx-quality-h" data-i18n="cx.quality">Quality check</h2>
+      <h2 class="cx-bh" id="cx-quality-h" tabindex="-1" data-i18n="cx.quality">Quality check</h2>
       <p class="cx-muted" data-i18n="cx.qualityNote">Automated checks against SI 5568 (level AA), the accessibility statement and the content. Not a certificate: the report also lists what a person has to check.</p>
       <button id="cx-audit" type="button" class="cx-btn" data-i18n="cx.audit">Run the check</button>
       <div id="cx-audit-out" class="cx-audit"></div>
@@ -80,6 +87,10 @@
       <label><input type="radio" name="lang" value="he" checked> עברית</label>
       <label><input type="radio" name="lang" value="en"> English</label>
     </fieldset>
+    <fieldset><legend data-i18n="cx.wzHero">Top of the home page</legend>
+      <label><input type="radio" name="hero" value="3d" checked> <span data-i18n="cx.wzHero3d">A 3D view (ready at once)</span></label>
+      <label><input type="radio" name="hero" value="photo"> <span data-i18n="cx.wzHeroPhoto">A photo of your work, team or vehicles (you choose it next)</span></label>
+    </fieldset>
     <fieldset class="cx-wizard__biz"><legend data-i18n="cx.wzBiz">Business details (optional; you can fill them in later)</legend>
       <label class="cx-field"><span data-i18n="cx.bizName">Business name</span><input name="name" type="text" maxlength="80" autocomplete="off"></label>
       <div class="cx-row">
@@ -92,6 +103,23 @@
     </fieldset>
     <p class="cx-muted" data-i18n="cx.wzNote">This replaces the site you are editing. Undo brings it back.</p>
     <div class="cx-wizard__actions"><button type="submit" value="cancel" class="cx-btn cx-btn--ghost" formnovalidate data-i18n="cx.cancel">Cancel</button><button type="submit" value="create" class="cx-btn cx-btn--primary" data-i18n="cx.wzCreate">Create the site</button></div>
+  </form>
+</dialog>
+<dialog id="cx-keys" class="cx-wizard cx-keys" aria-labelledby="cx-keys-h">
+  <form method="dialog">
+    <h2 id="cx-keys-h" data-i18n="cx.keys">Keyboard shortcuts</h2>
+    <dl class="cx-keylist">
+      <dt dir="ltr"><kbd>Ctrl</kbd>+<kbd>Z</kbd></dt><dd data-i18n="cx.kUndo">Undo (outside text fields, which keep their own undo)</dd>
+      <dt dir="ltr"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Y</kbd></dt><dd data-i18n="cx.kRedo">Redo</dd>
+      <dt dir="ltr"><kbd>↑</kbd> <kbd>↓</kbd></dt><dd data-i18n="cx.kNav">In the section list: the previous or the next section</dd>
+      <dt dir="ltr"><kbd>Alt</kbd>+<kbd>↑</kbd> · <kbd>Alt</kbd>+<kbd>↓</kbd></dt><dd data-i18n="cx.kMove">In the section list: move the section up or down</dd>
+      <dt dir="ltr"><kbd>Shift</kbd>+<kbd>Alt</kbd>+<kbd>↓</kbd></dt><dd data-i18n="cx.kDup">In the section list: duplicate the section</dd>
+      <dt dir="ltr"><kbd>Delete</kbd></dt><dd data-i18n="cx.kDel">In the section list: remove the section (Undo brings it back)</dd>
+      <dt dir="ltr"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd data-i18n="cx.kNote">In a note or a reply: add it</dd>
+      <dt dir="ltr"><kbd>?</kbd></dt><dd data-i18n="cx.kHelp">Open this list (outside text fields)</dd>
+    </dl>
+    <p class="cx-muted" data-i18n="cx.kMac">On a Mac, ⌘ works instead of Ctrl.</p>
+    <div class="cx-wizard__actions"><button type="submit" class="cx-btn cx-btn--primary" data-i18n="cx.close">Close</button></div>
   </form>
 </dialog>
 <noscript><div class="banner">JavaScript is required for the composer.</div></noscript><script type="module" src="src/composer.js"></script></body></html>

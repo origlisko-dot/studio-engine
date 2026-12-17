@@ -19,7 +19,7 @@
 .cx-field textarea{resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
 .cx-field input[type=color]{width:100%;height:38px;border:1px solid var(--line);border-radius:10px;background:none;padding:3px}
 .cx-field--color{flex:0 0 80px}
-.cx-num{display:flex;gap:8px;align-items:center}.cx-num input{flex:1;min-width:0}
+.cx-range{display:flex;gap:8px;align-items:center}.cx-range input{flex:1;min-width:0}
 .cx-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .cx-item{display:flex;gap:6px;align-items:stretch;border-radius:12px}
 .cx-item.is-over{outline:2px dashed var(--accent);outline-offset:2px}
@@ -119,3 +119,58 @@
 .cx-imgfield__ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0;position:relative}
 .cx-imgfield__ctl label.cx-btn{display:inline-block;line-height:1.2}
 .cx-imgfield input[type=file]:focus-visible+label{outline:2px solid var(--accent);outline-offset:3px}
+/* v0.15 (D-051): the switch between the 3D opening and the photo opening */
+.cx-heroswitch{gap:8px}
+.cx-heroswitch .cx-btn{justify-self:start}
+/* v0.15 (D-052): review. Marks are words with a sign; colour only adds to them */
+.cx-badges{grid-column:2;display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.cx-badge{display:inline-flex;align-items:center;gap:3px;font:600 11px/1.3 Arial,Helvetica,sans-serif;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent);white-space:nowrap}
+.cx-badge[data-mark=progress]{border-color:#8fb3ff}.cx-badge[data-mark=review]{border-color:#c9a2ff}.cx-badge[data-mark=client]{border-color:#ffc56b}.cx-badge[data-mark=ready]{border-color:#7fd98f}
+.cx-badge--notes{border-style:dashed}
+.cx-review{border:1px solid var(--line);border-radius:12px;padding:0 10px;gap:0}
+.cx-review[open]{padding-bottom:10px}
+.cx-review>summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;font:600 12.5px/1.3 Arial,Helvetica,sans-serif}
+.cx-review[open]>summary{margin-bottom:6px}
+.cx-review__tag{font-weight:400;color:var(--muted,#9a9a90)}
+.cx-review textarea,.cx-reply-form textarea{font-family:Arial,Helvetica,sans-serif;font-size:14px}
+.cx-review>.cx-field,.cx-rnote-new{margin-top:8px}
+.cx-rnote-new{display:grid;gap:8px}
+.cx-rnote-new>.cx-btn{justify-self:start}
+.cx-rnotes{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.cx-rnote{border:1px solid var(--line);border-inline-start:4px solid #ffc56b;border-radius:10px;padding:8px 10px;display:grid;gap:6px;font-size:13px}
+.cx-rnote.is-done{border-inline-start-color:#7fd98f;opacity:.85}
+.cx-rnote__meta{margin:0;font-size:11.5px;color:var(--muted,#9a9a90)}
+.cx-rnote__meta b{color:var(--ink)}
+.cx-rnote__text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.cx-rnote__acts{display:flex;flex-wrap:wrap;gap:6px}
+.cx-rnote__acts .cx-btn{padding:6px 10px;font-size:11.5px}
+.cx-replies{list-style:none;margin:0;padding:0 0 0 0;display:grid;gap:6px;border-inline-start:2px solid var(--line);padding-inline-start:10px}
+.cx-reply__head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.cx-reply__head .cx-mini{width:26px;height:26px;font-size:11px}
+.cx-reply-form:not([hidden]){display:grid;gap:6px}
+.cx-inbox__sum{margin:0;font-size:12.5px}
+.cx-inbox__list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.cx-inbox__list>li{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:grid;gap:4px;justify-items:start;font-size:12.5px}
+.cx-inbox__note{margin:0;color:var(--muted,#a7a79d);overflow-wrap:anywhere}
+.cx-inbox__list .cx-go{font-size:11px;padding:4px 9px}
+/* The preview's tag: drawn by CSS, with empty alternative text (the section list says the same in words) */
+.cx-preview .cx-sec[data-review-tag]:not(.cx-sec--header){position:relative}
+.cx-preview .cx-sec[data-review-tag]::before{content:attr(data-review-tag) / "";position:absolute;top:10px;inset-inline-end:10px;z-index:6;max-width:calc(100% - 20px);font:600 12px/1.3 Arial,Helvetica,sans-serif;letter-spacing:0;text-transform:none;padding:5px 11px;border-radius:999px;color:#fff;background:#151613;border:2px solid #8a8a80;box-shadow:0 6px 18px -8px #000c;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cx-preview .cx-sec[data-review-mark=progress]::before{border-color:#8fb3ff}.cx-preview .cx-sec[data-review-mark=review]::before{border-color:#c9a2ff}
+.cx-preview .cx-sec[data-review-mark=client]::before{border-color:#ffc56b}.cx-preview .cx-sec[data-review-mark=ready]::before{border-color:#7fd98f}
+/* v0.15 (D-053): quick links between the panel's areas, the save line and the shortcuts list */
+.cx-jump{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:12px;padding:2px 2px 0}
+.cx-jump a{font:500 12.5px/1.3 Arial,Helvetica,sans-serif;letter-spacing:normal;text-transform:none;color:var(--muted,#a7a79d);text-decoration:none;padding:6px 0;border-bottom:1px solid transparent}
+.cx-jump a:hover{color:var(--ink);border-bottom-color:var(--line)}
+.cx-jump .cx-btn{margin-inline-start:auto;padding:6px 10px}
+.cx-panel [tabindex="-1"]:focus{outline:none}
+.cx-panel [tabindex="-1"]:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px}
+.cx-saved{margin:8px 0 0;font-size:11.5px;color:var(--muted,#9a9a90);min-height:1.3em}
+.cx-saved.is-error{color:#1a0d00;background:#ffc56b;border-radius:8px;padding:8px 10px;font-weight:600}
+.cx-keylist{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;align-items:baseline}
+.cx-keylist dt{white-space:nowrap;font-size:12.5px}
+.cx-keylist dd{margin:0;font-size:13.5px}
+.cx-keys kbd{display:inline-block;min-width:1.6em;text-align:center;font:600 11.5px/1.6 Arial,Helvetica,sans-serif;padding:0 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:color-mix(in srgb,var(--ink) 6%,transparent)}
+/* A section chosen from the list scrolls to just below the preview's sticky header, so its top (and its review tag) stays in view */
+.cx-preview .cx-sec:not(.cx-sec--header){scroll-margin-top:84px}
+.cx-frame[data-narrow] .cx-preview .cx-sec:not(.cx-sec--header){scroll-margin-top:124px}

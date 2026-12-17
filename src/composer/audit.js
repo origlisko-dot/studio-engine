@@ -11,6 +11,7 @@ import { copyOf, waNumber, telDigits, isStarNumber, formTarget } from './render.
 import { allSections, pagesOf } from './pages.js';
 import { styleOf, STYLE_FONTS } from './styles.js';
 import { refsIn } from './imageref.js';
+import { reviewSummary, MARK_INFO } from './review.js';
 
 const M = (en, he) => ({ en, he });
 export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 with the Israeli changes', 'ת״י 5568 חלק 1 (מהדורת 2023), רמה AA: WCAG 2.0 עם השינויים הישראליים');
@@ -231,6 +232,19 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
     M('Choose an image, or remove the section or the gallery item. An empty one shows nothing on the published page.', 'בחרו תמונה, או הסירו את המקטע או את הפריט בגלריה. ריק לא יוצג בעמוד המפורסם.'), emptyImgs));
   items.push(item('sample', 'content', '', sample.size ? 'warn' : 'pass', M('No sample copy left', 'לא נשאר טקסט לדוגמה'),
     sample.size ? M('Replace sample text, figures and contact details with real, checked content before publishing.', 'לפני פרסום החליפו טקסט, מספרים ופרטי קשר לדוגמה בתוכן אמיתי ובדוק.') : null, [...sample].map(([uid, text]) => ({ uid, text }))));
+  // Review (D-052): only on a site that uses notes or marks. Open notes and sections not marked ready
+  // are reminders before publishing; the notes themselves are never exported.
+  const rv = reviewSummary(whole ? pagesOf(whole) : [{ id: 'home', sections: secs }]);
+  if (rv.used) {
+    const snip = (n) => `${n.by ? `${n.by}: ` : ''}${snippet(n.text)}`;
+    items.push(item('review-notes', 'content', '', rv.open ? 'warn' : 'pass', M('No open notes', 'אין הערות פתוחות'),
+      rv.open ? M(`${rv.open} notes are still open. Resolve or delete them before publishing; notes are never published.`, `${rv.open} הערות עדיין פתוחות. סמנו אותן כטופלו או מחקו אותן לפני פרסום; ההערות לא מתפרסמות.`) : null,
+      rv.rows.flatMap((r) => r.open.map((n) => ({ uid: r.uid, text: `${label(r.uid)[lang]}: ${snip(n)}` })))));
+    const notReady = rv.rows.filter((r) => r.mark && r.mark !== 'ready');
+    if (notReady.length || rv.marks.ready) items.push(item('review-marks', 'content', '', notReady.length ? 'warn' : 'pass', M('Marked sections are ready', 'המקטעים המסומנים מוכנים'),
+      notReady.length ? M('These sections are marked as not ready yet.', 'המקטעים האלה מסומנים כלא מוכנים עדיין.') : null,
+      notReady.map((r) => ({ uid: r.uid, text: `${label(r.uid)[lang]}: ${MARK_INFO[r.mark][lang === 'he' ? 'he' : 'en']}` }))));
+  }
   const bilingual = every.some((s) => s.copy && s.copy.he && Object.values(s.copy.he).some((v) => v !== '' && v != null && !(Array.isArray(v) && !v.length)));
   if (bilingual) {
     const gaps = [];
@@ -334,7 +348,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
 
 const RANK = { pass: 0, manual: 1, warn: 2, fail: 3 };
 // Checked once for the whole site (they already look at every page), not page by page.
-const SITE_WIDE = new Set(['statement', 'translation', 'site-url', 'contact', 'form', 'cta']);
+const SITE_WIDE = new Set(['statement', 'translation', 'site-url', 'contact', 'form', 'cta', 'review-notes', 'review-marks']);
 
 /**
  * The results of every page of a site as one result (D-040). A page check takes its worst page's

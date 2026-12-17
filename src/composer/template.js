@@ -169,6 +169,10 @@ export const SECTION_SAMPLES = {
   text: textSample('t1', { heading: 'Sample heading', body: 'Sample copy. Write a paragraph here; an empty line starts a new one.' }, { heading: 'כותרת לדוגמה', body: 'טקסט לדוגמה. כתבו כאן פסקה; שורה ריקה פותחת פסקה חדשה.' }),
   // v0.14 (D-049): photo sections come without photos. The composer shows each empty place, and the
   // quality check reports them and the sample copy until real photos and words replace them.
+  // v0.15 (D-051): the opening with a photo. The editor's switch keeps the 3D hero's words instead.
+  heroimage: { uid: 'h1', type: 'heroimage', params: {}, copy: {
+    en: { eyebrow: 'Sample eyebrow', heading: 'Sample headline: what you do, in one line', body: 'Sample copy: who you serve and where. Choose a real photo of your work, your team or your vehicles.', alt: '', layout: 'split' },
+    he: { eyebrow: 'כותרת קטנה לדוגמה', heading: 'כותרת לדוגמה: מה אתם עושים, במשפט אחד', body: 'טקסט לדוגמה: למי אתם נותנים שירות ואיפה. בחרו תמונה אמיתית של העבודה, הצוות או הרכבים.' } } },
   image: { uid: 'i1', type: 'image', params: {}, copy: {
     en: { heading: 'Sample heading', body: 'Sample copy: a sentence about what the photo shows. Choose a real photo that you have the right to use.', alt: '', layout: 'end' },
     he: { heading: 'כותרת לדוגמה', body: 'טקסט לדוגמה: משפט על מה שרואים בתמונה. בחרו תמונה אמיתית שמותר לכם להשתמש בה.' } } },

@@ -9,6 +9,7 @@ import { HOME, pagesOf, pageView, allSections } from './pages.js';
 import { styleOf, styleBg, STYLE_FONTS } from './styles.js';
 import { imageRef, imageFiles, refsIn } from './imageref.js';
 import { getImage } from './images.js';
+import { withoutReview } from './review.js';
 
 const STATIC_RE = /(?:^|[;\s])(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|(?:^|[;\s])import\s*['"]([^'"]+)['"]/g;
 const DYNAMIC_RE = /import\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -42,6 +43,17 @@ export function siteUrl(site) {
   } catch { return ''; }
 }
 const textOf = (site, lang, key) => (site[key] && (site[key][lang] || site[key].en)) || '';
+/** A page's preview image (D-037, D-051): its 3D opening's poster, or the photo of its photo opening. */
+function previewImage(sections, lang) {
+  const p3 = (sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster;
+  if (p3) return p3;
+  for (const s of sections) {
+    if (s.type !== 'heroimage') continue;
+    const ref = imageRef(copyOf(s, lang).image);
+    if (ref) return { src: imageFiles(ref).full, w: ref.w, h: ref.h };
+  }
+  return null;
+}
 const brandOf = (site, lang) => { const hd = site.sections.find((s) => s.type === 'header'); return (hd ? String(copyOf(hd, lang, site.business).brand || '').trim() : '') || businessValue(site.business, 'name', lang); };
 
 /**
@@ -58,7 +70,7 @@ const brandOf = (site, lang) => { const hd = site.sections.find((s) => s.type ==
 export function headMeta(site, lang, { path = '', poster: pagePoster, contact: pageContact } = {}) {
   const title = textOf(site, lang, 'title') || 'Site', desc = textOf(site, lang, 'description'), base = siteUrl(site);
   const url = base ? new URL(path, base).href : '';
-  const poster = pagePoster !== undefined ? pagePoster : (site.sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster;
+  const poster = pagePoster !== undefined ? pagePoster : previewImage(site.sections, lang);
   const image = base && poster ? new URL(poster.src, base).href : '';
   const m = (k, v, attr = 'property') => (v ? `<meta ${attr}="${k}" content="${esc(v)}">` : '');
   const lines = [
@@ -212,8 +224,9 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
     stored.set(ref.id, own);
   }
   const fix = (v) => (Array.isArray(v) ? v.map(fix) : v && typeof v === 'object' ? (imageRef(v) ? stored.get(v.id) || null : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fix(x)]))) : v);
+  // Review notes and marks (D-052) belong to the team, never to the published site or its site.json.
   const withPosters = (list) => list.map((s0) => {
-    const s = { ...s0, copy: fix(s0.copy || {}) };
+    const s = { ...withoutReview(s0), copy: fix(s0.copy || {}) };
     return ok(posters[s.uid]) ? { ...s, poster: { src: posters[s.uid].name, w: posters[s.uid].w, h: posters[s.uid].h } } : s;
   });
   const outSite = { ...site, sections: withPosters(site.sections), pages: (Array.isArray(site.pages) ? site.pages : []).map((p) => ({ ...p, sections: withPosters(p.sections) })) };
@@ -226,15 +239,15 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
   for (const f of STYLE_FONTS[styleOf(site)]) { files.set(`vendor/fonts/${f}.woff2`, await get(`vendor/fonts/${f}.woff2`)); files.set(`vendor/fonts/${f}-OFL.txt`, await get(`vendor/fonts/${f}-OFL.txt`)); }
   files.set('robots.txt', `User-agent: *\nAllow: /\n${url ? `Sitemap: ${new URL('sitemap.xml', url).href}\n` : ''}`);
   if (url) files.set('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map((p) => `<url><loc>${esc(new URL(p.id === HOME ? '' : p.file, url).href)}</loc><lastmod>${day}</lastmod></url>`).join('')}</urlset>\n`);
-  // One HTML file per page (D-040), each with its own head tags and static copy. A page without a 3D
-  // hero uses the home page's poster as its preview image; the LocalBusiness data is on the home page.
-  const homePoster = (outSite.sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster || null;
+  // One HTML file per page (D-040), each with its own head tags and static copy. A page without an
+  // opening of its own uses the home page's preview image; the LocalBusiness data is on the home page.
+  const homePoster = previewImage(outSite.sections, lang);
   // Business data for search engines (D-046): from the contact section, or from the business details alone.
   const hasBusiness = ['phone', 'email', 'address'].some((k) => businessValue(outSite.business, k, lang));
   const contact = allSections(outSite).find((s) => s.type === 'contact') || (hasBusiness ? { type: 'contact', copy: {} } : null);
   const out = pages.map((p) => {
     const view = pageView(outSite, p.id);
-    const own = (view.sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster;
+    const own = previewImage(view.sections, lang);
     const staticHtml = typeof document !== 'undefined' ? renderStatic(view, lang) : '';
     return { name: p.file, data: siteHtml(view, lang, staticHtml, { path: p.id === HOME ? '' : p.file, poster: own || homePoster, contact: p.id === HOME ? contact : null }) };
   });

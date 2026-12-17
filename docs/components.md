@@ -1,4 +1,4 @@
-# Component registry v0.14
+# Component registry v0.15
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -49,6 +49,44 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
   - an empty image section shows nothing on the published page.
 - **Cleanup:** stored images are kept for Undo. Object URLs live as long as the composer tab.
 - **Tests:** the `images` step.
+
+## Photo opening (v0.15, D-051)
+- **Section `heroimage`:** eyebrow, heading (the page's h1), text, photo, its description, layout (`split` / `cover`), an optional button and link. `HERO_TYPES` in `sections.js` lists the openings: each gives its page the h1 and hides the page heading.
+- **Rendering:** `picture(…, { first: true })` makes the photo `fetchpriority="high"` and not lazy.
+  - **`cover`:** the words sit on a panel of 62% black with white text, which keeps above 6:1 over any photo.
+- **Composer:** `switchHero()` and `heroSwitch()` turn a 3D opening into a photo opening and back, keeping the words and the other kind's settings. The new-site dialog asks which one goes on the home page.
+- **Export:** `previewImage()` gives each page's preview image: the 3D poster, else the photo.
+- **Fallback:** an opening without a photo shows a marked place in the composer and only the words on the published page.
+- **Tests:** the `hero` step.
+
+## Review: marks and notes (v0.15, D-052)
+- **`src/composer/review.js`** (composer only):
+  - **Marks:** `MARKS`, `MARK_INFO` (a sign and words in each language).
+  - **Cleaning:** `cleanReview()`, with types, lengths and counts.
+  - **Reading:** `reviewOf()`, `openNotes()`.
+  - **Editing:** `setMark()`, `addNote()`, `addReply()`, `setDone()`, `deleteNote()`, `deleteReply()`.
+  - **Exports and duplicates:** `withoutReview()`.
+  - **The open-notes list and the check:** `reviewSummary()`.
+- **Composer:**
+  - `reviewPanel()` and `noteItem()` build the "Notes and status" disclosure in the editor;
+  - `renderInbox()` builds the open-notes list in the panel;
+  - `reviewTag()` gives the words of the list badges and the preview tag (drawn by CSS with empty alternative text).
+- **Data:** `sec.review = {mark?, notes: [{id, by, at, text, done?, replies?}]}`. The author's name is in `localStorage` (`studio-composer:me`), not in the site.
+- **Fallback:**
+  - **Share links:** `cleanReview()` cleans what they carry.
+  - **Export:** strips review data from the pages, `site.json` and the report.
+- **Cleanup:** none needed: the UI is rebuilt from the data on each change.
+- **Tests:** the `review` step.
+
+## Workflow (v0.15, D-053)
+- **Composer:**
+  - **Sections:** `duplicate()`; `move(…, fromPick)` keeps the focus on the moved section.
+  - **The list's keyboard handler:** ↑ ↓, Home, End, Alt+↑ ↓, Shift+Alt+↓ and Delete.
+  - **The save line:** `#cx-saved`, written by `save()`.
+  - **Quick links:** `#cx-jump`.
+  - **The shortcuts dialog:** `#cx-keys`, opened by its button or by "?".
+- **Fallback:** the buttons (↑ ↓ ⧉ ✕) do everything the keys do.
+- **Tests:** the `workflow` step.
 
 ## Phone preview (v0.14, D-050)
 - **`data-narrow`** on the composer's preview frame (set with the Mobile button): wide-screen rules in `site.css` and `components.css` end in `:where(:not([data-narrow] *))`, and phone-only rules are repeated for `[data-narrow]`.
