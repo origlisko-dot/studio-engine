@@ -3450,9 +3450,13 @@ def test_project(browser):
           kj[0].startswith('A site file without photos') and kj[1].get('Photos in the file') == '0' and kj[1].get('Photos the site uses that the file does not have') == '2' and sjs.count('Photos not in the file: 2') == 2
           and ke[0].startswith('An exported site') and ke[1].get('Photos in the file') == '2' and 'Open notes' not in ke[1] and ers[0] is False and 'Photos: 2' in ers[1], str([kj, sjs, ke, ers]))
     p4.locator('#dir').click()
-    he = p4.evaluate("[document.getElementById('cx-open').textContent, document.getElementById('cx-save-file').textContent, document.getElementById('cx-filestate').textContent, document.querySelector('.cx-filebar').getAttribute('aria-label')]")
+    he = p4.evaluate("""[document.getElementById('cx-open').textContent, document.getElementById('cx-save-file').textContent, document.getElementById('cx-filestate').textContent, document.querySelector('.cx-filebar').getAttribute('aria-label'),
+      document.getElementById('cx-undo').textContent, document.querySelector('#cx-opendlg button[value=cancel]').textContent, document.getElementById('cx-opendlg-replace').textContent]""")
     p4.locator('#dir').click()
-    check('Hebrew: the project buttons, their group and the project-file line are in Hebrew', he[0] == 'פתיחת פרויקט…' and he[1] == 'שמירת קובץ פרויקט' and he[2].startswith('נפתח מקובץ · ') and he[3] == 'פרויקט', str(he))
+    # In Hebrew, Cancel and Undo are both "ביטול"; the open dialog names Undo beside its Cancel button.
+    check('Hebrew: the project buttons, their group and the project-file line are in Hebrew; the dialog names Undo by its own label, "ביטול פעולה", not the word of its Cancel button',
+          he[0] == 'פתיחת פרויקט…' and he[1] == 'שמירת קובץ פרויקט' and he[2].startswith('נפתח מקובץ · ') and he[3] == 'פרויקט'
+          and he[4] == 'ביטול פעולה' and he[5] == 'ביטול' and '"ביטול פעולה"' in he[6], str(he))
 
     # Broken and hostile files: nothing opens and nothing changes, and each says why.
     (tmp / 'notes.zip').write_bytes(b'just some text, not a zip')
