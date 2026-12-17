@@ -3,7 +3,8 @@
 // v0.9 (D-040): a site can have several pages; the composer edits one page at a time.
 import { registry } from './composer/registry-lite.js';
 import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES } from './composer/sections.js';
-import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue } from './composer/render.js';
+import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue, markPieces, enterNow, sectionLook } from './composer/render.js';
+import { LOOK, lookFields, motionOf, autoEnter } from './composer/look.js';
 import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
 import { encodeSite, decodeSite } from './composer/share.js';
@@ -17,7 +18,7 @@ import { buildProject, readProject, importProject, projectFileName, siteName } f
 import { VERSION } from './registry.js';
 import { initControls } from './controls.js';
 import { t } from './i18n.js';
-import { h } from './core.js';
+import { h, motion } from './core.js';
 
 const STORE = 'studio-composer:v1';
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -131,7 +132,7 @@ function restore(json) {
   if (!pagesOf(site).some((p) => p.id === currentPage)) currentPage = HOME;
   if (!secs().some((x) => x.uid === selected)) selected = secs()[0] && secs()[0].uid;
   editLang = site.lang || 'en';
-  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site);
+  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site); $('cx-motion').value = motionOf(site);
   fillMeta(); fillBusiness(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor(); histButtons();
   hist.restoring = false;
 }
@@ -171,7 +172,7 @@ function viewItems() {
 }
 function mountItem(it, before) {
   const part = it.key === PAGEHEAD ? renderPageHead(it.view.pageName, site.lang)
-    : renderSection(it.sec, site.lang, { preview: true, business: site.business, imageUrls, ...(it.sec.type === 'header' ? { nav: it.view.nav } : {}) });
+    : renderSection(it.sec, site.lang, { preview: true, business: site.business, imageUrls, motion: motionOf(site), theme: site.theme, ...(it.sec.type === 'header' ? { nav: it.view.nav } : {}) });
   parts.set(it.key, part);
   preview().insertBefore(part.el, before || null);
   if (it.shared) part.el.dataset.shared = 'true';
@@ -899,6 +900,97 @@ function heroSwitch(sec) {
   return h('div', { class: 'cx-group cx-heroswitch' }, h('p', { class: 'cx-muted' }, T(photo ? 'cx.heroIsPhoto' : 'cx.heroIs3d')), b);
 }
 
+// ------------------------------------------------------------------ look and motion (D-056, D-057)
+// The preview never moves while you edit: an entrance plays only on request (choosing one, ▶ in the
+// section's group, ▶ Motion above the preview), with the exported page's own rules and CSS, and never
+// when less motion is asked for (the device, or the composer's "Reduce motion").
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const playTimers = new Map();
+function playEntrance(el) {
+  const root = preview();
+  clearTimeout(playTimers.get(el));
+  el.classList.remove('is-in', 'is-entered');
+  markPieces(el); el.dataset.revealItem = ''; root.dataset.reveal = '';
+  void el.offsetWidth; // the waiting state is drawn before the entrance starts
+  requestAnimationFrame(() => requestAnimationFrame(() => enterNow(el)));
+  playTimers.set(el, setTimeout(() => endPlay(el), 2600));
+}
+function endPlay(el) {
+  playTimers.delete(el);
+  el.classList.remove('is-in', 'is-entered'); delete el.dataset.revealItem;
+  for (const p of el.querySelectorAll('[data-piece]')) { delete p.dataset.piece; p.style.removeProperty('--cx-i'); }
+  if (!playTimers.size) delete preview().dataset.reveal;
+}
+// Why nothing would play. It is written beside the play buttons too, where the eyes are: the status line,
+// which screen readers announce, is at the end of the panel.
+const whyStill = () => (motion.reduced ? T('cx.playStill') : motionOf(site) === 'off' ? T('cx.playOff') : '');
+function setNote(note, text) { if (note) { note.textContent = text || ''; note.hidden = !text; } }
+/**
+ * Play the entrances of these preview sections; says why nothing moves when nothing can, in the status line
+ * and in `note`. `one`: a single section's button. Returns how many played.
+ */
+function play(els, { quiet = false, note = null, one = false } = {}) {
+  const say = (k) => { if (!quiet) page.report(k); setNote(note, k); };
+  const still = whyStill();
+  if (still) { say(still); return 0; }
+  const list = els.filter((el) => el && el.dataset.enter);
+  list.forEach(playEntrance);
+  if (!list.length) { say(T(one ? 'cx.playNoneSec' : 'cx.playNone')); return 0; }
+  if (!quiet) page.report(`${T('cx.playing')}: ${list.length}`);
+  setNote(note, '');
+  return list.length;
+}
+let barNoteTimer = 0;
+/** "▶ Motion" above the preview: the sections in view; a message beside it stays for eight seconds. */
+function playInView() {
+  const note = $('cx-playnote');
+  clearTimeout(barNoteTimer);
+  play(inView(), { note });
+  if (!note.hidden) barNoteTimer = setTimeout(() => setNote(note, ''), 8000);
+}
+/** The preview's sections that are at least partly in view. */
+function inView() {
+  const box = $('cx-preview').getBoundingClientRect();
+  return [...parts.values()].map((p) => p.el).filter((el) => { const r = el.getBoundingClientRect(); return r.bottom > box.top + 8 && r.top < box.bottom - 8; });
+}
+/** A section's look in the preview, changed in place: nothing is rebuilt, and no 3D view restarts. */
+function lookInPreview(sec) { const p = parts.get(sec.uid); if (p) sectionLook(p.el, sec, { motion: motionOf(site), theme: site.theme }); }
+/** After the site's motion changed: each section's entrance, without rebuilding the preview. */
+function syncEnter() { for (const it of viewItems()) if (it.sec) lookInPreview(it.sec); }
+/** The section's look and motion: entrance, background, spacing and alignment, as this kind of section offers them. */
+function lookEditor(sec) {
+  const keys = lookFields(sec.type);
+  if (!keys.length) return null;
+  const box = h('div', { class: 'cx-group cx-look', 'data-look': '' }, h('div', { class: 'cx-grouphead' }, h('h3', {}, T('cx.look'))));
+  const level = motionOf(site);
+  for (const k of keys) {
+    const id = `cx-look-${sec.uid}-${k}`;
+    // "Automatic" names what it is now, so the choice is never a guess.
+    const auto = k === 'enter' ? `${T('cx.auto')} (${T(level === 'off' ? 'cx.enterOffSite' : `cx.enter${cap(autoEnter(sec.type, level))}`)})` : T('cx.auto');
+    const sel = h('select', { id, 'data-look-key': k }, h('option', { value: '' }, auto), ...LOOK[k].map((v) => h('option', { value: v }, T(`cx.${k}${cap(v)}`))));
+    sel.value = (sec.look && LOOK[k].includes(sec.look[k]) && sec.look[k]) || '';
+    sel.addEventListener('change', () => {
+      const look = { ...(sec.look || {}) };
+      if (sel.value) look[k] = sel.value; else delete look[k];
+      if (Object.keys(look).length) sec.look = look; else delete sec.look;
+      save(); lookInPreview(sec);
+      page.report(`${T(`cx.look${cap(k)}`)}: ${sel.selectedOptions[0].textContent}`);
+      if (k === 'enter') { const p = parts.get(sec.uid); if (p) play([p.el], { quiet: true, note: box.querySelector('[data-look-note]'), one: true }); }
+    });
+    box.append(field(T(`cx.look${cap(k)}`), sel, id));
+  }
+  if (keys.includes('enter')) {
+    // The note says, before any click, when nothing can play (the motion is off, or less motion is asked for).
+    const noteId = `cx-look-note-${sec.uid}`;
+    const note = h('p', { class: 'cx-muted', id: noteId, 'data-look-note': '' });
+    const b = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-look-play': '', 'aria-describedby': noteId }, T('cx.play'));
+    b.addEventListener('click', () => { const p = parts.get(sec.uid); if (!p) return; p.el.scrollIntoView({ block: 'nearest' }); play([p.el], { note, one: true }); });
+    box.append(b, note);
+    setNote(note, whyStill());
+  }
+  return box;
+}
+
 function renderEditor() {
   const box = $('cx-editor'); box.replaceChildren();
   const sec = secs().find((s) => s.uid === selected);
@@ -906,6 +998,7 @@ function renderEditor() {
   box.append(h('h2', { class: 'cx-edtitle' }, secLabel(sec)));
   if (HERO_TYPES.includes(sec.type)) box.append(heroSwitch(sec));
   box.append(reviewPanel(sec), copyEditor(sec));
+  const le = lookEditor(sec); if (le) box.append(le);
   const pe = paramsEditor(sec); if (pe) box.append(pe);
 }
 
@@ -1021,6 +1114,12 @@ function wireSettings() {
   lang.value = site.lang; theme.value = site.theme; accent.value = site.accent; style.value = styleOf(site);
   // A style changes the page background, so the 3D views remount with it (they read it when they start).
   style.addEventListener('change', () => { site.style = style.value; save(); rebuildPreview(); page.report(`${T('cx.style')}: ${style.selectedOptions[0].textContent}`); });
+  // Motion (D-056): the preview takes the level in place, and the sections in view show it once.
+  const mo = $('cx-motion'); mo.value = motionOf(site);
+  mo.addEventListener('change', () => { site.motion = mo.value; save(); applySiteLook(); syncEnter(); renderEditor(); setNote($('cx-playnote'), ''); page.report(`${T('cx.motion')}: ${mo.selectedOptions[0].textContent}`); play(inView(), { quiet: true }); });
+  $('cx-play').addEventListener('click', playInView);
+  // "Reduce motion" turned on or off: the section's note says at once whether its entrance can play.
+  motion.subscribe(() => { for (const n of document.querySelectorAll('#cx-editor [data-look-note]')) setNote(n, whyStill()); setNote($('cx-playnote'), ''); });
   fillMeta();
   $('cx-title').addEventListener('input', (e) => { site.title = { ...(site.title || {}), [site.lang]: e.target.value }; save(); });
   $('cx-desc').addEventListener('input', (e) => { site.description = { ...(site.description || {}), [site.lang]: e.target.value }; save(); });
@@ -1103,7 +1202,7 @@ function wireSettings() {
 function loadSite(next, message) {
   site = next;
   currentPage = HOME; selected = (site.sections[1] || site.sections[0] || {}).uid || null; editLang = site.lang || 'en';
-  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site);
+  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site); $('cx-motion').value = motionOf(site);
   fillMeta(); fillBusiness(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor();
   page.report(message);
 }

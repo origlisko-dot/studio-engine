@@ -3,8 +3,9 @@
 // the module graph is crawled so only what the chosen sections need is included.
 import { SECTION_TYPES } from './sections.js';
 import { zipFiles } from './zip.js';
-import { copyOf, renderStatic, telDigits, EMAIL_RE, businessValue } from './render.js';
-import { accentVars, inkOn, parseColor } from './color.js';
+import { copyOf, renderStatic, telDigits, EMAIL_RE, businessValue, siteVars } from './render.js';
+import { motionOf } from './look.js';
+import { inkOn, parseColor } from './color.js';
 import { HOME, pagesOf, pageView, allSections } from './pages.js';
 import { styleOf, styleBg, STYLE_FONTS } from './styles.js';
 import { imageRef, imageFiles, refsIn } from './imageref.js';
@@ -109,7 +110,7 @@ export function faviconSvg(site, lang) {
 export function siteHtml(site, lang, staticHtml = '', page = {}) {
   const title = textOf(site, lang, 'title') || 'Site';
   const theme = site.theme === 'light' ? 'light' : 'dark';
-  const look = Object.entries(accentVars(site.accent || '#d8fc83', styleBg(site))).map(([k, v]) => `${k}:${v}`).join(';');
+  const look = Object.entries(siteVars(site, styleBg(site))).map(([k, v]) => `${k}:${v}`).join(';');
   const json = JSON.stringify({ ...site, lang }).replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="${lang}" dir="${lang === 'he' ? 'rtl' : 'ltr'}">
@@ -124,7 +125,7 @@ ${headMeta(site, lang, page)}
 <body>
 <div id="filebanner" class="cx-banner" role="alert" hidden>This site uses ES modules, which browsers block from file://. Serve this folder, e.g. <code>python3 -m http.server 8000</code>, then open http://localhost:8000/ · האתר משתמש במודולי ES: הפעילו שרת מקומי בתיקייה.</div>
 <script>if (location.protocol === 'file:') document.getElementById('filebanner').hidden = false;</script>
-<main id="site" class="cx-site" lang="${lang}" dir="${lang === 'he' ? 'rtl' : 'ltr'}" data-theme="${theme}" data-style="${styleOf(site)}" style="${esc(look)}">${staticHtml}</main>
+<main id="site" class="cx-site" lang="${lang}" dir="${lang === 'he' ? 'rtl' : 'ltr'}" data-theme="${theme}" data-style="${styleOf(site)}" data-motion="${motionOf(site)}" style="${esc(look)}">${staticHtml}</main>
 <noscript><p class="cx-banner">${lang === 'he' ? 'תצוגות התלת-ממד והאנימציות דורשות JavaScript; כל התוכן מופיע גם בלעדיו.' : '3D views and animations need JavaScript; all the content is here without it.'}</p></noscript>
 <script type="application/json" id="site-data">${json}</script>
 <script type="module">

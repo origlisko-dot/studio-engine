@@ -1,8 +1,9 @@
 // Renders a composed site (from the composer or an exported site.json) into a root element.
 // Each section mounts its component lazily; destroy() releases every component.
 import { SECTION_TYPES, configOptions, LINK_RE, HERO_TYPES } from './sections.js';
-import { accentVars } from './color.js';
-import { styleOf } from './styles.js';
+import { accentVars, bandVars } from './color.js';
+import { styleOf, STYLE_BG } from './styles.js';
+import { enterOf, lookValue, motionOf } from './look.js';
 import { imageRef, imageFiles } from './imageref.js';
 import { h } from '../core.js';
 
@@ -140,12 +141,38 @@ export function applyLook(root, site, lang) {
   root.dataset.theme = site.theme === 'light' ? 'light' : 'dark';
   // The style first (D-044): the accent's text colours are worked out against the style's background.
   root.dataset.style = styleOf(site);
-  for (const [k, v] of Object.entries(accentVars(site.accent || '#d8fc83', getComputedStyle(root).backgroundColor))) root.style.setProperty(k, v);
+  root.dataset.motion = motionOf(site); // D-056
+  for (const [k, v] of Object.entries(siteVars(site, getComputedStyle(root).backgroundColor))) root.style.setProperty(k, v);
+}
+/**
+ * The colours a site root carries, on the page background `bg`: the accent's (accentVars), the accent
+ * band's, and the accent as text on an inverted band, worked out against the other theme's page (D-057).
+ */
+export function siteVars(site, bg) {
+  const acc = site.accent || '#d8fc83';
+  const inv = accentVars(acc, STYLE_BG[styleOf(site)][site.theme === 'light' ? 'dark' : 'light'])['--cx-accent-text'];
+  return { ...accentVars(acc, bg), ...bandVars(acc), '--cx-inv-accent-text': inv };
 }
 
 const idle = (fn) => (typeof requestIdleCallback === 'function' ? { id: requestIdleCallback(fn, { timeout: 2500 }), idle: true } : { id: setTimeout(fn, 300), idle: false });
 const cancelIdle = (t) => { if (!t) return; if (t.idle) cancelIdleCallback(t.id); else clearTimeout(t.id); };
 const prefersStill = () => (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) || !!(navigator.connection && navigator.connection.saveData);
+
+/**
+ * A section's look and motion (D-056, D-057) as attributes on its element: data-bg, data-space, data-align
+ * and data-enter (the entrance it plays). Attributes, so the page without JavaScript has the look too, and
+ * the composer can change them in place. An inverted band takes the other theme, which the components
+ * inside it follow.
+ * @param {HTMLElement} el
+ * @param {Object} sec
+ * @param {{motion?:string, theme?:string}} opts  the site's motion level and theme
+ */
+export function sectionLook(el, sec, { motion = 'subtle', theme = 'dark' } = {}) {
+  for (const k of ['bg', 'space', 'align']) { const v = lookValue(sec, k); if (v) el.dataset[k] = v; else delete el.dataset[k]; }
+  if (el.dataset.bg === 'invert') el.dataset.theme = theme === 'light' ? 'dark' : 'light'; else delete el.dataset.theme;
+  const enter = enterOf(sec, motion);
+  if (enter !== 'none') el.dataset.enter = enter; else delete el.dataset.enter;
+}
 
 /**
  * Build one section. Returns immediately; the component mounts when its module has loaded.
@@ -159,6 +186,7 @@ export function renderSection(sec, lang, opts = {}) {
   const def = SECTION_TYPES[sec.type];
   const el = h('section', { class: `cx-sec cx-sec--${sec.type}`, 'data-type': sec.type, 'data-uid': sec.uid || '' });
   if (!def) { el.append(h('p', {}, `Unknown section type: ${sec.type}`)); return { el, ready: Promise.resolve(), destroy() {}, handle: () => null }; }
+  sectionLook(el, sec, opts);
   const ui = PAGE_UI[lang === 'he' ? 'he' : 'en'];
   const c = copyOf(sec, lang, opts.business);
   const inner = h('div', { class: 'cx-inner' });
@@ -246,7 +274,8 @@ export function renderSection(sec, lang, opts = {}) {
       // A photo (D-049), wide under the text or beside it. An exported page shows no empty figure.
       const layout = ['wide', 'start', 'end'].includes(c.layout) ? c.layout : 'wide';
       const img = picture(c.image, txt(c.alt), layout === 'wide' ? '(min-width: 1180px) 1100px, 100vw' : '(min-width: 860px) 50vw, 100vw');
-      const fig = img || opts.preview ? h('figure', { class: 'cx-figure' }, img || h('div', { class: 'cx-img-empty' }, ui.imgEmpty), txt(c.caption).trim() ? h('figcaption', {}, txt(c.caption)) : '') : null;
+      // The frame clips the photo where it drifts (lively motion, D-056).
+      const fig = img || opts.preview ? h('figure', { class: 'cx-figure' }, img ? h('div', { class: 'cx-pic' }, img) : h('div', { class: 'cx-img-empty' }, ui.imgEmpty), txt(c.caption).trim() ? h('figcaption', {}, txt(c.caption)) : '') : null;
       const hd = head();
       if (layout === 'wide') { if (hd) inner.append(hd); if (fig) inner.append(fig); }
       else inner.append(h('div', { class: `cx-split cx-split--${layout}` }, h('div', { class: 'cx-split__text' }, ...(hd ? [hd] : [])), ...(fig ? [fig] : [])));
@@ -258,7 +287,7 @@ export function renderSection(sec, lang, opts = {}) {
       for (const it of (Array.isArray(c.items) ? c.items : []).slice(0, 12)) {
         const img = picture(it && it.image, txt(it && it.alt), '(min-width: 860px) 33vw, 50vw');
         if (!img && !opts.preview) continue;
-        ul.append(h('li', {}, h('figure', { class: 'cx-figure' }, img || h('div', { class: 'cx-img-empty' }, ui.imgEmpty), txt(it && it.caption).trim() ? h('figcaption', {}, txt(it.caption)) : '')));
+        ul.append(h('li', {}, h('figure', { class: 'cx-figure' }, img ? h('div', { class: 'cx-pic' }, img) : h('div', { class: 'cx-img-empty' }, ui.imgEmpty), txt(it && it.caption).trim() ? h('figcaption', {}, txt(it.caption)) : '')));
       }
       if (ul.childNodes.length) inner.append(ul);
       break;
@@ -582,9 +611,11 @@ export function renderPageHead(name, lang) {
  */
 export function renderSite(root, site, opts = {}) {
   let lang = opts.lang || site.lang || 'en';
-  let parts = [], revealIo = null;
+  let parts = [], revealIo = null, settleT = 0, settleRaf = 0;
+  const stopSettle = () => { clearTimeout(settleT); cancelAnimationFrame(settleRaf); settleT = 0; settleRaf = 0; };
   function build() {
     parts.forEach((p) => p.destroy()); parts = [];
+    stopSettle();
     if (revealIo) { revealIo.disconnect(); revealIo = null; }
     delete root.dataset.reveal;
     root.replaceChildren();
@@ -605,7 +636,7 @@ export function renderSite(root, site, opts = {}) {
     if (ph && !site.sections.some((s) => s.type === 'header')) { parts.push(ph); root.append(ph.el); }
     for (const sec of site.sections) {
       const extra = hasStatement && sec.type !== 'access' ? [statementLink()] : null;
-      const part = renderSection(sec, lang, { business: site.business, nav: sec.type === 'header' ? site.nav : null, langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' && !statementInNav ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst, static: !!opts.static });
+      const part = renderSection(sec, lang, { business: site.business, nav: sec.type === 'header' ? site.nav : null, langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' && !statementInNav ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst, static: !!opts.static, motion: motionOf(site), theme: site.theme });
       parts.push(part); root.append(part.el);
       if (ph && sec.type === 'header' && !parts.includes(ph)) { parts.push(ph); root.append(ph.el); }
     }
@@ -620,19 +651,41 @@ export function renderSite(root, site, opts = {}) {
     }
     const t = site.title && (site.title[lang] || site.title.en);
     if (t && opts.setTitle) document.title = t;
-    // Exported pages (D-045): sections that start below the first screen rise into place once as they
-    // come into view. Nothing on the first screen is hidden, nothing under reduced motion, and the
-    // header, the openings (3D or photo), the page heading and the 3D story (which choreographs its own scroll) never.
+    // Exported pages (D-045, D-056): sections that start below the first screen enter once as they come
+    // into view, each with its entrance (data-enter, from the site's motion and the section's choice).
+    // Nothing on the first screen waits, nothing under reduced motion, nothing when the motion is off;
+    // the header, the openings, the page heading and the 3D story (which choreographs its own scroll) never.
     const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (opts.posterFirst && !opts.static && !still && typeof IntersectionObserver === 'function') {
-      const vh = window.innerHeight || 800;
-      const later = parts.filter((p) => !['header', 'pagehead', ...HERO_TYPES, 'story'].includes(p.el.dataset.type) && p.el.getBoundingClientRect().top > vh);
-      if (later.length) {
+    if (opts.posterFirst && !opts.static && !still && motionOf(site) !== 'off' && typeof IntersectionObserver === 'function') {
+      const below = (p) => p.el.dataset.enter && !('revealItem' in p.el.dataset) && p.el.getBoundingClientRect().top > (window.innerHeight || 800);
+      const wait = (p) => {
+        if (!revealIo) {
+          revealIo = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { revealIo.unobserve(e.target); enterNow(e.target); } }, { rootMargin: '0px 0px -8% 0px' });
+          // Keyboard first: a link, button or field that takes focus in a section still waiting shows it at once.
+          root.addEventListener('focusin', onFocusIn);
+        }
         root.dataset.reveal = '';
-        revealIo = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { e.target.classList.add('is-in'); revealIo.unobserve(e.target); } }, { rootMargin: '0px 0px -8% 0px' });
-        for (const p of later) { p.el.dataset.revealItem = ''; revealIo.observe(p.el); }
-      }
+        markPieces(p.el); p.el.dataset.revealItem = ''; revealIo.observe(p.el);
+      };
+      parts.filter(below).forEach(wait);
+      // The page settles as components load and fonts arrive: a section that was on the first screen when the
+      // page was built and is now below it waits too. It is out of sight then, so nothing flickers; only in
+      // the first seconds, and only while the visitor has not scrolled, so nothing already seen is hidden.
+      const built = parts, t0 = Date.now(), y0 = window.scrollY;
+      const settle = () => {
+        settleRaf = 0;
+        if (built !== parts || Date.now() - t0 > SETTLE_MS || Math.abs(window.scrollY - y0) > 2) return;
+        parts.filter(below).forEach(wait);
+      };
+      const soon = () => { if (!settleRaf && built === parts) settleRaf = requestAnimationFrame(settle); };
+      for (const p of parts) p.ready.then(soon);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
+      settleT = setTimeout(soon, 1200);
     }
+  }
+  function onFocusIn(e) {
+    const sec = e.target && e.target.closest && e.target.closest('[data-reveal-item]:not(.is-in)');
+    if (sec && root.contains(sec)) { if (revealIo) revealIo.unobserve(sec); enterNow(sec, { instant: true }); }
   }
   build();
   return {
@@ -641,8 +694,34 @@ export function renderSite(root, site, opts = {}) {
     ready: () => Promise.all(parts.map((p) => p.ready)),
     setLang(l) { lang = l; build(); },
     rebuild: build,
-    destroy() { if (revealIo) { revealIo.disconnect(); revealIo = null; } parts.forEach((p) => p.destroy()); parts = []; root.replaceChildren(); },
+    destroy() { stopSettle(); if (revealIo) { revealIo.disconnect(); revealIo = null; } root.removeEventListener('focusin', onFocusIn); parts.forEach((p) => p.destroy()); parts = []; root.replaceChildren(); },
   };
+}
+
+// ------------------------------------------------------------------ entrances (D-056)
+// A section enters piece by piece: its heading block, then each card of a grid, each photo of a gallery,
+// or the text and then the photo of a split. Containers whose children enter one after another:
+const PIECE_GROUPS = '.cx-features, .cx-gallery, .cx-split';
+/** Mark the pieces of a section, in order; the sixth and later share the sixth's delay. */
+export function markPieces(el) {
+  const inner = el.querySelector(':scope > .cx-inner') || el;
+  const pieces = [];
+  for (const c of inner.children) { if (c.matches(PIECE_GROUPS)) pieces.push(...c.children); else pieces.push(c); }
+  pieces.slice(0, 24).forEach((p, i) => { p.dataset.piece = ''; p.style.setProperty('--cx-i', String(Math.min(i, 6))); });
+  return pieces;
+}
+/** The longest an entrance takes, with the slowest style and the last step: after it the pieces are let go. */
+const ENTER_MS = 2200;
+/** How long after the page is built a section pushed below the first screen (components, fonts) still starts waiting. */
+const SETTLE_MS = 4000;
+/**
+ * Play a section's entrance now (it must have data-enter and be marked with data-reveal-item). `instant`
+ * shows it without moving (focus reached it first). The entrance's own transition is dropped when it ends,
+ * so hover and focus effects run without its delays.
+ */
+export function enterNow(el, { instant = false } = {}) {
+  if (instant) el.classList.add('is-in', 'is-entered');
+  else { el.classList.add('is-in'); setTimeout(() => el.classList.add('is-entered'), ENTER_MS); }
 }
 
 /** The page as plain HTML, without scripts or components, for the exported index.html (D-038). */

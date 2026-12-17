@@ -5,6 +5,7 @@ import { SECTION_TYPES } from './sections.js';
 import { cleanPages } from './pages.js';
 import { STYLES } from './styles.js';
 import { cleanReview } from './review.js';
+import { cleanLook, MOTIONS } from './look.js';
 
 const b64url = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64url = (str) => { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
@@ -64,11 +65,12 @@ export function validateSite(o, { maxSections = 40 } = {}) {
   const strs = (t) => Object.fromEntries(Object.entries(plain(t)).filter(([k, v]) => (k === 'en' || k === 'he') && typeof v === 'string'));
   // Review notes and marks (D-052) travel too, so a client can answer in the link; cleanReview() gives
   // every field a type and a limit. They are text only and are never exported.
+  // Look and motion choices (D-056, D-057) are kept only when they are known values.
   const cleanSections = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s === 'object' && SECTION_TYPES[s.type]).slice(0, maxSections).map((s, i) => {
-    const review = cleanReview(s.review);
+    const review = cleanReview(s.review), look = cleanLook(s.look);
     return {
       type: s.type, uid: typeof s.uid === 'string' && /^[\w-]{1,24}$/.test(s.uid) ? s.uid : `s${i}x${Math.random().toString(36).slice(2, 6)}`,
-      copy: { en: plain(plain(s.copy).en), he: plain(plain(s.copy).he) }, params: safeParams(s.params), ...(review ? { review } : {}),
+      copy: { en: plain(plain(s.copy).en), he: plain(plain(s.copy).he) }, params: safeParams(s.params), ...(look ? { look } : {}), ...(review ? { review } : {}),
     };
   });
   const sections = cleanSections(o.sections);
@@ -87,5 +89,6 @@ export function validateSite(o, { maxSections = 40 } = {}) {
     url: typeof o.url === 'string' && o.url.length <= 300 && /^https?:\/\/[^\s"'<>]+$/i.test(o.url.trim()) ? o.url.trim() : '',
     lang: o.lang === 'he' ? 'he' : 'en', theme: o.theme === 'light' ? 'light' : 'dark', style: STYLES.includes(o.style) ? o.style : 'studio',
     accent: typeof o.accent === 'string' && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : '#d8fc83', sections, pages, business,
+    ...(MOTIONS.includes(o.motion) ? { motion: o.motion } : {}),
   };
 }
