@@ -83,18 +83,29 @@ const fmtWhen = (at, long = false) => {
   const d = new Date(at), today = d.toDateString() === new Date().toDateString();
   return new Intl.DateTimeFormat(L() === 'he' ? 'he-IL' : 'en-GB', long ? { dateStyle: 'medium', timeStyle: 'short' } : today ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);
 };
+// What the last open or save left to say, next to the buttons that were used, until the site changes: a file
+// that could not be opened, or photos that were not read or not in the file. The status line says it too, for
+// screen readers; it sits at the end of the panel, out of sight of these buttons.
+let fileNote = null; // {sig, error?: i18n key, counts?: [i18n key, n][]}
 /** The project-file line (D-054): never saved, or saved or opened at a time, and whether the site changed since. */
 function renderFileState(json = JSON.stringify(site)) {
   const out = $('cx-filestate'); if (!out) return;
-  const changed = !!fileMark && sigOf(json) !== fileMark.sig;
-  out.textContent = !fileMark ? T('cx.fileNone') : `${T(fileMark.how === 'opened' ? 'cx.fileOpened' : 'cx.fileSaved')} · ${fmtWhen(fileMark.at)}${changed ? ` · ${T('cx.fileChanged')}` : ''}`;
-  out.classList.toggle('is-changed', !fileMark || changed);
+  const sig = sigOf(json), changed = !!fileMark && sig !== fileMark.sig;
+  if (fileNote && fileNote.sig !== sig) fileNote = null;
+  const error = fileNote && fileNote.error;
+  const counts = fileNote && fileNote.counts ? fileNote.counts.filter(([, n]) => n > 0).map(([k, n]) => ` · ${T(k)}: ${n}`).join('') : '';
+  out.textContent = error ? T(error) : !fileMark ? T('cx.fileNone') : `${T(fileMark.how === 'opened' ? 'cx.fileOpened' : 'cx.fileSaved')} · ${fmtWhen(fileMark.at)}${changed ? ` · ${T('cx.fileChanged')}` : ''}${counts}`;
+  out.classList.toggle('is-error', !!error);
+  out.classList.toggle('is-changed', !error && (!fileMark || changed));
 }
-function markFile(how, name, json = JSON.stringify(site)) {
+function markFile(how, name, json = JSON.stringify(site), counts = null) {
   fileMark = { how, name: String(name || '').slice(0, 200), at: Date.now(), sig: sigOf(json) };
+  fileNote = counts && counts.some(([, n]) => n > 0) ? { sig: fileMark.sig, counts } : null;
   try { localStorage.setItem(FILE, JSON.stringify(fileMark)); } catch { /* kept for this visit */ }
   renderFileState(json);
 }
+/** Say beside the project buttons why a file was not opened. */
+function fileError(key) { fileNote = { sig: sigOf(JSON.stringify(site)), error: key }; renderFileState(); }
 
 /** The page being edited, and its sections (the live array). */
 const pg = () => pagesOf(site).find((p) => p.id === currentPage) || pagesOf(site)[0];
@@ -1154,11 +1165,11 @@ function saveProjectFile() {
       const { data, photos, missing } = await buildProject(snap, { version: VERSION, date });
       const name = projectFileName(snap, L(), date);
       download(new Blob([data], { type: 'application/zip' }), name);
-      markFile('saved', name, json);
+      markFile('saved', name, json, [['cx.photosNotHere', missing]]);
       window.studioComposer.lastProject = { name, bytes: data.length, photos, missing };
       page.report(`${T('cx.fileSaved')}: ${name} · ${T('cx.photos')}: ${photos}${missing ? ` · ${T('cx.photosNotHere')}: ${missing}` : ''}`);
       return name;
-    } catch (e) { console.error(e); page.report(`${T('cx.saveFileFailed')}: ${e.message}`); return ''; }
+    } catch (e) { console.error(e); page.report(`${T('cx.saveFileFailed')}: ${e.message}`); fileError('cx.saveFileFailed'); return ''; }
     finally { savingFile = null; }
   })();
   return savingFile;
@@ -1188,9 +1199,10 @@ async function openFile(file) {
   opening = true;
   try {
     page.report(T('cx.reading'));
+    if (fileNote && fileNote.error) { fileNote = null; renderFileState(); } // about an earlier file
     let r;
     try { r = await readProject(file); }
-    catch (e) { page.report(T(e && e.code === 'big' ? 'cx.openBig' : e && e.code === 'damaged' ? 'cx.openDamaged' : 'cx.openBad')); return; }
+    catch (e) { const key = e && e.code === 'big' ? 'cx.openBig' : e && e.code === 'damaged' ? 'cx.openDamaged' : 'cx.openBad'; page.report(T(key)); fileError(key); return; }
     if (!(await confirmOpen(file.name || '', r))) { page.report(T('cx.openCancelled')); return; }
     page.report(T('cx.opening'));
     const line = $('cx-filestate');
@@ -1200,9 +1212,9 @@ async function openFile(file) {
     if (res.failed) msg.push(`${T('cx.photosBad')}: ${res.failed}`);
     if (res.missing) msg.push(`${T('cx.photosOut')}: ${res.missing}`);
     loadSite(res.site, [...msg, T('cx.openUndo')].join(' · '));
-    markFile('opened', file.name);
+    markFile('opened', file.name, undefined, [['cx.photosBad', res.failed], ['cx.photosOut', res.missing]]);
     window.studioComposer.lastOpen = { kind: r.kind, stored: res.stored, failed: res.failed, missing: res.missing };
-  } catch (e) { console.error(e); page.report(T('cx.openBad')); renderFileState(); }
+  } catch (e) { console.error(e); page.report(T('cx.openBad')); fileError('cx.openBad'); }
   finally { opening = false; }
 }
 function wireProject() {
@@ -1244,7 +1256,7 @@ function wireProject() {
   window.addEventListener('drop', (e) => {
     if (!hasFiles(e)) return;
     hideVeil();
-    if (!e.defaultPrevented) { e.preventDefault(); page.report(T('cx.dropOnlyProject')); }
+    if (!e.defaultPrevented) { e.preventDefault(); page.report(T('cx.dropOnlyProject')); fileError('cx.dropOnlyProject'); }
   });
 }
 

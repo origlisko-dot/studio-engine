@@ -17,6 +17,8 @@ A local-first starter for a premium interactive website studio, with no build st
 
 מה לנסות: לגרור את מודל התלת-ממד (או להשתמש בחצים כשהוא בפוקוס), לעצור סיבוב, לשנות פלטת צבעים ומהירות, ללחוץ על "הפחתת תנועה", ללחוץ על **עברית (RTL)** כדי להפוך את כל הדף ואת הרכיבים לעברית מימין לשמאל (אפשר גם לפתוח `?dir=rtl` בסוף הכתובת), ולעבור לקטלוג כדי לראות לכל רכיב את הפרמטרים, הדגמה חיה וכפתור "העתקת מזהה". אם WebGL אינו נתמך, תופעל תצוגת תלת-ממד באמצעות Canvas 2D; אם גם היא לא זמינה, תופיע הודעה. העתקת מזהה מעתיקה ללוח רק ב-localhost/HTTPS; אחרת המזהה מוצג בשורת המצב.
 
+בונה העמודים נמצא ב-http://localhost:8000/composer.html. העבודה בו נשמרת לבד, אבל רק בדפדפן הזה: ניקוי נתוני הדפדפן או מחשב אחר מתחילים מחדש. כדי לשמור עותק עם התמונות וההערות, לחצו "שמירת קובץ פרויקט" (או Ctrl+S). הקובץ יורד לתיקיית ההורדות. כדי להמשיך ממנו, גם במחשב אחר, לחצו "פתיחת פרויקט…" או גררו את הקובץ לחלון.
+
 ## העלאה ל-GitHub
 1. היכנס ל-https://github.com/new ובחר שם `studio-engine`, Private, ולחץ Create repository. אל תוסיף README אוטומטית אם אתה מעלה את התיקייה הקיימת.
 2. להעלאה דרך האתר, בחר uploading an existing file, גרור את הקבצים והתיקיות (לא את ZIP עצמו) ולחץ Commit changes. לחלופין, פתח את התיקייה ב-Codex ובקש ממנו לבצע את פקודות Git הבאות, עם כתובת המאגר שלך.
@@ -43,6 +45,7 @@ git push -u origin main
 - `src/components/studio3d.js` + `src/render/stage.js`: the Three.js studio renderer (physical materials, procedural image-based lighting, soft and contact shadows, GTAO/bloom/DOF/SMAA, progressive final render, GLB drag-and-drop, PNG export, turntable video export, quality tiers).
 - `src/render/webm.js`: small WebM writer for the video export (no dependency).
 - `src/composer/share.js`: share links (the page JSON, compressed, in the URL fragment).
+- `src/composer/project.js` and `src/composer/zip.js`: project files, the whole site with its photos, notes and marks in one ZIP, saved and opened again (D-054).
 - `src/composer/audit.js`: the quality check (SI 5568 / WCAG 2.0 AA checks, accessibility statement, content) and the exported `accessibility-report.html`. `src/composer/color.js`: contrast maths and readable accent colours.
 - `vendor/three/`: Three.js r187 module build and the addons it uses, with LICENSE and README (imports rewritten to relative paths).
 - `tools/blender/build_product.py`: headless Blender/Cycles script; it builds the demo product, renders stills and a turntable, and exports `assets/models/gas-cylinder.glb`.
@@ -81,6 +84,19 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.16 lets the work leave the browser (D-054):
+- **Save project file** (or Ctrl+S) puts the whole site in one ZIP: the pages, words and settings, the photos, the notes and the status marks.
+- **Open project…** (or a file dropped on the composer) opens it on any computer, with its photos. It also opens an exported site or a `site.json`. A dialog first shows what the file holds and warns when the open site has unsaved changes.
+- **A line under the buttons** says whether the site has changed since the last project file.
+- **Checked like a share link:** every photo is checked and kept byte for byte, and never replaces a different photo.
+- **Shortcuts with a Hebrew keyboard (D-055):** Ctrl+Z and Ctrl+S work with a Hebrew keyboard layout too.
+
+בעברית: גרסה 0.16 מוציאה את העבודה מהדפדפן:
+- "שמירת קובץ פרויקט" (או Ctrl+S) שומרת את כל האתר בקובץ אחד: העמודים, המילים, התמונות, ההערות והסימונים.
+- "פתיחת פרויקט…" (או גרירת הקובץ לבונה העמודים) פותחת אותו בכל מחשב, עם התמונות. לפני הפתיחה מוצג מה יש בקובץ, ויש אזהרה אם יש שינויים שלא נשמרו.
+- שורה מתחת לכפתורים אומרת אם יש שינויים מאז קובץ הפרויקט האחרון.
+- קיצורי המקלדת עובדים גם כשהמקלדת על עברית.
+
 v0.15 makes the composer a place to work with a client:
 - **A photo at the top of the page (D-051):** a photo opening (beside the text, or across the section with the words on a readable panel) as an alternative to the 3D view. A switch in the editor goes between the two and keeps the words. The photo loads first, and a site without 3D ships no 3D code.
 - **Notes and status (D-052):** each section can be marked In progress, To review, Waiting for the client or Ready, and can carry notes with replies. They show in the section list, as a tag in the preview, in an open-notes list and in the quality check. They travel in share links, so a client can answer, and are never exported.

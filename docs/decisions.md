@@ -468,6 +468,7 @@ Before anything changes, a dialog says what the file holds: the site's name, pag
 
 **Not losing work.**
 - **A line under the project buttons:** "This site is only in this browser" until a project file is saved. Then it says "Project file saved · 15:20", and adds "changed since" after an edit. It compares a signature of the site's JSON, kept in `localStorage` (`studio-composer:file`).
+- **The same line says what went wrong,** beside the buttons that were used: a file that could not be opened and why, a save that failed, or how many photos could not be read or were not in the file. It stays until the site changes or another file is picked. The status line at the end of the panel says it too, and is the one screen readers announce; the line itself is the description of the open and save buttons, so it is read on them.
 - **Opening over unsaved work:** the dialog warns, with "Save it first" focused, which saves a project file without leaving the dialog. The untouched demo of a new browser is not work, so it gets no warning.
 - **The save warning (D-053)** now asks for a project file (Ctrl+S). It used to ask for `site.json`, which had no photos and could not be opened again.
 

@@ -88,6 +88,28 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - **Fallback:** the buttons (↑ ↓ ⧉ ✕) do everything the keys do.
 - **Tests:** the `workflow` step.
 
+## Project files (v0.16, D-054) and shortcuts on any keyboard layout (D-055)
+- **`src/composer/project.js`** (composer only):
+  - `buildProject(site, {version, date})`: the ZIP bytes, how many photos went in, and how many the site uses that are not on this device;
+  - `readProject(file)`: a project file, an exported site or a `site.json`, checked; its photos are listed, not read yet;
+  - `importProject(read, onProgress)`: reads and stores the photos through `importImage()` and returns the site, its references pointing at the stored photos;
+  - `siteName()` and `projectFileName()`.
+- **`src/composer/zip.js`:** `readZip(blob)` beside `zipFiles()`. It lists the entries from the central directory; each entry's `read(max)` checks the size, the method and the CRC-32, and stops a deflated entry at its stated size.
+- **`src/composer/images.js`:** `importImage()` keeps a valid photo byte for byte, makes a missing phone copy, resizes one that is too large, and never replaces a different photo stored under the same id.
+- **`src/composer/share.js`:** `validateSite(o, {maxSections})`, the share link's checks, now exported for files too.
+- **Composer:**
+  - **The file bar:** `#cx-new`, `#cx-open` and `#cx-save-file`, with the hidden `#cx-open-file`;
+  - **The project-file line:** `#cx-filestate`, from `renderFileState()` and `markFile()`, with the last save or open in `localStorage` (`studio-composer:file`);
+  - **Opening:** `openFile()` and the dialog `#cx-opendlg` (`confirmOpen()`), with "Save it first" over unsaved work;
+  - **Saving:** `saveProjectFile()`, from the button, Ctrl+S, or "Save it first";
+  - **Dropping a file:** the overlay `#cx-drop`;
+  - **Letter shortcuts:** `keyIs()` reads the physical key when the layout's key is not a Latin letter (D-055).
+- **Fallback:**
+  - a photo that cannot be read is left out and counted. Its reference stays, so the composer shows it as missing and the quality check fails it until it is chosen again;
+  - without `DecompressionStream`, only stored ZIPs open, and the composer's own files are stored.
+- **Cleanup:** a download's object URL is revoked after a minute, and the dialog's close listener runs once.
+- **Tests:** the `project` step.
+
 ## Phone preview (v0.14, D-050)
 - **`data-narrow`** on the composer's preview frame (set with the Mobile button): wide-screen rules in `site.css` and `components.css` end in `:where(:not([data-narrow] *))`, and phone-only rules are repeated for `[data-narrow]`.
 - **`--fe-vw`:** type that grows with the window uses `calc(N * var(--fe-vw,1vw))`; `[data-narrow]` sets 3.9 px (a 390 px phone).

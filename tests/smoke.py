@@ -3285,8 +3285,9 @@ def test_project(browser):
     page.locator('#cx-title').fill('North Star Gas - deliveries')
     page.wait_for_function("document.getElementById('cx-saved').textContent.startsWith('Saved')", timeout=5000)
     l1 = line(page)
-    check('project file line: a site never saved to a file says it is only in this browser, and keeps saying so after edits',
-          'only in this browser' in l0[0] and l0[1] and 'only in this browser' in l1[0] and l1[1], str([l0, l1]))
+    desc = page.evaluate("['cx-open', 'cx-save-file'].map((i) => document.getElementById(i).getAttribute('aria-describedby'))")
+    check('project file line: a site never saved to a file says it is only in this browser, and keeps saying so after edits; the open and save buttons are described by it',
+          'only in this browser' in l0[0] and l0[1] and 'only in this browser' in l1[0] and l1[1] and desc == ['cx-filestate', 'cx-filestate'], str([l0, l1, desc]))
 
     with page.expect_download(timeout=120000) as dl:
         page.locator('#cx-save-file').click()
@@ -3329,6 +3330,18 @@ def test_project(browser):
       studioComposer.flushHistory(); const z = ev('ז', 'KeyZ'); return [z, studioComposer.site.title.en, ev('ה', 'KeyV')]; })()""")
     check('shortcuts with a Hebrew keyboard layout: Ctrl+S (the key "ד") saves the project file and Ctrl+Z (the key "ז") undoes; other keys are left to the browser',
           hs and dl3.value.suggested_filename.endswith('.zip') and hz == [True, 'North Star Gas - gas deliveries', False], str([hs, hz]))
+    # A browser that refuses the download: the failure is said beside the buttons too, until the site changes.
+    sf = page.evaluate("""(async () => { const orig = URL.createObjectURL; URL.createObjectURL = () => { throw new Error('refused'); };
+      const l = document.getElementById('cx-filestate');
+      try { return [await studioComposer.saveProject(), document.getElementById('status').textContent, l.textContent, l.classList.contains('is-error')]; }
+      finally { URL.createObjectURL = orig; } })()""")
+    errors[:] = [e for e in errors if 'Error: refused' not in e]  # the composer logs a failed save, this forced one included
+    page.locator('#cx-title').fill('North Star Gas - deliveries')
+    page.wait_for_function("!document.getElementById('cx-filestate').classList.contains('is-error')", timeout=5000)
+    sf.append(line(page))
+    check('project file: when the download fails, the panel says so, also beside the buttons; the next edit brings back the project-file line',
+          sf[0] == '' and sf[1] == 'The project file could not be made: refused' and sf[2] == 'The project file could not be made' and sf[3] is True
+          and sf[4][0].startswith('Project file saved · ') and sf[4][0].endswith('· changed since'), str(sf))
 
     # Another computer: a browser profile with nothing in it.
     ctx2, p2 = new_page(browser, 1440, 900, errors, accept_downloads=True)
@@ -3429,12 +3442,12 @@ def test_project(browser):
     sj.write_text(jsonlib.dumps(man['site']), encoding='utf-8')
     kj = open_in(p4, sj)
     p4.wait_for_function("document.querySelectorAll('#cx-site .cx-img-missing').length === 2", timeout=30000)
-    sjs = p4.locator('#status').text_content()
+    sjs = p4.locator('#status').text_content() + ' | ' + p4.evaluate("document.getElementById('cx-filestate').textContent")
     ke = open_in(p4, exp)
     p4.wait_for_function(TWO_PHOTOS, timeout=60000)
     ers = p4.evaluate("[studioComposer.site.sections.some((s) => s.review), document.getElementById('status').textContent]")
-    check('open: a site.json alone brings the pages and words and says which photos are not in it (the page shows them as missing); an exported site brings its photos back, and has no notes, as exports never do',
-          kj[0].startswith('A site file without photos') and kj[1].get('Photos in the file') == '0' and kj[1].get('Photos the site uses that the file does not have') == '2' and 'Photos not in the file: 2' in sjs
+    check('open: a site.json alone brings the pages and words and says, also beside the buttons, which photos are not in it (the page shows them as missing); an exported site brings its photos back, and has no notes, as exports never do',
+          kj[0].startswith('A site file without photos') and kj[1].get('Photos in the file') == '0' and kj[1].get('Photos the site uses that the file does not have') == '2' and sjs.count('Photos not in the file: 2') == 2
           and ke[0].startswith('An exported site') and ke[1].get('Photos in the file') == '2' and 'Open notes' not in ke[1] and ers[0] is False and 'Photos: 2' in ers[1], str([kj, sjs, ke, ers]))
     p4.locator('#dir').click()
     he = p4.evaluate("[document.getElementById('cx-open').textContent, document.getElementById('cx-save-file').textContent, document.getElementById('cx-filestate').textContent, document.querySelector('.cx-filebar').getAttribute('aria-label')]")
@@ -3461,11 +3474,12 @@ def test_project(browser):
         p4.evaluate("document.getElementById('status').textContent = ''")
         p4.locator('#cx-open-file').set_input_files(str(path))
         p4.wait_for_function("(() => { const t = document.getElementById('status').textContent; return !!t && !t.startsWith('Reading'); })()", timeout=30000)
-        return [p4.locator('#status').text_content(), p4.evaluate("document.getElementById('cx-opendlg').open")]
+        return [p4.locator('#status').text_content(), p4.evaluate("document.getElementById('cx-opendlg').open"),
+                p4.evaluate("(() => { const l = document.getElementById('cx-filestate'); return l.classList.contains('is-error') && l.textContent === document.getElementById('status').textContent; })()")]
     bad = {n: open_bad(tmp / n) for n in ('notes.zip', 'other.zip', 'damaged.zip', 'bomb.zip')}
     huge = p4.evaluate("import('./src/composer/project.js').then(async (m) => { try { await m.readProject({ size: 400 * 1024 * 1024, slice: () => new Blob() }); return 'opened'; } catch (e) { return e.code; } })")
-    check('open: a file that is not a site, a ZIP without a site, a damaged one and one that would inflate past its stated size are refused with their reason, before any dialog and with nothing changed; over 300 MB is refused unread',
-          all(v[1] is False for v in bad.values()) and bad['notes.zip'][0].startswith('This file cannot be opened') and bad['other.zip'][0].startswith('This file cannot be opened')
+    check('open: a file that is not a site, a ZIP without a site, a damaged one and one that would inflate past its stated size are refused with their reason (also beside the buttons), before any dialog and with nothing changed; over 300 MB is refused unread',
+          all(v[1] is False and v[2] is True for v in bad.values()) and bad['notes.zip'][0].startswith('This file cannot be opened') and bad['other.zip'][0].startswith('This file cannot be opened')
           and bad['damaged.zip'][0].startswith('This file is damaged') and bad['bomb.zip'][0].startswith('This file is damaged') and huge == 'big'
           and p4.evaluate("JSON.stringify(studioComposer.site)") == before, str([bad, huge]))
     fake = tmp / 'fake-photo.zip'
@@ -3478,9 +3492,9 @@ def test_project(browser):
     open_in(p5, fake)
     p5.wait_for_function("document.getElementById('status').textContent.startsWith('Opened')", timeout=60000)
     p5.wait_for_function("document.querySelectorAll('#cx-site .cx-img-missing').length === 1", timeout=30000)
-    fk = p5.evaluate(f"""(async () => {{ const m = await import('./src/composer/images.js'); return [document.getElementById('status').textContent, await m.getImage('{small['id']}')]; }})()""")
-    check('open: a "photo" that is really an SVG with a script is refused and never stored; the other photo opens, and the message counts what could not be read',
-          'Photos: 1' in fk[0] and 'Photos that could not be read: 1' in fk[0] and fk[1] is None and not dialogs, str([fk, dialogs]))
+    fk = p5.evaluate(f"""(async () => {{ const m = await import('./src/composer/images.js'); return [document.getElementById('status').textContent, await m.getImage('{small['id']}'), document.getElementById('cx-filestate').textContent]; }})()""")
+    check('open: a "photo" that is really an SVG with a script is refused and never stored; the other photo opens, and the message, also beside the buttons, counts what could not be read',
+          'Photos: 1' in fk[0] and 'Photos that could not be read: 1' in fk[0] and fk[1] is None and fk[2].startswith('Opened from a file') and fk[2].endswith('Photos that could not be read: 1') and not dialogs, str([fk, dialogs]))
     ctx5.close()
 
     b64 = base64.b64encode(proj.read_bytes()).decode()
@@ -3492,13 +3506,14 @@ def test_project(browser):
       at.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
       return [shown, document.getElementById('cx-drop').hidden]; }""", b64)
     p4.wait_for_function("document.getElementById('cx-opendlg').open", timeout=30000)
-    dname = p4.evaluate("document.getElementById('cx-opendlg-file').textContent")
+    # The last bad file left its reason beside the buttons; a new file takes it away.
+    dname = p4.evaluate("[document.getElementById('cx-opendlg-file').textContent, document.getElementById('cx-filestate').classList.contains('is-error')]")
     p4.locator('#cx-opendlg button[value=cancel]').click()
     other = p4.evaluate("""() => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'photo.png', { type: 'image/png' }));
       const ev = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }); document.getElementById('cx-sections-h').dispatchEvent(ev);
-      return [ev.defaultPrevented, document.getElementById('status').textContent]; }""")
-    check('drop: a project file dropped on the preview shows an overlay while dragged and opens the same dialog; another file is refused with a message, and the browser does not leave the composer to show it',
-          veil == [True, True] and dname == 'dropped project.zip' and other[0] is True and other[1].startswith('Only a project file'), str([veil, dname, other]))
+      return [ev.defaultPrevented, document.getElementById('status').textContent, document.getElementById('cx-filestate').classList.contains('is-error')]; }""")
+    check('drop: a project file dropped on the preview shows an overlay while dragged and opens the same dialog (an earlier file\'s error goes); another file is refused with a message, and the browser does not leave the composer to show it',
+          veil == [True, True] and dname == ['dropped project.zip', False] and other[0] is True and other[1].startswith('Only a project file') and other[2] is True, str([veil, dname, other]))
     check('project files, other files: no console errors', not errors, str(errors[:4]))
     ctx4.close()
     shutil.rmtree(tmp, ignore_errors=True)
