@@ -2,7 +2,7 @@
 // and component params, preview live, and export a standalone static site as a ZIP.
 // v0.9 (D-040): a site can have several pages; the composer edits one page at a time.
 import { registry } from './composer/registry-lite.js';
-import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER } from './composer/sections.js';
+import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES } from './composer/sections.js';
 import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue } from './composer/render.js';
 import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
@@ -95,7 +95,7 @@ function applySiteLook() { applyLook(preview(), site, site.lang); }
 function viewItems() {
   const v = pageView(site, currentPage);
   const own = new Set(secs().map((s) => s.uid));
-  const ph = !!v.pageName && !v.sections.some((s) => s.type === 'hero3d');
+  const ph = !!v.pageName && !v.sections.some((s) => HERO_TYPES.includes(s.type));
   const items = [];
   if (ph && !v.sections.some((s) => s.type === 'header')) items.push({ key: PAGEHEAD, view: v });
   for (const s of v.sections) {
@@ -310,7 +310,7 @@ function remove(u) {
   const p = parts.get(u); if (p) p.destroy(); parts.delete(u);
   if (selected === u) selected = list[Math.min(i, list.length - 1)]?.uid || null;
   renderList(); renderEditor(); save(); markSelected();
-  if (s.type === 'header' || s.type === 'footer' || s.type === 'hero3d') refreshChrome();
+  if (s.type === 'header' || s.type === 'footer' || HERO_TYPES.includes(s.type)) refreshChrome();
   page.report(`${T('cx.removed')}: ${secLabel(s)}`);
 }
 function add(type) {
@@ -322,7 +322,7 @@ function add(type) {
   const list = secs();
   const at = Math.max(0, list.findIndex((s) => s.uid === selected) + 1) || list.length;
   list.splice(at, 0, sec);
-  if (type === 'hero3d' && currentPage !== HOME) refreshChrome(); // the page heading gives way to the hero's h1
+  if (HERO_TYPES.includes(type) && currentPage !== HOME) refreshChrome(); // the page heading gives way to the hero's h1
   const items = viewItems(), idx = items.findIndex((i) => i.key === sec.uid);
   const next = items.slice(idx + 1).map((i) => parts.get(i.key)).find(Boolean);
   if (!parts.has(sec.uid)) mountItem(items[idx], next ? next.el : null);
@@ -644,11 +644,33 @@ function paramsEditor(sec) {
   return box;
 }
 
+// ------------------------------------------------------------------ the opening: 3D or photo (D-051)
+/** Turn a page's opening from the 3D view into a photo or back. The words stay, and the other kind's settings are kept for the way back. */
+function switchHero(sec) {
+  const to = sec.type === 'hero3d' ? 'heroimage' : 'hero3d';
+  if (to === 'hero3d' && (!sec.params || !Object.keys(sec.params).length)) {
+    const tpl = Object.values(TEMPLATES).map((t) => t.sections.find((x) => x.type === 'hero3d')).find(Boolean);
+    sec.params = tpl ? clone(tpl.params) : {};
+  }
+  sec.type = to;
+  refreshSection(sec.uid, true); renderList(); renderEditor(); save();
+  const b = document.querySelector('[data-hero-switch]'); if (b) b.focus();
+  page.report(T(to === 'heroimage' ? 'cx.heroToPhoto' : 'cx.heroTo3d'));
+}
+function heroSwitch(sec) {
+  const photo = sec.type === 'heroimage';
+  const b = h('button', { type: 'button', class: 'cx-btn', 'data-hero-switch': '' }, T(photo ? 'cx.heroUse3d' : 'cx.heroUsePhoto'));
+  b.addEventListener('click', () => switchHero(sec));
+  return h('div', { class: 'cx-group cx-heroswitch' }, h('p', { class: 'cx-muted' }, T(photo ? 'cx.heroIsPhoto' : 'cx.heroIs3d')), b);
+}
+
 function renderEditor() {
   const box = $('cx-editor'); box.replaceChildren();
   const sec = secs().find((s) => s.uid === selected);
   if (!sec) { box.append(h('p', { class: 'cx-muted' }, T('cx.none'))); return; }
-  box.append(h('h2', { class: 'cx-edtitle' }, secLabel(sec)), copyEditor(sec));
+  box.append(h('h2', { class: 'cx-edtitle' }, secLabel(sec)));
+  if (HERO_TYPES.includes(sec.type)) box.append(heroSwitch(sec));
+  box.append(copyEditor(sec));
   const pe = paramsEditor(sec); if (pe) box.append(pe);
 }
 
@@ -854,6 +876,8 @@ function createSite(fd) {
   for (const k of BIZ_LANG) if (v(k)) { b[k] = { ...(b[k] && typeof b[k] === 'object' ? b[k] : {}), [lang]: v(k) }; given.add(k); }
   for (const k of BIZ_ONE) if (v(k)) { b[k] = v(k); given.add(k); }
   if (v('name')) next.title = { ...(next.title || {}), [lang]: v('name') };
+  // The top of the home page (D-051): a photo instead of the 3D view keeps the words and the 3D settings.
+  if (v('hero') === 'photo') for (const s of next.sections) if (s.type === 'hero3d') s.type = 'heroimage';
   // Fields the dialog filled are taken from the business details everywhere, not from a template's sample.
   for (const s of pagesOf(next).flatMap((p) => p.sections)) {
     const map = BUSINESS_FIELDS[s.type]; if (!map) continue;

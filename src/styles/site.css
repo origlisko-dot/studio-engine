@@ -246,3 +246,26 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 .cx-gallery .cx-img{aspect-ratio:4/3;object-fit:cover}
 .cx-img-empty,.cx-img-missing{display:grid;place-items:center;min-height:180px;padding:16px;border:2px dashed var(--cx-line);border-radius:var(--cx-radius);color:var(--cx-muted);font-size:14px;text-align:center}
 .cx-img-missing{border-color:#e0a33a}
+/* v0.15 (D-051): the opening with a photo. The photo is the page's largest image: fetched first, never lazy */
+.cx-sec--heroimage{border-top:0}
+.cx-sec--heroimage .cx-inner{padding-top:40px;padding-bottom:28px}
+.cx-hero{display:grid;gap:28px;align-items:center}
+.cx-hero__text .cx-body{margin-top:4px}
+.cx-hero__actions{margin:24px 0 0}
+.cx-hero__media .cx-img,.cx-hero__media .cx-img-empty{border-radius:var(--cx-radius-lg)}
+.cx-hero__media .cx-img-empty{min-height:260px}
+@media (min-width:860px){.cx-sec--heroimage .cx-inner:where(:not([data-narrow] *)){padding-top:72px}.cx-hero--split:where(:not([data-narrow] *)){grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:56px}}
+/* Cover: the photo fills the box and the text sits on a panel of 62% black, readable over any photo.
+   Every text colour inside the panel is white, which is what that guarantee is worked out for. */
+.cx-hero--cover{position:relative;min-height:min(78vh,680px);align-items:end;border-radius:var(--cx-radius-lg);overflow:hidden;isolation:isolate}
+.cx-hero--cover>.cx-hero__media{position:absolute;inset:0;z-index:-1}
+.cx-hero--cover>.cx-hero__media .cx-img{width:100%;height:100%;object-fit:cover;border-radius:0}
+.cx-hero--cover>.cx-hero__media .cx-img-empty{height:100%;border-radius:inherit}
+.cx-hero--cover>.cx-hero__text{margin:16px;padding:24px 26px;max-width:40rem;border-radius:var(--cx-radius);background:rgb(0 0 0 / .62)}
+.cx-site .cx-hero--cover>.cx-hero__text :is(.cx-h,.cx-body,.cx-eyebrow){color:#fff}
+/* The friendly style's eyebrow pill becomes an outline here: a lighter pill over a white photo would
+   bring its small text under 4.5:1 */
+.cx-site[data-style=friendly] .cx-hero--cover>.cx-hero__text .cx-eyebrow{background:transparent;box-shadow:inset 0 0 0 1px rgb(255 255 255 / .55)}
+.cx-hero--cover.cx-hero--nophoto>.cx-hero__text{background:var(--cx-surface,#222);color:inherit}
+.cx-site .cx-hero--cover.cx-hero--nophoto>.cx-hero__text :is(.cx-h,.cx-body,.cx-eyebrow){color:inherit}
+@media (min-width:860px){.cx-hero--cover>.cx-hero__text:where(:not([data-narrow] *)){margin:40px;padding:32px 36px}}

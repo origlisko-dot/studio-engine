@@ -59,6 +59,23 @@ export const SECTION_TYPES = {
     copyParams: ['label', 'ui', 'tools'],
     toParams: (c, p, lang) => ({ controls: false, allowDrop: false, ...p, tools: false, label: c.heading || '3D product view', ...(lang === 'he' ? { ui: STUDIO_UI_HE } : {}) }),
   },
+  // v0.15 (D-051): the same opening with a photo instead of the 3D view. It ships no 3D code, and the
+  // photo is loaded first (it is the page's largest image). The editor switches between the two.
+  heroimage: {
+    type: 'heroimage', label: 'Hero with photo', labelHe: 'פתיח עם תמונה', component: null,
+    copy: [
+      { name: 'eyebrow', kind: 'text', label: 'Eyebrow' },
+      { name: 'heading', kind: 'text', label: 'Heading' },
+      { name: 'body', kind: 'textarea', label: 'Body' },
+      { name: 'image', kind: 'image', label: 'Photo' },
+      { name: 'alt', kind: 'text', label: 'What the photo shows, for screen readers (required)' },
+      { name: 'layout', kind: 'select', label: 'Layout', values: ['split', 'cover'],
+        valueLabels: { split: ['Photo beside the text', 'תמונה ליד הטקסט'], cover: ['Photo across the top, text on a dark panel', 'תמונה לרוחב, הטקסט על רקע כהה'] } },
+      { name: 'button', kind: 'text', label: 'Button (optional)' },
+      { name: 'href', kind: 'text', label: 'Button link (a page such as contact.html, tel:…, https://…)' },
+    ],
+    copyParams: [], toParams: () => ({}),
+  },
   story: {
     type: 'story', label: '3D scroll story', labelHe: 'סיפור גלילה בתלת-ממד', component: 'story3d',
     copy: [{ name: 'heading', kind: 'text', label: 'Heading (optional)' }, { name: 'sampleLabel', kind: 'text', label: 'Sample badge' }, { name: 'chapters', kind: 'json', label: 'Chapters (JSON)' }],
@@ -236,6 +253,7 @@ const FIELD_HE = {
   'form.whatsapp': 'שליחה למספר וואטסאפ (ההודעה נפתחת בוואטסאפ של המבקר)', 'form.email': 'או שליחה לדוא״ל (ההודעה נפתחת בתוכנת הדוא״ל של המבקר)', 'form.button': 'כפתור (ריק = נוסח שאומר לאן ההודעה נשלחת)',
   'configurator.whatsapp': 'מספר וואטסאפ לכפתור "שאלו עליו" (רשות)',
   image: 'תמונה', caption: 'כיתוב מתחת לתמונה (רשות)', layout: 'פריסה', 'image.heading': 'כותרת (רשות)', 'image.body': 'טקסט (רשות)', 'image.alt': 'מה רואים בתמונה, לקורא מסך (חובה)',
+  'heroimage.alt': 'מה רואים בתמונה, לקורא מסך (חובה)', 'heroimage.button': 'כפתור (רשות)', 'heroimage.href': 'קישור הכפתור (עמוד כמו contact.html, קישור טלפון tel:… או https://…)',
 };
 const sub = (name, kind, label, labelHe, extra = {}) => ({ name, kind, label, labelHe, ...extra });
 const LISTS = {
@@ -257,6 +275,8 @@ for (const def of Object.values(SECTION_TYPES)) {
   }
 }
 
-export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'text', 'image', 'gallery', 'story', 'configurator', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
+/** The page openings: each gives its page the h1, so a page that has one shows no page heading (D-040, D-051). */
+export const HERO_TYPES = ['hero3d', 'heroimage'];
+export const SECTION_ORDER = ['header', 'hero3d', 'heroimage', 'statement', 'text', 'image', 'gallery', 'story', 'configurator', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
 // Every page shares the home page's header and footer, so other pages cannot add their own (D-040).
 export const PAGE_SECTION_ORDER = SECTION_ORDER.filter((t) => t !== 'header' && t !== 'footer');

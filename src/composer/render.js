@@ -1,6 +1,6 @@
 // Renders a composed site (from the composer or an exported site.json) into a root element.
 // Each section mounts its component lazily; destroy() releases every component.
-import { SECTION_TYPES, configOptions, LINK_RE } from './sections.js';
+import { SECTION_TYPES, configOptions, LINK_RE, HERO_TYPES } from './sections.js';
 import { accentVars } from './color.js';
 import { styleOf } from './styles.js';
 import { imageRef, imageFiles } from './imageref.js';
@@ -166,17 +166,18 @@ export function renderSection(sec, lang, opts = {}) {
   const head = (cls = 'cx-head') => {
     const box = h('div', { class: cls });
     if (c.eyebrow) box.append(h('span', { class: 'cx-eyebrow' }, txt(c.eyebrow)));
-    if (c.heading) box.append(h(sec.type === 'hero3d' ? 'h1' : 'h2', { class: 'cx-h' }, txt(c.heading)));
+    if (c.heading) box.append(h(HERO_TYPES.includes(sec.type) ? 'h1' : 'h2', { class: 'cx-h' }, txt(c.heading)));
     if (c.body) box.append(h('p', { class: 'cx-body' }, txt(c.body)));
     return box.childNodes.length ? box : null;
   };
   // An image from a section's copy (D-049): sized (nothing moves when it loads), lazy, with an 800 px copy
   // for phones. The composer shows the stored file. The static copy keeps the addresses in data-static-*
   // (renderStatic() renames them), so building it does not request files that exist only in the export.
-  const picture = (value, alt, sizes) => {
+  // `first` (D-051): the page's largest image, at the top: fetched at once and before other images.
+  const picture = (value, alt, sizes, { first = false } = {}) => {
     const ref = imageRef(value); if (!ref) return null;
     const f = imageFiles(ref);
-    const img = h('img', { class: 'cx-img', alt: alt || '', width: String(ref.w), height: String(ref.h), loading: 'lazy', decoding: 'async', sizes });
+    const img = h('img', { class: 'cx-img', alt: alt || '', width: String(ref.w), height: String(ref.h), ...(first ? { fetchpriority: 'high' } : { loading: 'lazy' }), decoding: 'async', sizes });
     if (opts.preview) {
       img.dataset.img = ref.id;
       if (typeof opts.imageUrls === 'function') {
@@ -223,6 +224,21 @@ export function renderSection(sec, lang, opts = {}) {
     }
     case 'quote': {
       inner.append(h('figure', { class: 'cx-quote' }, h('blockquote', {}, h('p', {}, txt(c.text))), c.cite ? h('figcaption', {}, txt(c.cite)) : ''));
+      break;
+    }
+    case 'heroimage': {
+      // The opening with a photo (D-051): the page's h1, an optional button, and the photo beside the text
+      // or across the section. On "cover" the text sits on a panel of 62% black: white text there stays
+      // above 6:1 even over a white photo, so it is readable over any picture.
+      const layout = c.layout === 'cover' ? 'cover' : 'split';
+      const img = picture(c.image, txt(c.alt), layout === 'cover' ? '100vw' : '(min-width: 860px) 55vw, 100vw', { first: true });
+      const hd = head('cx-head cx-hero__text');
+      const href = txt(c.href).trim(), label = txt(c.button).trim();
+      const btn = label && href && LINK_RE.test(href) ? h('p', { class: 'cx-hero__actions' }, h('a', { class: 'cx-contact__btn cx-hero__btn', href }, label)) : null;
+      const text = hd || (btn ? h('div', { class: 'cx-head cx-hero__text' }) : null);
+      if (text && btn) text.append(btn);
+      const media = img || opts.preview ? h('div', { class: 'cx-hero__media' }, img || h('div', { class: 'cx-img-empty' }, ui.imgEmpty)) : null;
+      inner.append(h('div', { class: `cx-hero cx-hero--${layout}${img ? '' : ' cx-hero--nophoto'}` }, ...(text ? [text] : []), ...(media ? [media] : [])));
       break;
     }
     case 'image': {
@@ -584,7 +600,7 @@ export function renderSite(root, site, opts = {}) {
     const statementLink = () => h('a', { class: 'cx-a11y', href: site.statementHref || `#${STATEMENT_ID}` }, ui.statement);
     // A statement on a page of its own is already in the header's page list; the footer still links to it.
     const statementInNav = Array.isArray(site.nav) && site.nav.length > 1 && !!site.statementPage && site.statementPage !== 'home' && site.nav.some((n) => n.page === site.statementPage);
-    const ph = site.pageName && !site.sections.some((s) => s.type === 'hero3d') ? renderPageHead(site.pageName, lang) : null;
+    const ph = site.pageName && !site.sections.some((s) => HERO_TYPES.includes(s.type)) ? renderPageHead(site.pageName, lang) : null;
     if (ph && !site.sections.some((s) => s.type === 'header')) { parts.push(ph); root.append(ph.el); }
     for (const sec of site.sections) {
       const extra = hasStatement && sec.type !== 'access' ? [statementLink()] : null;
@@ -605,11 +621,11 @@ export function renderSite(root, site, opts = {}) {
     if (t && opts.setTitle) document.title = t;
     // Exported pages (D-045): sections that start below the first screen rise into place once as they
     // come into view. Nothing on the first screen is hidden, nothing under reduced motion, and the
-    // header, the 3D hero, the page heading and the 3D story (which choreographs its own scroll) never.
+    // header, the openings (3D or photo), the page heading and the 3D story (which choreographs its own scroll) never.
     const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (opts.posterFirst && !opts.static && !still && typeof IntersectionObserver === 'function') {
       const vh = window.innerHeight || 800;
-      const later = parts.filter((p) => !['header', 'pagehead', 'hero3d', 'story'].includes(p.el.dataset.type) && p.el.getBoundingClientRect().top > vh);
+      const later = parts.filter((p) => !['header', 'pagehead', ...HERO_TYPES, 'story'].includes(p.el.dataset.type) && p.el.getBoundingClientRect().top > vh);
       if (later.length) {
         root.dataset.reveal = '';
         revealIo = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { e.target.classList.add('is-in'); revealIo.unobserve(e.target); } }, { rootMargin: '0px 0px -8% 0px' });
