@@ -63,6 +63,8 @@ export function mount(el, params) {
     });
     const text = (i, v, k) => `${i.prefix || ''}${fmts[k].format(v)}${i.suffix || ''}`;
     const list = h('dl', { class: 'fe-counter__list' });
+    // One size for every number, set by the longest final value, so each fits its column (components.css).
+    list.style.setProperty('--fe-counter-chars', String(Math.max(2, ...items.map((i, k) => text(i, i.value, k).length))));
     const nums = items.map((i, k) => {
       const num = h('span', { class: 'fe-counter__num', 'aria-hidden': 'true', dir: 'ltr' }, text(i, 0, k));
       const sr = h('span', { class: 'fe-sr' }, text(i, i.value, k));
