@@ -3393,6 +3393,11 @@ def test_project(browser):
     p2.wait_for_function("document.getElementById('cx-opendlg-unsaved').hidden", timeout=10000)
     w2 = p2.evaluate("[document.getElementById('cx-opendlg-done').textContent, document.activeElement.id, document.getElementById('cx-opendlg').open, document.getElementById('cx-opendlg').getAttribute('aria-describedby').includes('cx-opendlg-unsaved')]")
     p2.locator('#cx-opendlg button[value=cancel]').click()
+    # The dialog's close event, which says "Not opened", comes a task after the click.
+    try:
+        p2.wait_for_function("document.getElementById('status').textContent.startsWith('Not opened')", timeout=5000)
+    except Exception:
+        pass
     w3 = p2.evaluate("[document.getElementById('cx-opendlg').open, studioComposer.site.title.en, document.getElementById('status').textContent]")
     check('open over unsaved work: the dialog warns, with "Save it first" focused; that saves a project file without leaving the dialog and gives Open the focus; Cancel changes nothing',
           w1 == [False, 'cx-opendlg-save', True] and w2[0].startswith('Project file saved: ') and w2[1:] == ['cx-opendlg-go', True, False] and dl5.value.suggested_filename.endswith('.zip')
@@ -3513,6 +3518,10 @@ def test_project(browser):
     # The last bad file left its reason beside the buttons; a new file takes it away.
     dname = p4.evaluate("[document.getElementById('cx-opendlg-file').textContent, document.getElementById('cx-filestate').classList.contains('is-error')]")
     p4.locator('#cx-opendlg button[value=cancel]').click()
+    try:
+        p4.wait_for_function("document.getElementById('status').textContent.startsWith('Not opened')", timeout=5000)
+    except Exception:
+        pass
     other = p4.evaluate("""() => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'photo.png', { type: 'image/png' }));
       const ev = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }); document.getElementById('cx-sections-h').dispatchEvent(ev);
       return [ev.defaultPrevented, document.getElementById('status').textContent, document.getElementById('cx-filestate').classList.contains('is-error')]; }""")

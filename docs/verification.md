@@ -9,12 +9,15 @@ Run on 17 Dec 2026, in the same environments as v0.15.
 | Run | Result |
 |---|---|
 | CI, commit bae7fe8 (push run 50131491542) | **success, 647/647 checks passed**: the 626 of v0.15, all still passing, and 21 in the new `project` step |
+| CI, commit 1d967a4 (push run 50135342833, the Hebrew wording) | 646/647: the check of Cancel in the open dialog read the status line before the dialog's close event had changed it, so it still showed the save made a moment before. The test now waits for the change |
+| CI, commit b0ed416 (these notes) | push run 50137406901: **success, 647/647**; pull-request run 50137601874: 646/647, the same race |
 | Local, `workflow` and `project`, before the last fixes to the test | `workflow` 7/7; `project` 19/21: the two "no console errors" checks caught the failed save that the test forces on purpose, which the composer logs. The test now drops that one expected entry |
 | Local, `project`, commit bae7fe8 | **27/27** (its 21 checks and the 6 that every run makes) |
 | Local, `project`, commit 1d967a4 (the Hebrew wording) | 26/27: every check of the step passed, the Hebrew one included. "No console errors" failed because two requests to the local test server failed with `ERR_NETWORK_CHANGED` when this computer's network changed during the run |
 | CI on main after merging #16 (a76a0c5, run 50086761685) | **success, 626/626** |
 
 What was found and fixed:
+- **A race in the test:** a dialog's close event comes a task after the click that closes it, and the check of Cancel read the status line in between. It failed in two of four CI runs and in none of the local ones; it now waits for the line to change.
 - **A mistake in the test:** the open dialog shows the name of the file that was picked. The test saved the download as `project.zip`, then compared the dialog with the name the browser had suggested. It now keeps the file under the suggested name, as a Downloads folder would.
 - **Messages out of sight:** the result of opening a file (a refused file, photos that could not be read or were not in it) and a failed save were said only in the status line, at the end of the panel, far from the buttons that were used. They now show in the line under the project buttons too, until the site changes or another file is picked. An earlier file's error goes as soon as a new file is picked.
 - **Hebrew, found in the screenshots:** Undo and Cancel were the same word, "ביטול". The open dialog said that "ביטול" brings the old site back, right beside its own "ביטול" button, which cancels; the new-site dialog and the template question had the same problem. Undo is now "ביטול פעולה", the pair of Redo's "חזרה על פעולה", and every message that names Undo uses it. A check in the `project` step holds the two words apart.
