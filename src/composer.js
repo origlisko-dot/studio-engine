@@ -12,6 +12,7 @@ import { HOME, MAX_PAGES, pagesOf, pageView, nameOf, slugify, slugProblem, freeS
 import { styleOf } from './composer/styles.js';
 import { addImage, imageUrls } from './composer/images.js';
 import { imageRef } from './composer/imageref.js';
+import { MARKS, MARK_INFO, reviewOf, setMark, addNote, addReply, setDone, deleteNote, deleteReply, reviewSummary, withoutReview } from './composer/review.js';
 import { VERSION } from './registry.js';
 import { initControls } from './controls.js';
 import { t } from './i18n.js';
@@ -39,8 +40,25 @@ let selected = site.sections[1] ? site.sections[1].uid : (site.sections[0] && si
 let editLang = site.lang || 'en';
 const parts = new Map(); // uid (or PAGEHEAD) -> renderSection() result, for the page on screen
 const PAGEHEAD = '__pagehead';
-let saveTimer = 0;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem(STORE, JSON.stringify(site)); } catch { /* quota / private mode */ } }, 200); if (!hist.restoring) record(); }
+let saveTimer = 0, saveFailed = false;
+// Saving says when it last succeeded, and says so loudly when it fails (blocked storage, no space): a
+// silent failure would lose work at the next reload (D-053).
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const out = $('cx-saved');
+    try {
+      localStorage.setItem(STORE, JSON.stringify(site));
+      if (out) { out.textContent = `${T('cx.saved')} · ${new Intl.DateTimeFormat(L() === 'he' ? 'he-IL' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(Date.now())}`; out.classList.remove('is-error'); out.removeAttribute('role'); }
+      if (saveFailed) { saveFailed = false; page.report(T('cx.savedAgain')); }
+    } catch {
+      // role=alert announces it once; the text stays until a save succeeds again.
+      if (out && !saveFailed) { out.textContent = T('cx.saveFailed'); out.classList.add('is-error'); out.setAttribute('role', 'alert'); }
+      saveFailed = true;
+    }
+  }, 200);
+  if (!hist.restoring) record();
+}
 
 /** The page being edited, and its sections (the live array). */
 const pg = () => pagesOf(site).find((p) => p.id === currentPage) || pagesOf(site)[0];
@@ -144,7 +162,17 @@ function refreshChrome() {
   markSelected();
 }
 function reorderPreview() { for (const it of viewItems()) { const p = parts.get(it.key); if (p) preview().append(p.el); } }
-function markSelected() { parts.forEach((p, u) => p.el.toggleAttribute('data-selected', u === selected)); }
+function markSelected() {
+  // The preview also shows each section's review state as a small tag (D-052). It is drawn by CSS with
+  // empty alternative text: the section list says the same to assistive technology.
+  const byUid = new Map(viewItems().filter((i) => i.sec).map((i) => [i.key, i.sec]));
+  parts.forEach((p, u) => {
+    p.el.toggleAttribute('data-selected', u === selected);
+    const s = byUid.get(u), tag = s ? reviewTag(s) : '', mark = s ? reviewOf(s).mark : '';
+    if (tag) p.el.dataset.reviewTag = tag; else delete p.el.dataset.reviewTag;
+    if (mark) p.el.dataset.reviewMark = mark; else delete p.el.dataset.reviewMark;
+  });
+}
 // Links in the preview do not leave the composer: a page of the site (index.html, contact.html#form)
 // opens here, an #anchor scrolls, anything else is reported. Buttons hand their links over the same way.
 function followPreviewLink(href) {
@@ -285,33 +313,56 @@ function renderList() {
   const list = secs();
   list.forEach((s, i) => {
     const li = h('li', { class: 'cx-item', 'data-sec-uid': s.uid, draggable: 'true', 'aria-current': s.uid === selected ? 'true' : false });
-    const pick = h('button', { type: 'button', class: 'cx-pick', 'data-act': 'select', 'aria-pressed': String(s.uid === selected) },
-      h('span', { class: 'cx-idx' }, String(i + 1).padStart(2, '0')), h('b', {}, secLabel(s)), h('small', { dir: 'auto' }, secTitle(s)));
+    // Review state (D-052) is part of the button's text, so it is in its accessible name too.
+    const r = reviewOf(s), open = r.notes.filter((n) => !n.done).length;
+    const badges = r.mark || open ? h('span', { class: 'cx-badges' },
+      r.mark ? h('span', { class: 'cx-badge', 'data-mark': r.mark }, h('span', { 'aria-hidden': 'true' }, `${MARK_INFO[r.mark].sign} `), markWords(r.mark)) : '',
+      open ? h('span', { class: 'cx-badge cx-badge--notes', 'data-open-notes': String(open) }, `${T('cx.notesCount')}: ${open}`) : '') : '';
+    const pick = h('button', { type: 'button', class: 'cx-pick', 'data-act': 'select', 'aria-pressed': String(s.uid === selected), 'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown Shift+Alt+ArrowDown Delete' },
+      h('span', { class: 'cx-idx' }, String(i + 1).padStart(2, '0')), h('b', {}, secLabel(s)), h('small', { dir: 'auto' }, secTitle(s)), badges);
     const up = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'up', 'aria-label': `${T('cx.up')}: ${secLabel(s)}`, disabled: i === 0 }, '↑');
     const down = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'down', 'aria-label': `${T('cx.down')}: ${secLabel(s)}`, disabled: i === list.length - 1 }, '↓');
+    // A site has one header and one footer (D-040), so those two are not duplicated.
+    const dup = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'dup', 'aria-label': `${T('cx.duplicate')}: ${secLabel(s)}`, title: T('cx.duplicate'), disabled: s.type === 'header' || s.type === 'footer' }, '⧉');
     const del = h('button', { type: 'button', class: 'cx-mini', 'data-act': 'remove', 'aria-label': `${T('cx.remove')}: ${secLabel(s)}` }, '✕');
-    li.append(pick, h('span', { class: 'cx-tools' }, up, down, del));
+    li.append(pick, h('span', { class: 'cx-tools' }, up, down, dup, del));
     ol.append(li);
   });
   const head = $('cx-sections-h'); if (head) head.textContent = currentPage === HOME ? T('cx.sections') : `${T('cx.sections')}: ${nameOf(pg(), site.lang)}`;
+  renderInbox();
 }
-function move(u, d) {
+/** Move a section up (-1) or down (1). Focus stays on the arrow used, or on the section when moved from the keyboard (`fromPick`). */
+function move(u, d, fromPick = false) {
   const list = secs(), i = list.findIndex((s) => s.uid === u), j = i + d;
   if (i < 0 || j < 0 || j >= list.length) return;
   const [s] = list.splice(i, 1); list.splice(j, 0, s);
   renderList(); reorderPreview(); save();
   const btn = document.querySelector(`[data-sec-uid="${u}"] [data-act="${d < 0 ? 'up' : 'down'}"]`);
-  (btn && !btn.disabled ? btn : document.querySelector(`[data-sec-uid="${u}"] [data-act=select]`)).focus();
+  (btn && !btn.disabled && !fromPick ? btn : document.querySelector(`[data-sec-uid="${u}"] [data-act=select]`)).focus();
   page.report(`${T('cx.moved')} ${j + 1}`);
 }
-function remove(u) {
+/** A copy of a section right after it, selected (D-053). The copy starts without the original's notes. */
+function duplicate(u) {
+  const list = secs(), i = list.findIndex((s) => s.uid === u);
+  if (i < 0 || list[i].type === 'header' || list[i].type === 'footer') return;
+  const copy = { ...clone(withoutReview(list[i])), uid: uid() };
+  list.splice(i + 1, 0, copy);
+  const items = viewItems(), idx = items.findIndex((x) => x.key === copy.uid);
+  const next = items.slice(idx + 1).map((x) => parts.get(x.key)).find(Boolean);
+  mountItem(items[idx], next ? next.el : null);
+  select(copy.uid, true); save();
+  const b = document.querySelector(`[data-sec-uid="${copy.uid}"] [data-act=select]`); if (b) b.focus();
+  page.report(`${T('cx.duplicated')}: ${secLabel(copy)}`);
+}
+/** Remove a section. `hint`: also say that Undo brings it back (the Delete key, which has no visible button to look at). */
+function remove(u, { hint = false } = {}) {
   const list = secs(), i = list.findIndex((s) => s.uid === u); if (i < 0) return;
   const [s] = list.splice(i, 1);
   const p = parts.get(u); if (p) p.destroy(); parts.delete(u);
   if (selected === u) selected = list[Math.min(i, list.length - 1)]?.uid || null;
   renderList(); renderEditor(); save(); markSelected();
   if (s.type === 'header' || s.type === 'footer' || HERO_TYPES.includes(s.type)) refreshChrome();
-  page.report(`${T('cx.removed')}: ${secLabel(s)}`);
+  page.report(`${T('cx.removed')}: ${secLabel(s)}${hint ? ` · ${T('cx.undoHint')}` : ''}`);
 }
 function add(type) {
   const def = SECTION_TYPES[type]; if (!def) return;
@@ -350,7 +401,20 @@ function wireList() {
     const b = e.target.closest('button[data-act]'); if (!b) return;
     const u = b.closest('[data-sec-uid]').dataset.secUid;
     const a = b.dataset.act;
-    if (a === 'select') select(u, true); else if (a === 'up') move(u, -1); else if (a === 'down') move(u, 1); else if (a === 'remove') remove(u);
+    if (a === 'select') select(u, true); else if (a === 'up') move(u, -1); else if (a === 'down') move(u, 1); else if (a === 'dup') duplicate(u); else if (a === 'remove') remove(u);
+  });
+  // The keyboard on a section in the list (D-053): arrows go to the previous or next section, Alt+arrows
+  // move it, Shift+Alt+Down duplicates it and Delete removes it (Undo brings it back).
+  ol.addEventListener('keydown', (e) => {
+    const b = e.target.closest && e.target.closest('button[data-act=select]'); if (!b) return;
+    const u = b.closest('[data-sec-uid]').dataset.secUid, list = secs(), i = list.findIndex((s) => s.uid === u);
+    const focusAt = (k) => { const n = list[k] && document.querySelector(`[data-sec-uid="${list[k].uid}"] [data-act=select]`); if (n) n.focus(); };
+    const up = e.key === 'ArrowUp', down = e.key === 'ArrowDown';
+    if ((up || down) && e.altKey && e.shiftKey && down && !e.ctrlKey && !e.metaKey) { e.preventDefault(); duplicate(u); }
+    else if ((up || down) && e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); move(u, up ? -1 : 1, true); }
+    else if ((up || down) && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); focusAt(i + (up ? -1 : 1)); }
+    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); focusAt(e.key === 'Home' ? 0 : list.length - 1); }
+    else if (e.key === 'Delete' && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); remove(u, { hint: true }); focusAt(Math.min(i, list.length - 1)); }
   });
   ol.addEventListener('dragstart', (e) => { const li = e.target.closest('[data-sec-uid]'); if (!li) return; dragUid = li.dataset.secUid; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragUid); li.classList.add('is-drag'); });
   ol.addEventListener('dragend', () => { dragUid = null; ol.querySelectorAll('.is-drag,.is-over').forEach((n) => n.classList.remove('is-drag', 'is-over')); });
@@ -373,6 +437,130 @@ function changed(u, immediate) {
 }
 function renderListTitles() {
   for (const s of secs()) { const sm = document.querySelector(`[data-sec-uid="${s.uid}"] small`); if (sm) sm.textContent = secTitle(s); }
+}
+
+// ------------------------------------------------------------------ review: marks and notes (D-052)
+// A status mark and notes with replies on each section. Changing them saves and updates the list, the
+// preview's tags and the open-notes list; the section itself is not rendered again.
+const ME = 'studio-composer:me';
+const myName = () => { try { return localStorage.getItem(ME) || ''; } catch { return ''; } };
+const markWords = (m) => (m ? MARK_INFO[m][L() === 'he' ? 'he' : 'en'] : '');
+const fmtTime = (at) => (at ? new Intl.DateTimeFormat(L() === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).format(at) : '');
+/** The short words shown for a section's review state ("⌛ Waiting for the client · Notes: 2"), or ''. */
+function reviewTag(sec) {
+  const r = reviewOf(sec), open = r.notes.filter((n) => !n.done).length;
+  return [r.mark ? `${MARK_INFO[r.mark].sign} ${markWords(r.mark)}` : '', open ? `${T('cx.notesCount')}: ${open}` : ''].filter(Boolean).join(' · ');
+}
+const reviewOpen = new Set(); // sections whose review panel is open in this visit
+const reviewShowDone = new Set(); // sections showing their resolved notes
+function reviewChanged(sec, message, focusSel) {
+  reviewOpen.add(sec.uid); // the panel being worked in stays open
+  save(); renderList(); markSelected(); renderReview(sec);
+  if (message) page.report(message);
+  if (focusSel) { const n = document.querySelector(`#cx-editor ${focusSel}`); if (n) n.focus(); }
+}
+/** The "Notes and status" panel of the selected section. */
+function reviewPanel(sec) {
+  const r = reviewOf(sec), open = r.notes.filter((n) => !n.done), done = r.notes.filter((n) => n.done);
+  const d = h('details', { class: 'cx-group cx-review', 'data-review': '' });
+  d.open = reviewOpen.has(sec.uid) || open.length > 0;
+  d.addEventListener('toggle', () => { if (d.open) reviewOpen.add(sec.uid); else reviewOpen.delete(sec.uid); });
+  const tag = reviewTag(sec);
+  d.append(h('summary', {}, h('span', {}, T('cx.reviewTitle')), tag ? h('small', { class: 'cx-review__tag' }, tag) : ''));
+  // Status
+  const mid = `cx-mark-${sec.uid}`;
+  const sel = h('select', { id: mid, 'data-review-mark': '' }, h('option', { value: '' }, T('cx.markNone')), ...MARKS.map((m) => h('option', { value: m }, `${MARK_INFO[m].sign} ${markWords(m)}`)));
+  sel.value = r.mark;
+  sel.addEventListener('change', () => { setMark(sec, sel.value); reviewChanged(sec, sel.value ? `${T('cx.mark')}: ${markWords(sel.value)}` : T('cx.markCleared'), '[data-review-mark]'); });
+  d.append(field(T('cx.mark'), sel, mid));
+  // Notes: the open ones, then (on request) the resolved ones
+  const list = h('ol', { class: 'cx-notes', 'aria-label': T('cx.notes') });
+  const showDone = reviewShowDone.has(sec.uid);
+  for (const n of [...open, ...(showDone ? done : [])]) list.append(noteItem(sec, n));
+  if (r.notes.length) d.append(list); else d.append(h('p', { class: 'cx-muted' }, T('cx.notesNone')));
+  if (done.length) {
+    const tog = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-notes-done': '', 'aria-expanded': String(showDone) }, `${T(showDone ? 'cx.notesHideDone' : 'cx.notesShowDone')} (${done.length})`);
+    tog.addEventListener('click', () => { if (reviewShowDone.has(sec.uid)) reviewShowDone.delete(sec.uid); else reviewShowDone.add(sec.uid); renderReview(sec); const b = document.querySelector('#cx-editor [data-notes-done]'); if (b) b.focus(); });
+    d.append(tog);
+  }
+  // A new note
+  const nid = `cx-note-new-${sec.uid}`, meId = `cx-me-${sec.uid}`;
+  const ta = h('textarea', { id: nid, rows: '2', maxlength: '2000', dir: 'auto', 'data-note-new': '', 'aria-keyshortcuts': 'Control+Enter' });
+  const me = h('input', { id: meId, type: 'text', maxlength: '60', autocomplete: 'name', dir: 'auto', 'data-me': '' }); me.value = myName();
+  me.addEventListener('change', () => { try { localStorage.setItem(ME, me.value.trim()); } catch { /* storage blocked */ } });
+  const addBtn = h('button', { type: 'button', class: 'cx-btn', 'data-note-add': '' }, T('cx.noteAdd'));
+  const submit = () => {
+    if (!ta.value.trim()) { ta.focus(); return; }
+    try { localStorage.setItem(ME, me.value.trim()); } catch { /* storage blocked */ }
+    reviewOpen.add(sec.uid);
+    if (addNote(sec, { by: me.value, text: ta.value })) reviewChanged(sec, T('cx.noteAdded'), '[data-note-new]');
+  };
+  addBtn.addEventListener('click', submit);
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } });
+  d.append(h('div', { class: 'cx-note-new' }, field(T('cx.noteNew'), ta, nid), field(T('cx.me'), me, meId), addBtn), h('p', { class: 'cx-muted' }, T('cx.notesPrivate')));
+  return d;
+}
+function noteItem(sec, n) {
+  const who = n.by || T('cx.noName');
+  const li = h('li', { class: `cx-note${n.done ? ' is-done' : ''}`, 'data-note-id': n.id });
+  const meta = (x) => h('p', { class: 'cx-note__meta' }, h('b', { dir: 'auto' }, x.by || T('cx.noName')), x.at ? ' · ' : '', x.at ? h('time', { datetime: new Date(x.at).toISOString() }, fmtTime(x.at)) : '');
+  li.append(meta(n));
+  if (n.done) li.querySelector('.cx-note__meta').append(` · ✓ ${T('cx.noteResolved')}`);
+  li.append(h('p', { class: 'cx-note__text', dir: 'auto' }, n.text));
+  if (n.replies && n.replies.length) {
+    li.append(h('ol', { class: 'cx-replies', 'aria-label': T('cx.replies') }, ...n.replies.map((x) => {
+      const del = h('button', { type: 'button', class: 'cx-mini', 'data-reply-del': x.id, 'aria-label': `${T('cx.replyDelete')}: ${x.by || T('cx.noName')}` }, '✕');
+      del.addEventListener('click', () => { deleteReply(sec, n.id, x.id); reviewChanged(sec, T('cx.replyDeleted'), `[data-note-id="${n.id}"] [data-note-reply]`); });
+      return h('li', { 'data-reply-id': x.id }, h('div', { class: 'cx-reply__head' }, meta(x), del), h('p', { class: 'cx-note__text', dir: 'auto' }, x.text));
+    })));
+  }
+  const reply = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-note-reply': '', 'aria-expanded': 'false', 'aria-label': `${T('cx.noteReply')}: ${who}` }, T('cx.noteReply'));
+  const doneBtn = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-note-done': '', 'aria-label': `${T(n.done ? 'cx.noteReopen' : 'cx.noteDone')}: ${who}` }, T(n.done ? 'cx.noteReopen' : 'cx.noteDone'));
+  const del = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-note-del': '', 'aria-label': `${T('cx.noteDelete')}: ${who}` }, T('cx.noteDelete'));
+  li.append(h('div', { class: 'cx-note__acts' }, reply, doneBtn, del));
+  // The reply form opens under the note
+  const rid = `cx-reply-${n.id}`;
+  const rta = h('textarea', { id: rid, rows: '2', maxlength: '2000', dir: 'auto', 'data-reply-text': '', 'aria-keyshortcuts': 'Control+Enter' });
+  const send = h('button', { type: 'button', class: 'cx-btn', 'data-reply-send': '' }, T('cx.noteSend'));
+  const cancel = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost' }, T('cx.cancel'));
+  const form = h('div', { class: 'cx-reply-form', hidden: true }, field(T('cx.noteReplyLabel'), rta, rid), h('div', { class: 'cx-note__acts' }, send, cancel));
+  li.append(form);
+  const sendReply = () => {
+    if (!rta.value.trim()) { rta.focus(); return; }
+    if (addReply(sec, n.id, { by: myName(), text: rta.value })) reviewChanged(sec, T('cx.noteReplied'), `[data-note-id="${n.id}"] [data-note-reply]`);
+  };
+  reply.addEventListener('click', () => { form.hidden = false; reply.setAttribute('aria-expanded', 'true'); rta.focus(); });
+  cancel.addEventListener('click', () => { form.hidden = true; reply.setAttribute('aria-expanded', 'false'); reply.focus(); });
+  send.addEventListener('click', sendReply);
+  rta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendReply(); } else if (e.key === 'Escape') cancel.click(); });
+  doneBtn.addEventListener('click', () => { setDone(sec, n.id, !n.done); reviewChanged(sec, T(n.done ? 'cx.noteReopenedMsg' : 'cx.noteResolvedMsg'), n.done ? `[data-note-id="${n.id}"] [data-note-done]` : '[data-note-new]'); });
+  del.addEventListener('click', () => { deleteNote(sec, n.id); reviewChanged(sec, T('cx.noteDeleted'), '[data-note-new]'); });
+  return li;
+}
+/** Render the selected section's review panel again, in place. */
+function renderReview(sec) {
+  const old = document.querySelector('#cx-editor [data-review]');
+  if (!old || selected !== sec.uid) return;
+  old.replaceWith(reviewPanel(sec));
+}
+/** Everything open on the site, page by page, with a way to each section. */
+function renderInbox() {
+  const box = $('cx-inbox'); if (!box) return;
+  const pages = pagesOf(site), sum = reviewSummary(pages);
+  box.replaceChildren();
+  if (!sum.used) { box.append(h('p', { class: 'cx-muted' }, T('cx.inboxEmpty'))); return; }
+  const counts = [`${T('cx.openNotes')}: ${sum.open}`, ...MARKS.filter((m) => sum.marks[m]).map((m) => `${MARK_INFO[m].sign} ${markWords(m)}: ${sum.marks[m]}`)];
+  box.append(h('p', { class: 'cx-inbox__sum', 'data-inbox-sum': '' }, counts.join(' · ')));
+  if (!sum.rows.length) { box.append(h('p', { class: 'cx-muted' }, T('cx.inboxDone'))); return; }
+  box.append(h('ul', { class: 'cx-inbox__list' }, ...sum.rows.map((r) => {
+    const p = pages.find((x) => x.id === r.page), s = p.sections.find((x) => x.uid === r.uid);
+    const where = `${pages.length > 1 ? `${nameOf(p, site.lang)} › ` : ''}${secLabel(s)}`;
+    const go = h('button', { type: 'button', class: 'cx-btn cx-go', 'data-inbox-go': r.uid }, T('cx.go'));
+    go.addEventListener('click', () => { reviewOpen.add(r.uid); goTo(r.uid); });
+    return h('li', { 'data-inbox-row': r.uid }, h('b', {}, where), r.mark ? h('span', { class: 'cx-badge', 'data-mark': r.mark }, `${MARK_INFO[r.mark].sign} ${markWords(r.mark)}`) : '',
+      ...r.open.slice(0, 3).map((n) => h('p', { class: 'cx-inbox__note', dir: 'auto' }, `${n.by ? `${n.by}: ` : ''}${n.text.length > 90 ? n.text.slice(0, 87) + '…' : n.text}`)),
+      r.open.length > 3 ? h('p', { class: 'cx-muted' }, `+${r.open.length - 3}`) : '', go);
+  })));
 }
 
 function field(label, ctrl, id) { return h('div', { class: 'cx-field' }, h('label', { for: id }, label), ctrl); }
@@ -670,7 +858,7 @@ function renderEditor() {
   if (!sec) { box.append(h('p', { class: 'cx-muted' }, T('cx.none'))); return; }
   box.append(h('h2', { class: 'cx-edtitle' }, secLabel(sec)));
   if (HERO_TYPES.includes(sec.type)) box.append(heroSwitch(sec));
-  box.append(copyEditor(sec));
+  box.append(reviewPanel(sec), copyEditor(sec));
   const pe = paramsEditor(sec); if (pe) box.append(pe);
 }
 
@@ -772,7 +960,10 @@ async function heroPosters() {
 async function buildExport() {
   const audit = await runAudit({ quiet: true });
   const posters = await heroPosters();
-  const report = reportHtml(audit, { site, lang: site.lang, version: VERSION });
+  // The report goes into the exported folder, so the review findings (note excerpts) stay out of it (D-052).
+  const items = audit.items.filter((i) => !String(i.id).startsWith('review-')), summary = { fail: 0, warn: 0, pass: 0, manual: 0 };
+  for (const i of items) summary[i.status] = (summary[i.status] || 0) + 1;
+  const report = reportHtml({ ...audit, items, summary }, { site, lang: site.lang, version: VERSION });
   const res = await exportZip(site, { lang: site.lang, posters, extra: [{ name: 'accessibility-report.html', data: report }] });
   return { ...res, audit };
 }
@@ -831,6 +1022,21 @@ function wireSettings() {
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) { if (undo()) e.preventDefault(); }
     else if ((k === 'z' && e.shiftKey) || k === 'y') { if (redo()) e.preventDefault(); }
+  });
+  // Quick links between the panel's areas (D-053). The target takes the focus, so the keyboard carries on from there.
+  $('cx-jump').addEventListener('click', (e) => {
+    const a = e.target.closest('a[href^="#"]'); if (!a) return;
+    const tgt = document.getElementById(a.getAttribute('href').slice(1)); if (!tgt) return;
+    e.preventDefault(); tgt.scrollIntoView({ block: 'start' }); tgt.focus({ preventScroll: true });
+  });
+  // The shortcuts list: its button, or "?" anywhere outside a text field.
+  const keys = $('cx-keys');
+  $('cx-keys-open').addEventListener('click', () => keys.showModal());
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+    if (document.querySelector('dialog[open]')) return;
+    e.preventDefault(); keys.showModal();
   });
   $('cx-share').addEventListener('click', async () => {
     commitHist();

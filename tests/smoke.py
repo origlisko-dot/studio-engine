@@ -2997,6 +2997,231 @@ def test_images(browser):
     octx.close()
 
 
+def test_hero_photo(browser):
+    """v0.15: the opening with a photo, and the switch between it and the 3D view (D-051)."""
+    import io, zipfile
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("studioComposer.remove('s4')")  # the 3D story: once the opening is a photo, nothing 3D is left
+    page.locator('[data-sec-uid="s2"] [data-act=select]').click()
+    before = page.evaluate("(() => { const s = studioComposer.site.sections.find((x) => x.uid === 's2'); return { h1: document.querySelector('#cx-site [data-uid=s2] h1').textContent, params: s.params }; })()")
+    page.locator('#cx-editor [data-hero-switch]').click()
+    page.wait_for_function("!!document.querySelector('#cx-site .cx-sec--heroimage h1')", timeout=15000)
+    sw = page.evaluate("""(() => { const s = studioComposer.site.sections.find((x) => x.uid === 's2'), el = document.querySelector('#cx-site [data-uid=s2]');
+      return { type: s.type, h1: el.querySelector('h1').textContent, h1s: document.querySelectorAll('#cx-site h1').length, threeD: !!el.querySelector('[data-fe]'), empty: !!el.querySelector('.cx-img-empty'),
+        params: s.params, focus: !!document.activeElement && document.activeElement.hasAttribute('data-hero-switch') }; })()""")
+    check('photo opening: "Use a photo instead" turns the 3D opening into a photo opening with the same words and h1, no 3D view and a place for the photo; the 3D settings stay and focus stays on the switch',
+          sw['type'] == 'heroimage' and sw['h1'] == before['h1'] and sw['h1s'] == 1 and not sw['threeD'] and sw['empty'] and sw['params'] == before['params'] and sw['focus'], str([before, sw]))
+    page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'trucks.png', 'mimeType': 'image/png', 'buffer': make_png(2000, 1200, (30, 90, 160))}])
+    page.wait_for_function("(() => { const i = document.querySelector('#cx-site .cx-sec--heroimage img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+    page.locator('#cx-editor [data-copy=alt][data-lang=en]').fill('Our delivery trucks at the depot')
+    page.locator('#cx-editor [data-copy=layout][data-lang=en]').select_option('cover')
+    page.locator('#cx-editor [data-copy=button][data-lang=en]').fill('Call us')
+    page.locator('#cx-editor [data-copy=href][data-lang=en]').fill('tel:+97241234567')
+    page.wait_for_function("(() => { const a = document.querySelector('#cx-site .cx-hero--cover .cx-hero__btn'), i = document.querySelector('#cx-site .cx-hero--cover img.cx-img'); return !!a && !!i && i.alt === 'Our delivery trucks at the depot'; })()", timeout=15000)
+    hp = page.evaluate("""(() => { const el = document.querySelector('#cx-site [data-uid=s2]'), i = el.querySelector('img.cx-img'), panel = el.querySelector('.cx-hero__text');
+      return { pri: i.getAttribute('fetchpriority'), lazy: i.getAttribute('loading'), href: el.querySelector('.cx-hero__btn').getAttribute('href'),
+        colors: [...panel.querySelectorAll('.cx-h, .cx-body, .cx-eyebrow')].map((n) => getComputedStyle(n).color), bg: getComputedStyle(panel).backgroundColor }; })()""")
+    a = page.evaluate(AUDIT_JS)['by']
+    check('photo opening: the photo is fetched first (high priority, not lazy); "cover" puts the words in white on a 62% black panel, the button calls the number, and the check passes contrast and text alternatives',
+          hp['pri'] == 'high' and hp['lazy'] is None and hp['href'] == 'tel:+97241234567' and hp['bg'] == 'rgba(0, 0, 0, 0.62)' and set(hp['colors']) == {'rgb(255, 255, 255)'}
+          and a['contrast']['status'] == 'pass' and a['images']['status'] == 'pass' and 'image-empty' not in a, str([hp, a.get('contrast'), a.get('images')]))
+    page.locator('#cx-editor [data-hero-switch]').click()
+    page.wait_for_function("!!document.querySelector('#cx-site [data-uid=s2] [data-fe=studio3d]')", timeout=30000)
+    back = page.evaluate("(() => { const s = studioComposer.site.sections.find((x) => x.uid === 's2'); return [s.type, !!(s.copy.en.image && s.copy.en.image.id), s.params.shape]; })()")
+    page.locator('#cx-editor [data-hero-switch]').click()
+    page.wait_for_function("(() => { const i = document.querySelector('#cx-site [data-uid=s2] img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+    check('photo opening: switching back brings the 3D view with its settings, and switching again brings the same photo back', back == ['hero3d', True, before['params'].get('shape')], str(back))
+    page.locator('#cx-url').fill('https://www.example.co.il/')
+    page.wait_for_timeout(500)
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    names = z.namelist(); idx = z.read('studio-site/index.html').decode()
+    tag = (re.search(r'<img class="cx-img"[^>]*>', idx) or [''])[0]
+    og = (re.search(r'<meta property="og:image" content="([^"]+)"', idx) or ['', ''])[1]
+    three = [n for n in names if '/vendor/three/' in n or n.endswith('/studio3d.js') or n.endswith('/story3d.js')]
+    check('export: with a photo opening and no other 3D section the site ships no 3D code; the photo is fetched first and is the link preview image',
+          not three and 'fetchpriority="high"' in tag and 'loading=' not in tag and re.match(r'^https://www\.example\.co\.il/assets/img-[a-z0-9]+\.(webp|jpg)$', og), str([tag[:220], og, three]))
+    page.locator('#cx-new').click()
+    page.locator('#cx-wizard input[name=hero][value=photo]').check()
+    page.locator('#cx-wizard button[value=create]').click()
+    page.wait_for_function("studioComposer.site.sections.some((s) => s.type === 'heroimage')", timeout=15000)
+    nw = page.evaluate("[studioComposer.site.sections.map((s) => s.type).join(','), !!document.querySelector('#cx-site .cx-sec--heroimage h1')]")
+    check('new-site dialog: "A photo" for the top of the home page gives a photo opening with the template\'s words', nw[0].startswith('header,heroimage') and nw[1], str(nw))
+    check('photo opening: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
+
+def test_review(browser):
+    """v0.15: status marks and notes with replies on sections, the open-notes list, share links and exports (D-052)."""
+    import io, json, zipfile
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); })()")
+    inbox0 = page.evaluate("document.getElementById('cx-inbox').textContent")
+    page.locator('[data-sec-uid="s5"] [data-act=select]').click()
+    page.locator('#cx-editor [data-review] summary').click()
+    page.locator('#cx-editor [data-me]').fill('Dana')
+    page.locator('#cx-editor [data-note-new]').fill('Check the prices with the owner')
+    page.locator('#cx-editor [data-note-new]').press('Control+Enter')
+    page.wait_for_function("!!document.querySelector('#cx-editor .cx-note')", timeout=10000)
+    page.locator('#cx-editor [data-review-mark]').select_option('client')
+    page.wait_for_timeout(400)
+    st = page.evaluate("""(() => { const s = studioComposer.site.sections.find((x) => x.uid === 's5'), el = document.querySelector('#cx-site [data-uid=s5]');
+      return { review: s.review, badges: [...document.querySelectorAll('[data-sec-uid=s5] .cx-badge')].map((n) => n.textContent), name: document.querySelector('[data-sec-uid=s5] [data-act=select]').textContent,
+        tag: el.dataset.reviewTag, inPage: el.textContent.includes('Check the prices'), inbox: [...document.querySelectorAll('#cx-inbox [data-inbox-row]')].map((n) => n.dataset.inboxRow),
+        sum: (document.querySelector('[data-inbox-sum]') || {}).textContent || '', meta: document.querySelector('#cx-editor .cx-note__meta').textContent, stored: localStorage.getItem('studio-composer:me') }; })()""")
+    n0 = st['review']['notes'][0]
+    check('review: a note keeps its author and time (Ctrl+Enter adds it); the section is marked "Waiting for the client"; the list says both in words, the preview shows a tag, and the note stays out of the page',
+          st['review']['mark'] == 'client' and n0['by'] == 'Dana' and n0['text'] == 'Check the prices with the owner' and n0['at'] > 0 and st['badges'] == ['⌛ Waiting for the client', 'Notes: 1']
+          and 'Waiting for the client' in st['name'] and 'Notes: 1' in st['name'] and st['tag'] == '⌛ Waiting for the client · Notes: 1' and not st['inPage'] and st['stored'] == 'Dana' and st['meta'].startswith('Dana'), str(st))
+    check('review: the open-notes list shows the section with counts in words; before any note it explains how to add one', st['inbox'] == ['s5'] and 'Open notes: 1' in st['sum'] and 'Nothing open' in inbox0, str([st['inbox'], st['sum'], inbox0[:80]]))
+    a = page.evaluate(AUDIT_JS)['by']
+    rn, rm = a.get('review-notes', {}), a.get('review-marks', {})
+    check('review: the quality check lists the open note and the section waiting for the client as warnings, each with a way to the section',
+          rn.get('status') == 'warn' and rn['found'][0]['uid'] == 's5' and 'Dana: Check the prices' in rn['found'][0]['text'] and rm.get('status') == 'warn' and rm['found'][0]['uid'] == 's5', str([rn, rm]))
+    page.locator('[data-sec-uid="s3"] [data-act=select]').click()
+    page.locator('#cx-inbox [data-inbox-go="s5"]').click()
+    go = page.evaluate("[document.querySelector('[data-sec-uid=s5] [data-act=select]').getAttribute('aria-pressed'), (document.activeElement.closest('[data-sec-uid]') || {dataset: {}}).dataset.secUid, document.querySelector('#cx-editor [data-review]').open]")
+    check('review: "Go to section" in the list selects the section, focuses it and opens its notes', go == ['true', 's5', True], str(go))
+    page.locator('#cx-editor [data-note-reply]').click()
+    page.locator('#cx-editor [data-reply-text]').fill('Prices confirmed (sample)')
+    page.locator('#cx-editor [data-reply-text]').press('Control+Enter')
+    page.wait_for_function("!!document.querySelector('#cx-editor .cx-replies li')", timeout=10000)
+    page.locator('#cx-editor [data-note-done]').click()
+    page.wait_for_timeout(300)
+    rs = page.evaluate("""(() => { const n = studioComposer.site.sections.find((x) => x.uid === 's5').review.notes[0];
+      return { replies: n.replies.map((r) => [r.by, r.text]), done: n.done === true, shown: document.querySelectorAll('#cx-editor .cx-note').length, tog: (document.querySelector('#cx-editor [data-notes-done]') || {}).textContent || '',
+        focus: !!document.activeElement && document.activeElement.hasAttribute('data-note-new'), badges: [...document.querySelectorAll('[data-sec-uid=s5] .cx-badge')].map((x) => x.textContent) }; })()""")
+    page.locator('#cx-editor [data-notes-done]').click()
+    shown = page.evaluate("[document.querySelectorAll('#cx-editor .cx-note.is-done').length, document.querySelector('#cx-editor [data-notes-done]').getAttribute('aria-expanded')]")
+    check('review: a reply goes under its note with the author; "Mark as resolved" hides the note behind "Show resolved notes (1)", focus moves to the new-note box, and the list drops the count',
+          rs['replies'] == [['Dana', 'Prices confirmed (sample)']] and rs['done'] and rs['shown'] == 0 and rs['tog'].startswith('Show resolved notes (1)') and rs['focus'] and rs['badges'] == ['⌛ Waiting for the client'] and shown == [1, 'true'], str([rs, shown]))
+    evil = '<img src=x onerror="window.__xss=1"> is this bold?'
+    page.locator('#cx-editor [data-note-new]').fill(evil)
+    page.locator('#cx-editor [data-note-add]').click()
+    page.wait_for_timeout(400)
+    xs = page.evaluate("[document.querySelectorAll('#cx-editor .cx-note__text img, #cx-inbox img').length, [...document.querySelectorAll('#cx-editor .cx-note__text')].some((n) => n.textContent.startsWith('<img src=x')), window.__xss === undefined]")
+    check('review: a note is shown as text, never as markup', xs == [0, True, True], str(xs))
+    page.locator('#cx-editor .cx-note:not(.is-done) [data-note-del]').click()
+    page.evaluate("studioComposer.flushHistory()")
+    gone = page.evaluate("studioComposer.site.sections.find((x) => x.uid === 's5').review.notes.length")
+    page.locator('#cx-undo').click()
+    back = page.evaluate("studioComposer.site.sections.find((x) => x.uid === 's5').review.notes.length")
+    check('review: a deleted note comes back with Undo', [gone, back] == [1, 2], str([gone, back]))
+    page.locator('#cx-share').click()
+    page.wait_for_function("!!studioComposer.lastShare", timeout=10000)
+    link = page.evaluate("studioComposer.lastShare")
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    texts = {n: z.read(n).decode('utf-8', 'replace') for n in z.namelist() if n.endswith(('.html', '.json', '.txt'))}
+    leaks = [n for n, t in texts.items() if 'Check the prices' in t or 'Prices confirmed' in t or '"review"' in t or 'Dana' in t]
+    check('review: the export carries no notes, replies or marks: not in the pages, not in site.json, not in the accessibility report', not leaks and 'studio-site/accessibility-report.html' in texts, str(leaks))
+    check('review: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+    # The client opens the shared link: marks, notes and replies are there to answer.
+    oerrors = []
+    octx, op = new_page(browser, 1440, 900, oerrors)
+    op.goto(link); op.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=30000)
+    sh = op.evaluate("""(() => { const s = studioComposer.site.sections.find((x) => x.uid === 's5'); return { mark: s.review.mark, notes: s.review.notes.map((n) => [n.by, n.text.slice(0, 12), !!n.done, (n.replies || []).length]),
+      inbox: [...document.querySelectorAll('#cx-inbox [data-inbox-row]')].map((n) => n.dataset.inboxRow) }; })()""")
+    check('review, shared link: the client sees the mark, the notes and the replies, so they can answer in the link',
+          sh == {'mark': 'client', 'notes': [['Dana', 'Check the prices with the owner'[:12], True, 1], ['Dana', evil[:12], False, 0]], 'inbox': ['s5']}, str(sh))
+    # A forged link: review data is cleaned (types, lengths and counts), not trusted.
+    forged = {'sections': [{'type': 'text', 'uid': 't1', 'copy': {'en': {'heading': 'Hi'}}, 'params': {}, 'review': {'mark': 'evil', 'notes': [
+        {'id': 'bad id', 'by': 'x' * 100, 'at': 'yesterday', 'text': 'y' * 3000, 'done': 'yes', 'replies': 'nope'}] + [{'text': f'note {i}'} for i in range(60)] + [{'text': '   '}]}}]}
+    j = base64.urlsafe_b64encode(json.dumps(forged).encode()).decode().rstrip('=')
+    op.goto('about:blank'); op.goto(f'{BASE}/composer.html#j={j}'); op.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=30000)
+    fr = op.evaluate("""(() => { const r = studioComposer.site.sections[0].review || {}, n = (r.notes || [])[0] || {};
+      return { mark: r.mark === undefined, count: (r.notes || []).length, len: (n.text || '').length, by: (n.by || '').length, at: n.at, id: /^n[a-z0-9]{4,12}$/.test(n.id || ''), done: 'done' in n, replies: 'replies' in n }; })()""")
+    check('review, forged link: an unknown mark is dropped, notes are capped at 50, text at 2000 and names at 60 characters, and bad times, ids, flags and replies are cleaned',
+          fr == {'mark': True, 'count': 50, 'len': 2000, 'by': 60, 'at': 0, 'id': True, 'done': False, 'replies': False}, str(fr))
+    check('review, shared and forged links: no console errors', not oerrors, str(oerrors[:4]))
+    octx.close()
+
+
+def test_workflow(browser):
+    """v0.15: duplicate, the keyboard in the section list, the shortcuts list, quick links and the save line (D-053)."""
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); studioComposer.site.sections.find((s) => s.uid === 's5').review = { mark: 'client', notes: [{ id: 'nabcdef', by: 'Dana', at: 1, text: 'A note' }] }; studioComposer.flushHistory(); })()")
+    order = lambda: page.evaluate("studioComposer.site.sections.map((s) => s.uid)")
+    active = lambda: page.evaluate("(document.activeElement.closest('[data-sec-uid]') || {dataset: {}}).dataset.secUid || document.activeElement.id")
+    o0 = order()
+    page.locator('[data-sec-uid="s5"] [data-act=dup]').click()
+    page.wait_for_function(f"studioComposer.site.sections.length === {len(o0) + 1}", timeout=10000)
+    d = page.evaluate("""(() => { const list = studioComposer.site.sections, i = list.findIndex((s) => s.uid === 's5'), c = list[i + 1];
+      return { type: c.type, same: JSON.stringify(c.copy) === JSON.stringify(list[i].copy), uid: c.uid, review: 'review' in c, kept: !!list[i].review, selected: document.querySelector(`[data-sec-uid="${c.uid}"] [data-act=select]`).getAttribute('aria-pressed'),
+        focus: (document.activeElement.closest('[data-sec-uid]') || {dataset: {}}).dataset.secUid, preview: document.querySelectorAll('#cx-site .cx-sec--features').length,
+        fixed: [document.querySelector('[data-sec-uid=s1] [data-act=dup]').disabled, document.querySelector('[data-sec-uid=s10] [data-act=dup]').disabled] }; })()""")
+    check('duplicate: the copy comes right after the original with the same content but without its notes, is selected, focused and in the preview; the header and footer cannot be duplicated',
+          d['type'] == 'features' and d['same'] and d['uid'] != 's5' and not d['review'] and d['kept'] and d['selected'] == 'true' and d['focus'] == d['uid'] and d['preview'] == 2 and d['fixed'] == [True, True], str(d))
+    cp = d['uid']
+    page.evaluate("studioComposer.flushHistory()")
+    page.locator(f'[data-sec-uid="{cp}"] [data-act=select]').focus()
+    page.keyboard.press('Alt+ArrowUp'); k1, f1 = order(), active()
+    page.keyboard.press('ArrowDown'); f2 = active()
+    page.keyboard.press('End'); f3 = active()
+    page.keyboard.press('Home'); f4 = active()
+    check('section list keyboard: Alt+Up moves the section and keeps focus on it; Up/Down, Home and End move the focus between sections',
+          k1.index(cp) == k1.index('s5') - 1 and f1 == cp and f2 == 's5' and f3 == k1[-1] and f4 == k1[0], str([k1, f1, f2, f3, f4]))
+    page.locator('[data-sec-uid="s5"] [data-act=select]').focus()
+    page.keyboard.press('Shift+Alt+ArrowDown')
+    page.wait_for_function(f"studioComposer.site.sections.length === {len(o0) + 2}", timeout=10000)
+    k2, f5 = order(), active()
+    page.evaluate("studioComposer.flushHistory()")
+    page.keyboard.press('Delete')
+    page.wait_for_function(f"studioComposer.site.sections.length === {len(o0) + 1}", timeout=10000)
+    k3, f6, msg = order(), active(), page.locator('#status').text_content()
+    page.evaluate("studioComposer.flushHistory()")
+    page.keyboard.press('Control+z')
+    page.wait_for_function(f"studioComposer.site.sections.length === {len(o0) + 2}", timeout=10000)
+    k4 = order()
+    check('section list keyboard: Shift+Alt+Down duplicates and focuses the copy; Delete removes it, keeps focus in the list and says Undo brings it back; Ctrl+Z does',
+          k2[k2.index('s5') + 1] == f5 and f5 not in k3 and f6 in k3 and 'Undo' in (msg or '') and k4 == k2, str([k2, f5, k3, f6, msg, k4]))
+    page.locator('[data-sec-uid="s3"] [data-act=select]').focus()
+    page.keyboard.press('?')
+    o1 = page.evaluate("document.getElementById('cx-keys').open")
+    page.keyboard.press('Escape')
+    o2 = page.evaluate("[document.getElementById('cx-keys').open, (document.activeElement.closest('[data-sec-uid]') || {dataset: {}}).dataset.secUid]")
+    page.locator('#cx-title').focus(); page.keyboard.press('?')
+    o3 = page.evaluate("[document.getElementById('cx-keys').open, document.getElementById('cx-title').value.endsWith('?')]")
+    page.locator('#cx-keys-open').click()
+    rows = page.evaluate("document.querySelectorAll('#cx-keys .cx-keylist dt').length")
+    page.locator('#cx-keys button[type=submit]').click()
+    check('shortcuts: "?" opens the list of shortcuts, Escape closes it and focus returns; inside a text field "?" is typed; the Shortcuts button opens the same list',
+          o1 is True and o2 == [False, 's3'] and o3 == [False, True] and rows == 8, str([o1, o2, o3, rows]))
+    page.locator('#cx-jump a[href="#cx-quality-h"]').click()
+    jl = active()
+    page.locator('#cx-jump a[href="#cx-editor"]').click()
+    je = active()
+    check('quick links: each link at the top of the panel moves the focus to its area', jl == 'cx-quality-h' and je == 'cx-editor', str([jl, je]))
+    page.wait_for_function("/\\d\\d:\\d\\d/.test(document.getElementById('cx-saved').textContent)", timeout=5000)
+    page.evaluate("(() => { window.__set = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; })()")
+    page.locator('#cx-title').fill('Changed title')
+    page.wait_for_function("document.getElementById('cx-saved').classList.contains('is-error')", timeout=5000)
+    fail = page.evaluate("[document.getElementById('cx-saved').getAttribute('role'), document.getElementById('cx-saved').textContent]")
+    page.evaluate("Storage.prototype.setItem = window.__set")
+    page.locator('#cx-title').fill('Changed title again')
+    page.wait_for_function("!document.getElementById('cx-saved').classList.contains('is-error')", timeout=5000)
+    ok = page.evaluate("[document.getElementById('cx-saved').getAttribute('role'), document.getElementById('status').textContent, document.getElementById('cx-saved').textContent]")
+    check('save line: it says when the site was saved; when the browser refuses, it says so as an alert and asks for a site.json download; the next good save clears it',
+          fail[0] == 'alert' and 'site.json' in fail[1] and ok[0] is None and 'Saved again' in ok[1] and 'Saved in this browser' in ok[2], str([fail, ok]))
+    check('workflow: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
+
 CFG_STATE = """(() => { const s = document.querySelector('#configure'), fe = s && s.querySelector('[data-fe=studio3d]');
   const radios = s ? [...s.querySelectorAll('input[type=radio]')] : [], view = fe && fe.querySelector('canvas[aria-label], [role="img"][aria-label]');
   const ask = s && s.querySelector('a[href^="https://wa.me"]');
@@ -3124,7 +3349,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

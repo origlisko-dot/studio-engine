@@ -9,6 +9,7 @@ import { HOME, pagesOf, pageView, allSections } from './pages.js';
 import { styleOf, styleBg, STYLE_FONTS } from './styles.js';
 import { imageRef, imageFiles, refsIn } from './imageref.js';
 import { getImage } from './images.js';
+import { withoutReview } from './review.js';
 
 const STATIC_RE = /(?:^|[;\s])(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|(?:^|[;\s])import\s*['"]([^'"]+)['"]/g;
 const DYNAMIC_RE = /import\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -223,8 +224,9 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
     stored.set(ref.id, own);
   }
   const fix = (v) => (Array.isArray(v) ? v.map(fix) : v && typeof v === 'object' ? (imageRef(v) ? stored.get(v.id) || null : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fix(x)]))) : v);
+  // Review notes and marks (D-052) belong to the team, never to the published site or its site.json.
   const withPosters = (list) => list.map((s0) => {
-    const s = { ...s0, copy: fix(s0.copy || {}) };
+    const s = { ...withoutReview(s0), copy: fix(s0.copy || {}) };
     return ok(posters[s.uid]) ? { ...s, poster: { src: posters[s.uid].name, w: posters[s.uid].w, h: posters[s.uid].h } } : s;
   });
   const outSite = { ...site, sections: withPosters(site.sections), pages: (Array.isArray(site.pages) ? site.pages : []).map((p) => ({ ...p, sections: withPosters(p.sections) })) };
