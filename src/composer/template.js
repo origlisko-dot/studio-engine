@@ -225,6 +225,8 @@ export const PAGE_TEMPLATES = {
 // five pages: WhatsApp-first contact with a form, and the accessibility statement on a page of its
 // own. Every string is labelled sample copy and describes no real business.
 const localText = (uid, en, he) => ({ uid, type: 'text', params: {}, copy: { en, he } });
+// A copy of a sample section without the fields the business details fill.
+const strip = (sec, fields) => { const s = JSON.parse(JSON.stringify(sec)); for (const l of ['en', 'he']) for (const f of fields) if (s.copy && s.copy[l]) delete s.copy[l][f]; return s; };
 export const LOCAL_TEMPLATE = {
   version: 1,
   lang: 'he',
@@ -236,8 +238,8 @@ export const LOCAL_TEMPLATE = {
   url: '',
   sections: [
     { uid: 'b1', type: 'header', params: {}, copy: {
-      en: { brand: 'SAMPLE / BUSINESS', note: 'Local business template · sample text' },
-      he: { brand: 'עסק / לדוגמה', note: 'תבנית עסק מקומי · טקסט לדוגמה' } } },
+      en: { note: 'Local business template · sample text' },
+      he: { note: 'תבנית עסק מקומי · טקסט לדוגמה' } } },
     { uid: 'b2', type: 'hero3d', params: { shape: 'cylinder', material: 'satin', lighting: 'softbox', camera: 'threequarter', turntable: true }, copy: {
       en: { eyebrow: 'Sample copy', heading: 'Your service, at your door', body: 'Sample copy: one sentence on what the business does and where. Replace it with your own.' },
       he: { eyebrow: 'טקסט לדוגמה', heading: 'השירות שלכם, עד הדלת', body: 'טקסט לדוגמה: משפט אחד על מה העסק עושה ואיפה. החליפו בנוסח שלכם.' } } },
@@ -264,10 +266,17 @@ export const LOCAL_TEMPLATE = {
     { uid: 'bp2', slug: 'about', name: { en: 'About', he: 'אודות' }, description: PAGE_TEMPLATES.about.description,
       sections: PAGE_TEMPLATES.about.sections.map((s, i) => ({ ...s, uid: `ba${i + 1}` })) },
     { uid: 'bp3', slug: 'contact', name: { en: 'Contact', he: 'יצירת קשר' }, description: PAGE_TEMPLATES.contact.description,
-      sections: [{ ...SECTION_SAMPLES.contact, uid: 'bc1' }, { ...SECTION_SAMPLES.form, uid: 'bc2' }] },
+      sections: [strip({ ...SECTION_SAMPLES.contact, uid: 'bc1' }, ['whatsapp', 'phone', 'email', 'address', 'hours']), strip({ ...SECTION_SAMPLES.form, uid: 'bc2' }, ['whatsapp', 'email'])] },
     { uid: 'bp4', slug: 'accessibility', name: { en: 'Accessibility', he: 'נגישות' }, description: PAGE_TEMPLATES.accessibility.description,
-      sections: [accessSection('bx1')] },
+      sections: [strip(accessSection('bx1'), ['contactPhone', 'contactEmail'])] },
   ],
+  // v0.13 (D-046): typed once, shown wherever a section leaves the field empty. Sample values, labelled.
+  business: {
+    name: { en: 'SAMPLE / BUSINESS', he: 'עסק / לדוגמה' },
+    phone: '000-0000000', whatsapp: '000-0000000', email: SAMPLE_EMAIL,
+    address: { en: 'Sample street 1, Sample city', he: 'רחוב לדוגמה 1, עיר לדוגמה' },
+    hours: { en: 'Sun–Thu 09:00–17:00 (sample)\nFri 09:00–13:00 (sample)', he: 'א׳–ה׳ 09:00–17:00 (לדוגמה)\nו׳ 09:00–13:00 (לדוגמה)' },
+  },
 };
 
 export const TEMPLATES = { demo: DEMO_TEMPLATE, launch: LAUNCH_TEMPLATE, local: LOCAL_TEMPLATE };

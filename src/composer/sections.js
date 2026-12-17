@@ -200,6 +200,40 @@ export const SECTION_TYPES = {
   },
 };
 
+// v0.13 (D-047): every editing field has a Hebrew label, and list fields are edited as lists (one form
+// per item, with add, move and remove) instead of JSON; JSON stays available as an advanced view.
+const FIELD_HE = {
+  heading: 'כותרת', body: 'טקסט', eyebrow: 'כותרת קטנה מעל', text: 'טקסט', note: 'הערה', brand: 'שם המותג או העסק',
+  replayLabel: 'כפתור הפעלה חוזרת', label: 'תיאור לקורא מסך', button: 'כפתור', href: 'קישור (כתובת, עמוד כמו contact.html, או #עוגן; ריק = בלי)',
+  whatsapp: 'מספר וואטסאפ', whatsappText: 'הודעה ראשונה בוואטסאפ (רשות)', phone: 'טלפון', email: 'דוא״ל', address: 'כתובת', hours: 'שעות פתיחה (שורה לכל שורה)',
+  sampleLabel: 'תווית "לדוגמה"', chapters: 'פרקים (JSON)', beforeLabel: 'תווית "לפני"', afterLabel: 'תווית "אחרי"', alt: 'תיאור התמונה', handleLabel: 'תווית ידית ההשוואה',
+  cite: 'מי אמר', pauseLabel: 'כפתור עצירה', playLabel: 'כפתור הפעלה', product: 'שם המוצר (בתיאור התלת-ממד ובהודעה)',
+  optionsLabel: 'השאלה מעל האפשרויות (ריק = "בחרו גימור")', askLabel: 'כפתור (ריק = "שאלו עליו בוואטסאפ")', askText: 'ההודעה ({product} ו-{option} מתמלאים לבד; ריק = משפט רגיל)',
+  endpoint: 'או כתובת של שירות טפסים (https://…; רק אם הגדרתם ואישרתם לאן המידע הולך)', privacy: 'הודעת פרטיות ליד הכפתור (מי מקבל את הפרטים, לשם מה, שזה מרצון, והזכות לעיין ולתקן)',
+  privacyLink: 'קישור למדיניות הפרטיות המלאה (רשות)', updated: 'תאריך הבדיקה האחרונה', limitations: 'מגבלות ידועות (ריק = לא צוינו)', arrangements: 'הסדרי נגישות במקום (אם מקבלים שם קהל)',
+  contactName: 'איש או אשת קשר לנגישות', contactPhone: 'טלפון', contactEmail: 'דוא״ל', coordinator: 'רכז או רכזת נגישות (חובה מ-25 עובדים)', response: 'איך מטפלים בפניות נגישות',
+  'statement.text': 'המשפט', 'quote.text': 'הציטוט', 'story.heading': 'כותרת (רשות)', 'counter.note': 'הערה (ציינו אילו מספרים הם דוגמה)', 'text.body': 'טקסט (שורה ריקה פותחת פסקה חדשה)',
+  'form.whatsapp': 'שליחה למספר וואטסאפ (ההודעה נפתחת בוואטסאפ של המבקר)', 'form.email': 'או שליחה לדוא״ל (ההודעה נפתחת בתוכנת הדוא״ל של המבקר)', 'form.button': 'כפתור (ריק = נוסח שאומר לאן ההודעה נשלחת)',
+  'configurator.whatsapp': 'מספר וואטסאפ לכפתור "שאלו עליו" (רשות)',
+};
+const sub = (name, kind, label, labelHe, extra = {}) => ({ name, kind, label, labelHe, ...extra });
+const LISTS = {
+  'features.items': { label: 'Items', labelHe: 'פריטים', max: 6, item: [sub('title', 'text', 'Title', 'כותרת'), sub('body', 'textarea', 'Text', 'טקסט')] },
+  'specs.rows': { label: 'Rows', labelHe: 'שורות', max: 24, item: [sub('label', 'text', 'Label', 'תווית'), sub('value', 'text', 'Value', 'ערך')] },
+  'counter.items': { label: 'Figures', labelHe: 'מספרים', max: 6, item: [sub('value', 'number', 'Number', 'מספר'), sub('label', 'text', 'Label', 'תיאור'), sub('prefix', 'text', 'Before the number (₪, +)', 'לפני המספר (₪, +)'), sub('suffix', 'text', 'After the number (%, K)', 'אחרי המספר (%, K)'), sub('decimals', 'number', 'Decimal places', 'ספרות אחרי הנקודה')] },
+  'marquee.items': { label: 'Items', labelHe: 'פריטים', max: 12, itemKind: 'text', itemLabel: 'Item', itemLabelHe: 'פריט' },
+  'configurator.options': { label: 'Options', labelHe: 'אפשרויות', max: 8, item: [sub('label', 'text', 'Name', 'שם'), sub('color', 'color', 'Colour', 'צבע'), sub('material', 'select', 'Finish', 'גימור', { values: ['', ...MATERIAL_NAMES] })] },
+  'access.adjustments': { label: 'Adjustments made (keep only what is true for this site)', labelHe: 'התאמות שבוצעו (השאירו רק מה שנכון לאתר הזה)', max: 30, itemKind: 'text', multiline: true, itemLabel: 'Sentence', itemLabelHe: 'משפט' },
+};
+for (const def of Object.values(SECTION_TYPES)) {
+  for (const f of def.copy) {
+    const he = FIELD_HE[`${def.type}.${f.name}`] || FIELD_HE[f.name];
+    if (he && !f.labelHe) f.labelHe = he;
+    const list = LISTS[`${def.type}.${f.name}`];
+    if (list) Object.assign(f, { kind: 'list' }, list);
+  }
+}
+
 export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'text', 'story', 'configurator', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
 // Every page shares the home page's header and footer, so other pages cannot add their own (D-040).
 export const PAGE_SECTION_ORDER = SECTION_ORDER.filter((t) => t !== 'header' && t !== 'footer');

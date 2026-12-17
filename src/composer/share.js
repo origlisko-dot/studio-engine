@@ -66,11 +66,16 @@ function validate(o) {
   // Other pages (D-040): the same rules for their sections, plus a usable, unique address each.
   const pages = cleanPages(o.pages, cleanSections);
   const uids = new Set(); for (const s of [...sections, ...pages.flatMap((p) => p.sections)]) { while (uids.has(s.uid)) s.uid += 'x'; uids.add(s.uid); }
+  // Business details (D-046): short strings only. They become link text and, through the same checks
+  // as the sections (waNumber, telDigits, EMAIL_RE), links; nothing is fetched.
+  const one = (v, max) => (typeof v === 'string' && v.length <= max ? v : '');
+  const b = plain(o.business);
+  const business = { name: strs(b.name), address: strs(b.address), hours: strs(b.hours), phone: one(b.phone, 40), whatsapp: one(b.whatsapp, 40), email: one(b.email, 120) };
   return {
     title: strs(o.title), description: strs(o.description),
     // The site address is only written into the exported page (canonical, previews); it is never fetched.
     url: typeof o.url === 'string' && o.url.length <= 300 && /^https?:\/\/[^\s"'<>]+$/i.test(o.url.trim()) ? o.url.trim() : '',
     lang: o.lang === 'he' ? 'he' : 'en', theme: o.theme === 'light' ? 'light' : 'dark', style: STYLES.includes(o.style) ? o.style : 'studio',
-    accent: typeof o.accent === 'string' && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : '#d8fc83', sections, pages,
+    accent: typeof o.accent === 'string' && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : '#d8fc83', sections, pages, business,
   };
 }
