@@ -2,6 +2,70 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.14 (branch `v0.14`)
+
+Run on 17 Dec 2026, in the same environments as v0.13.
+
+| Run | Result |
+|---|---|
+| CI, commit 7419743 (push run 49951248320) | **success, 596/596 checks passed**: the 585 of v0.13, all still passing, and the 11 checks the `images` step had then |
+| Local, the `images` step at 83add0e | **19/19**: its 14 checks and the 5 that every run makes |
+| CI on main after merging #14 (6594d36, run 49950321484) | **success, 585/585** |
+
+What was found and fixed:
+- **The first local run failed 2 of 13 checks, both mistakes in the test.**
+  - It expected a photo's natural width to be 800 or 1600. A browser that picks an image from `srcset` reports a width scaled to the display size: 1100.
+  - The gallery check read the preview before the second description reached it. The preview follows typing about a quarter of a second later.
+- **Reviewing the code before the screenshots:**
+  - a photo up to 800 px wide was listed twice in `srcset` with the same width;
+  - a very tall photo produced a reference the site rejected, so the section stayed empty without a message;
+  - a storage failure was reported as "not an image";
+  - the browser's own "No file chosen" text sat next to the thumbnail of the chosen photo.
+- **Screenshots of the composer in Hebrew:**
+  - the phone preview kept the desktop layout and type sizes (D-050);
+  - a click in the preview un-pressed both device buttons;
+  - a new image section started without any text, unlike every other section.
+
+What the `images` step covers:
+- **The photo field:**
+  - a 2400 × 1600 photo is stored as 1600 × 1067;
+  - the page gives the photo width, height, lazy loading and a blob preview;
+  - the field shows a thumbnail, the file name and size, and the button in the composer's language;
+  - focus returns to the field.
+- **Quality check:**
+  - a photo without a description fails, and passes once described;
+  - an empty image section is a warning;
+  - the layout puts the photo beside the text.
+- **Gallery:**
+  - it starts with three marked places;
+  - one place can be removed;
+  - two photos are added with descriptions, and a 1200 × 900 photo keeps its size.
+- **Reloading:** after the composer is reloaded, the photos come back from the browser's store.
+- **The store and the references:**
+  - a 640 px photo gets no second copy;
+  - a 1000 × 5000 photo is capped at 2400 px tall;
+  - a broken file is refused with its own code;
+  - five forged references are rejected;
+  - a JPEG saved sideways with EXIF orientation 6 is stored upright (1200 × 900 becomes 900 × 1200).
+- **The phone preview:**
+  - the photo goes under the text;
+  - the gallery, features, call to action and figures change from 3, 3, 2 and 2 columns to 2, 1, 1 and 1;
+  - headings drop from their desktop size to 30 px or less;
+  - "Mobile" stays pressed after a click in the preview.
+- **Export:** each photo ships at full size and as an 800 px copy, and the HTML has `srcset`, size and lazy loading. The exported site loads the photos from its own `assets/` folder, with no failed requests.
+- **Shared link, another browser profile:** the composer marks the three photos as missing and the check fails. The export leaves them out, with no reference to them.
+
+Screenshots (kept locally, not in the repository): the photo field before and after choosing, the About page with its photo place and with a photo, a new gallery, the gallery editor and page, and the phone preview.
+
+## Not verified (v0.14)
+- **Browsers:** real phones, Safari and Firefox were not tested. Fallbacks for browsers without `OffscreenCanvas` or WebP encoding are written but not run.
+- **Photos:**
+  - iPhone HEIC files were not tried;
+  - large camera photos (12 to 48 MP) were not measured for time or memory. The tests use generated images.
+- **Screen readers:** the file input behind its button was not tried with one.
+- **Phone preview:** heights that follow the window (the 3D hero's 70vh) still use the window's height.
+- **Hebrew:** the new labels and messages have not been proofread.
+
 ## v0.13 (branch `v0.13`)
 
 Run on 17 Dec 2026, in the same environments as v0.12.

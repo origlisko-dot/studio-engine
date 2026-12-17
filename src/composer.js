@@ -10,6 +10,8 @@ import { encodeSite, decodeSite } from './composer/share.js';
 import { auditSite, mergeAudits, reportHtml, adjustmentsFrom } from './composer/audit.js';
 import { HOME, MAX_PAGES, pagesOf, pageView, nameOf, slugify, slugProblem, freeSlug, cleanPages, pageOfSection, allSections } from './composer/pages.js';
 import { styleOf } from './composer/styles.js';
+import { addImage, imageUrls } from './composer/images.js';
+import { imageRef } from './composer/imageref.js';
 import { VERSION } from './registry.js';
 import { initControls } from './controls.js';
 import { t } from './i18n.js';
@@ -104,7 +106,7 @@ function viewItems() {
 }
 function mountItem(it, before) {
   const part = it.key === PAGEHEAD ? renderPageHead(it.view.pageName, site.lang)
-    : renderSection(it.sec, site.lang, { preview: true, business: site.business, ...(it.sec.type === 'header' ? { nav: it.view.nav } : {}) });
+    : renderSection(it.sec, site.lang, { preview: true, business: site.business, imageUrls, ...(it.sec.type === 'header' ? { nav: it.view.nav } : {}) });
   parts.set(it.key, part);
   preview().insertBefore(part.el, before || null);
   if (it.shared) part.el.dataset.shared = 'true';
@@ -378,6 +380,42 @@ function field(label, ctrl, id) { return h('div', { class: 'cx-field' }, h('labe
 const labelOf = (f) => (L() === 'he' && f.labelHe ? f.labelHe : f.label);
 
 /**
+ * An image field (D-049). The browser's own file input does the choosing (keyboard and screen readers
+ * know it). It is visually hidden behind a label styled as a button, in the composer's language,
+ * because its own text ("No file chosen") would contradict the thumbnail. A chosen file is resized and
+ * stored on this device (images.js); `onChange` receives the reference, or undefined when the image is
+ * removed. `inherited`: the image shown comes from the English page.
+ */
+function imageInput(id, value, onChange, inherited = false) {
+  const ref = imageRef(value);
+  const thumb = h('img', { class: 'cx-imgfield__thumb', alt: '', hidden: true });
+  const note = h('small', { class: 'cx-hint', id: `${id}-note` });
+  const file = h('input', { id, type: 'file', accept: 'image/*', class: 'cx-sr', 'aria-describedby': `${id}-note`, 'data-image-input': '' });
+  const pick = h('label', { for: id, class: 'cx-btn' }, T(!ref ? 'cx.imgChoose' : inherited ? 'cx.imgOwn' : 'cx.imgReplace'));
+  const remove = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-image-remove': '', hidden: !ref || inherited }, T('cx.imgRemove'));
+  const from = inherited ? `${T('cx.imgInherited')} · ` : '';
+  note.textContent = ref ? `${from}${ref.w} × ${ref.h}` : T('cx.imgHint');
+  if (ref) {
+    imageUrls(ref).then((u) => {
+      if (!u) { note.textContent = T('cx.imgMissingHere'); return; }
+      thumb.src = u.src; thumb.hidden = false;
+      if (u.name) note.textContent = `${from}${u.name} · ${ref.w} × ${ref.h}`;
+    });
+  }
+  file.addEventListener('change', async () => {
+    const f = file.files && file.files[0]; if (!f) return;
+    note.textContent = T('cx.imgWorking');
+    try { const r = await addImage(f); onChange(r); page.report(`${T('cx.imgAdded')} (${r.w} × ${r.h})`); }
+    catch (e) {
+      const msg = T(e && e.code === 'big' ? 'cx.imgBig' : e && e.code === 'store' ? 'cx.imgStore' : 'cx.imgBad');
+      note.textContent = msg; page.report(msg);
+    }
+  });
+  remove.addEventListener('click', () => { onChange(undefined); page.report(T('cx.imgRemoved')); });
+  return h('div', { class: 'cx-imgfield' }, h('div', { class: 'cx-imgfield__row' }, thumb, h('div', { class: 'cx-imgfield__ctl' }, file, pick, remove)), note);
+}
+
+/**
  * A list field (D-047): one small form per item, with move, remove and add, in the language being
  * edited. JSON stays available under "Advanced". Typing changes the item in place; adding, moving or
  * removing an item renders the editor again and puts focus back on the matching control.
@@ -420,6 +458,14 @@ function listEditor(sec, f, cur) {
     for (const sf of subs) {
       const id = `cx-${sec.uid}-${f.name}-${lang}-${i}${sf.name ? `-${sf.name}` : ''}`;
       const val = sf.name ? (it && typeof it === 'object' ? it[sf.name] : undefined) : it;
+      if (sf.kind === 'image') {
+        li.append(field(L() === 'he' && sf.labelHe ? sf.labelHe : sf.label, imageInput(id, val, (r) => {
+          const n = [...items], o = { ...(n[i] && typeof n[i] === 'object' ? n[i] : {}) };
+          if (r) o[sf.name] = r; else delete o[sf.name];
+          n[i] = o; set(n, `[data-item="${i}"] input[type=file]`);
+        }), id));
+        continue;
+      }
       let inp;
       if (sf.kind === 'select') { inp = h('select', { id }, ...sf.values.map((v) => h('option', { value: v }, v || '—'))); inp.value = val ?? ''; }
       else if (sf.kind === 'color') { inp = h('input', { id, type: 'color' }); inp.value = /^#[0-9a-f]{6}$/i.test(val || '') ? val : '#888888'; }
@@ -505,6 +551,24 @@ function copyEditor(sec) {
   for (const f of def.copy) {
     const id = `cx-${sec.uid}-${f.name}-${editLang}`;
     if (f.kind === 'list') { box.append(listEditor(sec, f, cur)); continue; }
+    if (f.kind === 'image') {
+      // The Hebrew page shows the English image until it gets its own (D-049).
+      const own = cur[f.name], en = editLang !== 'en' && sec.copy.en ? sec.copy.en[f.name] : undefined;
+      box.append(field(labelOf(f), imageInput(id, own || en, (r) => {
+        if (r) cur[f.name] = r; else delete cur[f.name];
+        renderEditor(); changed(sec.uid, true);
+        const n = document.getElementById(id); if (n) n.focus();
+      }, !imageRef(own) && !!imageRef(en)), id));
+      continue;
+    }
+    if (f.kind === 'select') {
+      const sel = h('select', { id, 'data-copy': f.name, 'data-lang': editLang }, ...f.values.map((v) => h('option', { value: v }, f.valueLabels && f.valueLabels[v] ? f.valueLabels[v][L() === 'he' ? 1 : 0] : v)));
+      const enV = sec.copy.en && sec.copy.en[f.name];
+      sel.value = f.values.includes(cur[f.name]) ? cur[f.name] : f.values.includes(enV) ? enV : f.values[0];
+      sel.addEventListener('change', () => { cur[f.name] = sel.value; changed(sec.uid, true); });
+      box.append(field(labelOf(f), sel, id));
+      continue;
+    }
     let ctrl;
     if (f.kind === 'json') {
       const err = h('span', { class: 'cx-err', hidden: true }, T('cx.badjson'));
@@ -710,9 +774,14 @@ function wireSettings() {
     const next = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); next.pages = cleanPages(next.pages);
     loadSite(next, T('cx.resetDone'));
   });
-  for (const b of document.querySelectorAll('[data-device]')) b.addEventListener('click', () => {
-    document.querySelectorAll('[data-device]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  // Only the two buttons: the frame carries data-device too, and a click in the preview must not press it.
+  const deviceButtons = document.querySelectorAll('.cx-devices [data-device]');
+  for (const b of deviceButtons) b.addEventListener('click', () => {
+    deviceButtons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     $('cx-frame').dataset.device = b.dataset.device;
+    // The window stays wide, so the site's wide-screen rules would still match: data-narrow turns them off
+    // inside the frame and turns the phone rules on (site.css), so the preview shows the phone layout.
+    $('cx-frame').toggleAttribute('data-narrow', b.dataset.device === 'mobile');
   });
   $('cx-export').addEventListener('click', async () => {
     const btn = $('cx-export'); btn.disabled = true; page.report(T('cx.exporting'));

@@ -3,6 +3,7 @@
 import { SECTION_TYPES, configOptions, LINK_RE } from './sections.js';
 import { accentVars } from './color.js';
 import { styleOf } from './styles.js';
+import { imageRef, imageFiles } from './imageref.js';
 import { h } from '../core.js';
 
 // Literal paths so an exported site only ships the modules its sections use (the exporter
@@ -29,7 +30,8 @@ export const PAGE_UI = {
     errHead: 'Please check these fields:', errName: 'Enter your name.', errPhone: 'Enter a phone number we can call back.', errEmail: 'Enter a valid email address, or leave it empty.', errMessage: 'Write your message.',
     privacyLink: 'Privacy policy', intro: 'New inquiry from the website', hp: 'Leave this field empty', notSet: 'This form is not set up yet: add a WhatsApp number, an email address or a form service address.',
     previewOpen: 'Preview only. In the exported site this opens', previewPost: 'Preview only. In the exported site the details are sent to',
-    cfgLegend: 'Choose a finish', cfgChosen: 'Selected', cfgAsk: 'Ask about this one on WhatsApp', cfgText: 'Hello, I would like details about {product}: {option}.' },
+    cfgLegend: 'Choose a finish', cfgChosen: 'Selected', cfgAsk: 'Ask about this one on WhatsApp', cfgText: 'Hello, I would like details about {product}: {option}.',
+    imgEmpty: 'Choose an image for this section in the editor.', imgMissing: 'This image is not on this device (it came in a shared link). Choose it again here.' },
   he: { skip: 'דילוג לתוכן העיקרי', statement: 'הצהרת נגישות', updated: 'עודכן לאחרונה:', adjustments: 'התאמות הנגישות באתר', limitations: 'מגבלות ידועות', arrangements: 'הסדרי נגישות במקום', contact: 'פנייה בנושא נגישות', phone: 'טלפון:', email: 'דוא״ל:', coordinator: 'רכז/ת נגישות:', view3d: 'תצוגה בתלת-ממד',
     whatsapp: 'וואטסאפ', call: 'חיוג', mail: 'דוא״ל', address: 'כתובת', directions: 'ניווט:', hours: 'שעות פתיחה', nav: 'עמודי האתר',
     fName: 'שם', fPhone: 'טלפון', fEmail: 'דוא״ל', fMessage: 'הודעה', required: '(חובה)', optional: '(רשות)',
@@ -37,7 +39,8 @@ export const PAGE_UI = {
     errHead: 'נא לבדוק את השדות האלה:', errName: 'נא לכתוב שם.', errPhone: 'נא לכתוב מספר טלפון לחזרה.', errEmail: 'נא לכתוב כתובת דוא״ל תקינה, או להשאיר ריק.', errMessage: 'נא לכתוב את ההודעה.',
     privacyLink: 'מדיניות פרטיות', intro: 'פנייה חדשה מהאתר', hp: 'נא להשאיר שדה זה ריק', notSet: 'הטופס עדיין לא מוגדר: הוסיפו מספר וואטסאפ, כתובת דוא״ל או כתובת של שירות טפסים.',
     previewOpen: 'תצוגה מקדימה בלבד. באתר המיוצא זה פותח את', previewPost: 'תצוגה מקדימה בלבד. באתר המיוצא הפרטים נשלחים אל',
-    cfgLegend: 'בחרו גימור', cfgChosen: 'נבחר', cfgAsk: 'שאלו עליו בוואטסאפ', cfgText: 'שלום, אשמח לפרטים על {product}: {option}.' },
+    cfgLegend: 'בחרו גימור', cfgChosen: 'נבחר', cfgAsk: 'שאלו עליו בוואטסאפ', cfgText: 'שלום, אשמח לפרטים על {product}: {option}.',
+    imgEmpty: 'בחרו תמונה למקטע הזה בעורך.', imgMissing: 'התמונה הזו לא נמצאת במכשיר הזה (היא הגיעה בקישור שיתוף). בחרו אותה שוב כאן.' },
 };
 export const STATEMENT_ID = 'accessibility';
 export const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;
@@ -167,6 +170,25 @@ export function renderSection(sec, lang, opts = {}) {
     if (c.body) box.append(h('p', { class: 'cx-body' }, txt(c.body)));
     return box.childNodes.length ? box : null;
   };
+  // An image from a section's copy (D-049): sized (nothing moves when it loads), lazy, with an 800 px copy
+  // for phones. The composer shows the stored file. The static copy keeps the addresses in data-static-*
+  // (renderStatic() renames them), so building it does not request files that exist only in the export.
+  const picture = (value, alt, sizes) => {
+    const ref = imageRef(value); if (!ref) return null;
+    const f = imageFiles(ref);
+    const img = h('img', { class: 'cx-img', alt: alt || '', width: String(ref.w), height: String(ref.h), loading: 'lazy', decoding: 'async', sizes });
+    if (opts.preview) {
+      img.dataset.img = ref.id;
+      if (typeof opts.imageUrls === 'function') {
+        opts.imageUrls(ref).then((u) => {
+          if (u) { img.srcset = u.srcset; img.src = u.src; }
+          else img.replaceWith(h('div', { class: 'cx-img-missing', role: 'img', 'aria-label': alt || '', 'data-img': ref.id }, ui.imgMissing));
+        });
+      }
+    } else if (opts.static) { img.setAttribute('data-static-srcset', f.srcset); img.setAttribute('data-static-src', f.full); }
+    else { img.srcset = f.srcset; img.src = f.full; }
+    return img;
+  };
   // handle: the mounted component; onMounted: run after it mounts (the configurator re-applies a choice made while it loaded).
   let slot = null, headEl = null, handle = null, onMounted = null;
   switch (sec.type) {
@@ -201,6 +223,27 @@ export function renderSection(sec, lang, opts = {}) {
     }
     case 'quote': {
       inner.append(h('figure', { class: 'cx-quote' }, h('blockquote', {}, h('p', {}, txt(c.text))), c.cite ? h('figcaption', {}, txt(c.cite)) : ''));
+      break;
+    }
+    case 'image': {
+      // A photo (D-049), wide under the text or beside it. An exported page shows no empty figure.
+      const layout = ['wide', 'start', 'end'].includes(c.layout) ? c.layout : 'wide';
+      const img = picture(c.image, txt(c.alt), layout === 'wide' ? '(min-width: 1180px) 1100px, 100vw' : '(min-width: 860px) 50vw, 100vw');
+      const fig = img || opts.preview ? h('figure', { class: 'cx-figure' }, img || h('div', { class: 'cx-img-empty' }, ui.imgEmpty), txt(c.caption).trim() ? h('figcaption', {}, txt(c.caption)) : '') : null;
+      const hd = head();
+      if (layout === 'wide') { if (hd) inner.append(hd); if (fig) inner.append(fig); }
+      else inner.append(h('div', { class: `cx-split cx-split--${layout}` }, h('div', { class: 'cx-split__text' }, ...(hd ? [hd] : [])), ...(fig ? [fig] : [])));
+      break;
+    }
+    case 'gallery': {
+      const hd = head(); if (hd) inner.append(hd);
+      const ul = h('ul', { class: 'cx-gallery' });
+      for (const it of (Array.isArray(c.items) ? c.items : []).slice(0, 12)) {
+        const img = picture(it && it.image, txt(it && it.alt), '(min-width: 860px) 33vw, 50vw');
+        if (!img && !opts.preview) continue;
+        ul.append(h('li', {}, h('figure', { class: 'cx-figure' }, img || h('div', { class: 'cx-img-empty' }, ui.imgEmpty), txt(it && it.caption).trim() ? h('figcaption', {}, txt(it.caption)) : '')));
+      }
+      if (ul.childNodes.length) inner.append(ul);
       break;
     }
     case 'text': {
@@ -589,7 +632,7 @@ export function renderSite(root, site, opts = {}) {
 export function renderStatic(site, lang) {
   const root = document.createElement('main');
   const ctl = renderSite(root, site, { lang, static: true, skipLink: true });
-  const html = root.innerHTML.replace(/ data-static-src="/g, ' src="');
+  const html = root.innerHTML.replace(/ data-static-src="/g, ' src="').replace(/ data-static-srcset="/g, ' srcset="');
   ctl.destroy();
   return html;
 }

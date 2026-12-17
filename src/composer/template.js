@@ -167,6 +167,14 @@ export const SECTION_SAMPLES = {
     he: { heading: 'שלחו לנו הודעה', body: 'טקסט לדוגמה: כתבו מתי אתם עונים, למשל תוך יום עבודה אחד.',
       privacy: 'הודעה לדוגמה, להחלפה: [שם העסק] מקבל את הפרטים שתשלחו כאן כדי לחזור אליכם. מסירת הפרטים היא מרצון; בלעדיהם לא נוכל לחזור אליכם. איננו מעבירים אותם לאף גורם אחר. אפשר לבקש לעיין בפרטים שלכם שנמצאים אצלנו ולתקן אותם: [טלפון או דוא״ל].' } } },
   text: textSample('t1', { heading: 'Sample heading', body: 'Sample copy. Write a paragraph here; an empty line starts a new one.' }, { heading: 'כותרת לדוגמה', body: 'טקסט לדוגמה. כתבו כאן פסקה; שורה ריקה פותחת פסקה חדשה.' }),
+  // v0.14 (D-049): photo sections come without photos. The composer shows each empty place, and the
+  // quality check reports them and the sample copy until real photos and words replace them.
+  image: { uid: 'i1', type: 'image', params: {}, copy: {
+    en: { heading: 'Sample heading', body: 'Sample copy: a sentence about what the photo shows. Choose a real photo that you have the right to use.', alt: '', layout: 'end' },
+    he: { heading: 'כותרת לדוגמה', body: 'טקסט לדוגמה: משפט על מה שרואים בתמונה. בחרו תמונה אמיתית שמותר לכם להשתמש בה.' } } },
+  gallery: { uid: 'i2', type: 'gallery', params: {}, copy: {
+    en: { heading: 'Our work (sample)', items: [{}, {}, {}] },
+    he: { heading: 'מהעבודה שלנו (לדוגמה)', items: [{}, {}, {}] } } },
   contact: { uid: 'c1', type: 'contact', params: {}, copy: {
     en: { heading: 'Contact', body: 'Sample copy: how to reach the business. Replace every detail below with real, checked details.', whatsapp: '000-0000000', whatsappText: 'Hello, I have a question about…', phone: '000-0000000', email: SAMPLE_EMAIL, address: 'Sample street 1, Sample city', hours: 'Sun–Thu 09:00–17:00 (sample)\nFri 09:00–13:00 (sample)' },
     he: { heading: 'יצירת קשר', body: 'טקסט לדוגמה: איך יוצרים קשר עם העסק. החליפו כל פרט למטה בפרטים אמיתיים ובדוקים.', whatsappText: 'שלום, יש לי שאלה לגבי…', address: 'רחוב לדוגמה 1, עיר לדוגמה', hours: 'א׳–ה׳ 09:00–17:00 (לדוגמה)\nו׳ 09:00–13:00 (לדוגמה)' } } },
@@ -264,7 +272,12 @@ export const LOCAL_TEMPLATE = {
       sections: [{ ...PAGE_TEMPLATES.services.sections[0], uid: 'bs1' },
         localText('bs2', { heading: 'Where we work (sample)', body: 'Sample copy: list the towns and neighbourhoods you actually serve, and your hours.' }, { heading: 'איפה אנחנו עובדים (לדוגמה)', body: 'טקסט לדוגמה: פרטו את הערים והשכונות שבהן אתם נותנים שירות בפועל, ואת שעות הפעילות.' })] },
     { uid: 'bp2', slug: 'about', name: { en: 'About', he: 'אודות' }, description: PAGE_TEMPLATES.about.description,
-      sections: PAGE_TEMPLATES.about.sections.map((s, i) => ({ ...s, uid: `ba${i + 1}` })) },
+      sections: [{ ...PAGE_TEMPLATES.about.sections[0], uid: 'ba1' },
+        // v0.14 (D-049): a place for a real photo of the team; the composer shows it as "choose an image" until then.
+        { uid: 'ba3', type: 'image', params: {}, copy: {
+          en: { heading: 'Our team (sample)', body: 'Sample copy: a sentence about the people who come to your door. Add a real photo of the team, with their permission.', alt: '', layout: 'end' },
+          he: { heading: 'הצוות שלנו (לדוגמה)', body: 'טקסט לדוגמה: משפט על האנשים שמגיעים אליכם. הוסיפו תמונה אמיתית של הצוות, באישורם.' } } },
+        { ...PAGE_TEMPLATES.about.sections[1], uid: 'ba2' }] },
     { uid: 'bp3', slug: 'contact', name: { en: 'Contact', he: 'יצירת קשר' }, description: PAGE_TEMPLATES.contact.description,
       sections: [strip({ ...SECTION_SAMPLES.contact, uid: 'bc1' }, ['whatsapp', 'phone', 'email', 'address', 'hours']), strip({ ...SECTION_SAMPLES.form, uid: 'bc2' }, ['whatsapp', 'email'])] },
     { uid: 'bp4', slug: 'accessibility', name: { en: 'Accessibility', he: 'נגישות' }, description: PAGE_TEMPLATES.accessibility.description,

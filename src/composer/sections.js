@@ -134,6 +134,26 @@ export const SECTION_TYPES = {
     copy: [{ name: 'text', kind: 'textarea', label: 'Quote' }, { name: 'cite', kind: 'text', label: 'Who said it' }],
     copyParams: [], toParams: () => ({}),
   },
+  // v0.14 (D-049): photos. The composer resizes a chosen file and keeps it on this device; the site
+  // stores a reference ({id, w, h, ext}) and the export writes the files to assets/.
+  image: {
+    type: 'image', label: 'Image', labelHe: 'תמונה', component: null,
+    copy: [
+      { name: 'heading', kind: 'text', label: 'Heading (optional)' },
+      { name: 'body', kind: 'textarea', label: 'Text (optional)' },
+      { name: 'image', kind: 'image', label: 'Image' },
+      { name: 'alt', kind: 'text', label: 'What the image shows, for screen readers (required)' },
+      { name: 'caption', kind: 'text', label: 'Caption under the image (optional)' },
+      { name: 'layout', kind: 'select', label: 'Layout', values: ['wide', 'start', 'end'],
+        valueLabels: { wide: ['Wide, under the text', 'רחבה, מתחת לטקסט'], start: ['Beside the text, before it', 'ליד הטקסט, לפניו'], end: ['Beside the text, after it', 'ליד הטקסט, אחריו'] } },
+    ],
+    copyParams: [], toParams: () => ({}),
+  },
+  gallery: {
+    type: 'gallery', label: 'Gallery', labelHe: 'גלריה', component: null,
+    copy: [{ name: 'heading', kind: 'text', label: 'Heading' }, { name: 'items', kind: 'json', label: 'Images' }],
+    copyParams: [], toParams: () => ({}),
+  },
   // v0.9 (D-040): plain text, for pages such as About. An empty line starts a new paragraph.
   text: {
     type: 'text', label: 'Text', labelHe: 'טקסט', component: null,
@@ -215,6 +235,7 @@ const FIELD_HE = {
   'statement.text': 'המשפט', 'quote.text': 'הציטוט', 'story.heading': 'כותרת (רשות)', 'counter.note': 'הערה (ציינו אילו מספרים הם דוגמה)', 'text.body': 'טקסט (שורה ריקה פותחת פסקה חדשה)',
   'form.whatsapp': 'שליחה למספר וואטסאפ (ההודעה נפתחת בוואטסאפ של המבקר)', 'form.email': 'או שליחה לדוא״ל (ההודעה נפתחת בתוכנת הדוא״ל של המבקר)', 'form.button': 'כפתור (ריק = נוסח שאומר לאן ההודעה נשלחת)',
   'configurator.whatsapp': 'מספר וואטסאפ לכפתור "שאלו עליו" (רשות)',
+  image: 'תמונה', caption: 'כיתוב מתחת לתמונה (רשות)', layout: 'פריסה', 'image.heading': 'כותרת (רשות)', 'image.body': 'טקסט (רשות)', 'image.alt': 'מה רואים בתמונה, לקורא מסך (חובה)',
 };
 const sub = (name, kind, label, labelHe, extra = {}) => ({ name, kind, label, labelHe, ...extra });
 const LISTS = {
@@ -223,6 +244,8 @@ const LISTS = {
   'counter.items': { label: 'Figures', labelHe: 'מספרים', max: 6, item: [sub('value', 'number', 'Number', 'מספר'), sub('label', 'text', 'Label', 'תיאור'), sub('prefix', 'text', 'Before the number (₪, +)', 'לפני המספר (₪, +)'), sub('suffix', 'text', 'After the number (%, K)', 'אחרי המספר (%, K)'), sub('decimals', 'number', 'Decimal places', 'ספרות אחרי הנקודה')] },
   'marquee.items': { label: 'Items', labelHe: 'פריטים', max: 12, itemKind: 'text', itemLabel: 'Item', itemLabelHe: 'פריט' },
   'configurator.options': { label: 'Options', labelHe: 'אפשרויות', max: 8, item: [sub('label', 'text', 'Name', 'שם'), sub('color', 'color', 'Colour', 'צבע'), sub('material', 'select', 'Finish', 'גימור', { values: ['', ...MATERIAL_NAMES] })] },
+  'gallery.items': { label: 'Images', labelHe: 'תמונות', max: 12, itemLabel: 'Image', itemLabelHe: 'תמונה',
+    item: [sub('image', 'image', 'Image', 'תמונה'), sub('alt', 'text', 'What the image shows (required)', 'מה רואים בתמונה (חובה)'), sub('caption', 'text', 'Caption (optional)', 'כיתוב (רשות)')] },
   'access.adjustments': { label: 'Adjustments made (keep only what is true for this site)', labelHe: 'התאמות שבוצעו (השאירו רק מה שנכון לאתר הזה)', max: 30, itemKind: 'text', multiline: true, itemLabel: 'Sentence', itemLabelHe: 'משפט' },
 };
 for (const def of Object.values(SECTION_TYPES)) {
@@ -234,6 +257,6 @@ for (const def of Object.values(SECTION_TYPES)) {
   }
 }
 
-export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'text', 'story', 'configurator', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
+export const SECTION_ORDER = ['header', 'hero3d', 'statement', 'text', 'image', 'gallery', 'story', 'configurator', 'features', 'specs', 'quote', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
 // Every page shares the home page's header and footer, so other pages cannot add their own (D-040).
 export const PAGE_SECTION_ORDER = SECTION_ORDER.filter((t) => t !== 'header' && t !== 'footer');

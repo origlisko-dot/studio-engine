@@ -112,3 +112,10 @@
 /* v0.13: Hebrew in the composer itself: no monospace, no letter spacing in labels and headings; text fields in a sans font */
 :root[dir=rtl] .cx-field>span,:root[dir=rtl] .cx-field>label,:root[dir=rtl] .cx-bh,:root[dir=rtl] .cx-listed legend{font-family:Arial,Helvetica,sans-serif;letter-spacing:normal;text-transform:none;font-size:12px}
 .cx-field textarea[dir=rtl]{font-family:Arial,Helvetica,sans-serif;font-size:14px}
+/* v0.14 (D-049): image fields */
+.cx-imgfield{display:grid;gap:6px}
+.cx-imgfield__row{display:flex;gap:10px;align-items:center}
+.cx-imgfield__thumb{width:84px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:none}
+.cx-imgfield__ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0;position:relative}
+.cx-imgfield__ctl label.cx-btn{display:inline-block;line-height:1.2}
+.cx-imgfield input[type=file]:focus-visible+label{outline:2px solid var(--accent);outline-offset:3px}
