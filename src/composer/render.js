@@ -31,7 +31,7 @@ export const PAGE_UI = {
     privacyLink: 'Privacy policy', intro: 'New inquiry from the website', hp: 'Leave this field empty', notSet: 'This form is not set up yet: add a WhatsApp number, an email address or a form service address.',
     previewOpen: 'Preview only. In the exported site this opens', previewPost: 'Preview only. In the exported site the details are sent to',
     cfgLegend: 'Choose a finish', cfgChosen: 'Selected', cfgAsk: 'Ask about this one on WhatsApp', cfgText: 'Hello, I would like details about {product}: {option}.',
-    imgEmpty: 'Choose an image for this section in the editor.', imgMissing: 'This image is not on this device (it came in a shared link). Choose it again here.' },
+    imgEmpty: 'Choose an image for this section in the editor.', imgMissing: 'This image is not on this device (it came in a shared link, or in a file without photos). Open the project file that has it, or choose it again.' },
   he: { skip: 'דילוג לתוכן העיקרי', statement: 'הצהרת נגישות', updated: 'עודכן לאחרונה:', adjustments: 'התאמות הנגישות באתר', limitations: 'מגבלות ידועות', arrangements: 'הסדרי נגישות במקום', contact: 'פנייה בנושא נגישות', phone: 'טלפון:', email: 'דוא״ל:', coordinator: 'רכז/ת נגישות:', view3d: 'תצוגה בתלת-ממד',
     whatsapp: 'וואטסאפ', call: 'חיוג', mail: 'דוא״ל', address: 'כתובת', directions: 'ניווט:', hours: 'שעות פתיחה', nav: 'עמודי האתר',
     fName: 'שם', fPhone: 'טלפון', fEmail: 'דוא״ל', fMessage: 'הודעה', required: '(חובה)', optional: '(רשות)',
@@ -40,7 +40,7 @@ export const PAGE_UI = {
     privacyLink: 'מדיניות פרטיות', intro: 'פנייה חדשה מהאתר', hp: 'נא להשאיר שדה זה ריק', notSet: 'הטופס עדיין לא מוגדר: הוסיפו מספר וואטסאפ, כתובת דוא״ל או כתובת של שירות טפסים.',
     previewOpen: 'תצוגה מקדימה בלבד. באתר המיוצא זה פותח את', previewPost: 'תצוגה מקדימה בלבד. באתר המיוצא הפרטים נשלחים אל',
     cfgLegend: 'בחרו גימור', cfgChosen: 'נבחר', cfgAsk: 'שאלו עליו בוואטסאפ', cfgText: 'שלום, אשמח לפרטים על {product}: {option}.',
-    imgEmpty: 'בחרו תמונה למקטע הזה בעורך.', imgMissing: 'התמונה הזו לא נמצאת במכשיר הזה (היא הגיעה בקישור שיתוף). בחרו אותה שוב כאן.' },
+    imgEmpty: 'בחרו תמונה למקטע הזה בעורך.', imgMissing: 'התמונה הזו לא נמצאת במכשיר הזה (היא הגיעה בקישור שיתוף, או בקובץ בלי תמונות). פתחו את קובץ הפרויקט שבו היא נמצאת, או בחרו אותה שוב.' },
 };
 export const STATEMENT_ID = 'accessibility';
 export const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;

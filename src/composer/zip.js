@@ -1,5 +1,5 @@
-// Minimal ZIP writer (store method, no compression). No dependencies.
-// Produces a standard archive that unzip / Finder / Explorer open: local headers, central
+// Minimal ZIP writer (store method, no compression) and reader. No dependencies.
+// The writer produces a standard archive that unzip / Finder / Explorer open: local headers, central
 // directory, end record, CRC-32 per file, UTF-8 names (general purpose flag bit 11).
 
 let CRC_TABLE = null;
@@ -54,5 +54,79 @@ export function zipFiles(files, date = new Date()) {
   const all = [...chunks, ...central, new Uint8Array(end.buffer)];
   const out = new Uint8Array(all.reduce((n, c) => n + c.length, 0));
   let p = 0; for (const c of all) { out.set(c, p); p += c.length; }
+  return out;
+}
+
+// Reading (v0.16, D-054), for project files: only what opening one needs. Entries are stored or deflated
+// (a project zipped again by Explorer or Finder is deflated), and each is checked against its CRC-32.
+// Encrypted, split and ZIP64 archives are refused. The file is read in slices, so a large project is
+// never held in memory whole, and an entry is read only when it is asked for.
+const zipError = (code = 'bad') => Object.assign(new Error(`zip: ${code}`), { code });
+
+/**
+ * The files in a ZIP archive, from its central directory (folders are left out). `read(max)` returns an
+ * entry's bytes, or throws an error with code 'big' (larger than max), 'bad' (not readable) or 'damaged'.
+ * @param {Blob} blob
+ * @param {{maxEntries?: number}} [opts]
+ * @returns {Promise<{name:string, size:number, read:(max?:number)=>Promise<Uint8Array>}[]>}
+ */
+export async function readZip(blob, { maxEntries = 5000 } = {}) {
+  const tailLen = Math.min(blob.size, 22 + 0xffff);
+  if (tailLen < 22) throw zipError();
+  const tailAt = blob.size - tailLen, tail = new DataView(await blob.slice(tailAt).arrayBuffer());
+  // The end record is the last 22 bytes, or earlier when the archive has a comment.
+  let e = -1;
+  for (let i = tailLen - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw zipError();
+  const count = tail.getUint16(e + 10, true), cdSize = tail.getUint32(e + 12, true), cdAt = tail.getUint32(e + 16, true);
+  if (tail.getUint16(e + 4, true) || tail.getUint16(e + 6, true) || count === 0xffff || cdSize === 0xffffffff || cdAt === 0xffffffff) throw zipError();
+  if (count > maxEntries || cdAt + cdSize > tailAt + e) throw zipError();
+  const cd = new Uint8Array(await blob.slice(cdAt, cdAt + cdSize).arrayBuffer()), v = new DataView(cd.buffer);
+  const dec = new TextDecoder(), out = [];
+  let p = 0;
+  for (let n = 0; n < count; n++) {
+    if (p + 46 > cd.length || v.getUint32(p, true) !== 0x02014b50) throw zipError();
+    const flags = v.getUint16(p + 8, true), method = v.getUint16(p + 10, true), crc = v.getUint32(p + 16, true);
+    const csize = v.getUint32(p + 20, true), size = v.getUint32(p + 24, true), at = v.getUint32(p + 42, true);
+    const nlen = v.getUint16(p + 28, true), next = p + 46 + nlen + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    if (next > cd.length) throw zipError();
+    const name = dec.decode(cd.subarray(p + 46, p + 46 + nlen)).replace(/\\/g, '/');
+    p = next;
+    if (!name.endsWith('/')) out.push({ name, size, read: (max = Infinity) => readEntry(blob, { flags, method, crc, csize, size, at }, max) });
+  }
+  return out;
+}
+
+async function readEntry(blob, { flags, method, crc, csize, size, at }, max) {
+  if (size > max) throw zipError('big');
+  if (flags & 0x41 || (method !== 0 && method !== 8)) throw zipError(); // encrypted, or neither stored nor deflated
+  const lh = new DataView(await blob.slice(at, at + 30).arrayBuffer());
+  if (lh.byteLength < 30 || lh.getUint32(0, true) !== 0x04034b50) throw zipError();
+  const start = at + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+  if (start + csize > blob.size) throw zipError('damaged');
+  const part = blob.slice(start, start + csize);
+  let data;
+  if (method === 0) { if (csize !== size) throw zipError('damaged'); data = new Uint8Array(await part.arrayBuffer()); }
+  else data = await inflate(part, size);
+  if (crc32(data) !== crc) throw zipError('damaged');
+  return data;
+}
+
+// A deflated entry may expand to its stated size and no further, so a small entry that would inflate to
+// gigabytes (a "zip bomb") is stopped at once.
+async function inflate(part, size) {
+  if (typeof DecompressionStream !== 'function') throw zipError();
+  const reader = part.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const out = new Uint8Array(size);
+  let n = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (n + value.length > size) { await reader.cancel(); throw zipError('damaged'); }
+      out.set(value, n); n += value.length;
+    }
+  } catch (e) { throw e && e.code ? e : zipError('damaged'); }
+  if (n !== size) throw zipError('damaged');
   return out;
 }

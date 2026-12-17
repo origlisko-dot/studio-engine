@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.15
+# FORM / Studio Engine v0.16
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 

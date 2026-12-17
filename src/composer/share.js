@@ -44,11 +44,15 @@ export async function decodeSite(hash) {
     let bytes = unb64url(m[2]);
     if (bytes.length > MAX_JSON) return null;
     if (m[1] === 's') bytes = await inflate(bytes);
-    return validate(JSON.parse(new TextDecoder().decode(bytes)));
+    return validateSite(JSON.parse(new TextDecoder().decode(bytes)));
   } catch { return null; }
 }
 
-function validate(o) {
+/**
+ * A site from outside (a share link, or a project file since v0.16), checked field by field, or null.
+ * `maxSections` per page: a link stays short; a file may carry the longest page the composer can make.
+ */
+export function validateSite(o, { maxSections = 40 } = {}) {
   if (!o || typeof o !== 'object' || !Array.isArray(o.sections)) return null;
   const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
   // Params may not point the page at another host (e.g. a modelSrc on some server): a shared
@@ -60,7 +64,7 @@ function validate(o) {
   const strs = (t) => Object.fromEntries(Object.entries(plain(t)).filter(([k, v]) => (k === 'en' || k === 'he') && typeof v === 'string'));
   // Review notes and marks (D-052) travel too, so a client can answer in the link; cleanReview() gives
   // every field a type and a limit. They are text only and are never exported.
-  const cleanSections = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s === 'object' && SECTION_TYPES[s.type]).slice(0, 40).map((s, i) => {
+  const cleanSections = (list) => (Array.isArray(list) ? list : []).filter((s) => s && typeof s === 'object' && SECTION_TYPES[s.type]).slice(0, maxSections).map((s, i) => {
     const review = cleanReview(s.review);
     return {
       type: s.type, uid: typeof s.uid === 'string' && /^[\w-]{1,24}$/.test(s.uid) ? s.uid : `s${i}x${Math.random().toString(36).slice(2, 6)}`,

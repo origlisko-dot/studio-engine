@@ -13,6 +13,7 @@ import { styleOf } from './composer/styles.js';
 import { addImage, imageUrls } from './composer/images.js';
 import { imageRef } from './composer/imageref.js';
 import { MARKS, MARK_INFO, reviewOf, setMark, addNote, addReply, setDone, deleteNote, deleteReply, reviewSummary, withoutReview } from './composer/review.js';
+import { buildProject, readProject, importProject, projectFileName, siteName } from './composer/project.js';
 import { VERSION } from './registry.js';
 import { initControls } from './controls.js';
 import { t } from './i18n.js';
@@ -24,8 +25,10 @@ let page;
 const L = () => page.lang();
 const T = (k) => t(L(), k);
 
+let fresh = false; // nothing was saved in this browser yet: the composer starts with the demo
 function load() {
   try { const s = JSON.parse(localStorage.getItem(STORE) || 'null'); if (s && Array.isArray(s.sections)) { s.pages = cleanPages(s.pages); return s; } } catch { /* ignore */ }
+  fresh = true;
   return clone(DEMO_TEMPLATE);
 }
 let site = load();
@@ -35,29 +38,62 @@ const fromLink = await decodeSite(location.hash);
 const linkState = !location.hash || /^#?$/.test(location.hash) ? null : fromLink ? 'loaded' : (/^#[sj]=/.test(location.hash) ? 'bad' : null);
 const beforeLink = fromLink ? JSON.stringify(site) : null;
 if (fromLink) { site = fromLink; history.replaceState(null, '', location.pathname + location.search); }
+
+// Project files (D-054). The composer remembers when the site last went into a project file (saved or
+// opened) and a signature of it then, so the panel can say whether there are changes since.
+const FILE = 'studio-composer:file';
+const sigOf = (json) => { let x = 0x811c9dc5; for (let i = 0; i < json.length; i++) { x ^= json.charCodeAt(i); x = Math.imul(x, 0x01000193); } return `${json.length}.${(x >>> 0).toString(36)}`; };
+let fileMark = (() => { try { const v = JSON.parse(localStorage.getItem(FILE) || 'null'); return v && typeof v.sig === 'string' && Number.isFinite(v.at) ? v : null; } catch { return null; } })();
+// The untouched demo of a new browser is not work to protect: opening a project over it asks nothing.
+const pristine = fresh && !fromLink ? sigOf(JSON.stringify(site)) : null;
+const unsaved = () => { const s = sigOf(JSON.stringify(site)); return fileMark ? s !== fileMark.sig : s !== pristine; };
 let currentPage = HOME;
 let selected = site.sections[1] ? site.sections[1].uid : (site.sections[0] && site.sections[0].uid);
 let editLang = site.lang || 'en';
 const parts = new Map(); // uid (or PAGEHEAD) -> renderSection() result, for the page on screen
 const PAGEHEAD = '__pagehead';
-let saveTimer = 0, saveFailed = false;
+let saveTimer = 0, saveFailed = false, savedAt = 0;
 // Saving says when it last succeeded, and says so loudly when it fails (blocked storage, no space): a
 // silent failure would lose work at the next reload (D-053).
 function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    const out = $('cx-saved');
+    const json = JSON.stringify(site);
+    renderFileState(json);
     try {
-      localStorage.setItem(STORE, JSON.stringify(site));
-      if (out) { out.textContent = `${T('cx.saved')} · ${new Intl.DateTimeFormat(L() === 'he' ? 'he-IL' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(Date.now())}`; out.classList.remove('is-error'); out.removeAttribute('role'); }
-      if (saveFailed) { saveFailed = false; page.report(T('cx.savedAgain')); }
+      localStorage.setItem(STORE, json);
+      const again = saveFailed;
+      savedAt = Date.now(); saveFailed = false; renderSaved();
+      if (again) page.report(T('cx.savedAgain'));
     } catch {
       // role=alert announces it once; the text stays until a save succeeds again.
-      if (out && !saveFailed) { out.textContent = T('cx.saveFailed'); out.classList.add('is-error'); out.setAttribute('role', 'alert'); }
-      saveFailed = true;
+      if (!saveFailed) { saveFailed = true; renderSaved(); $('cx-saved').setAttribute('role', 'alert'); }
     }
   }, 200);
   if (!hist.restoring) record();
+}
+/** The save line: when the site was last saved in this browser, or that it was not. */
+function renderSaved() {
+  const out = $('cx-saved'); if (!out) return;
+  out.textContent = saveFailed ? T('cx.saveFailed') : savedAt ? `${T('cx.saved')} · ${new Intl.DateTimeFormat(L() === 'he' ? 'he-IL' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(savedAt)}` : '';
+  out.classList.toggle('is-error', saveFailed);
+  if (!saveFailed) out.removeAttribute('role');
+}
+const fmtWhen = (at, long = false) => {
+  const d = new Date(at), today = d.toDateString() === new Date().toDateString();
+  return new Intl.DateTimeFormat(L() === 'he' ? 'he-IL' : 'en-GB', long ? { dateStyle: 'medium', timeStyle: 'short' } : today ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);
+};
+/** The project-file line (D-054): never saved, or saved or opened at a time, and whether the site changed since. */
+function renderFileState(json = JSON.stringify(site)) {
+  const out = $('cx-filestate'); if (!out) return;
+  const changed = !!fileMark && sigOf(json) !== fileMark.sig;
+  out.textContent = !fileMark ? T('cx.fileNone') : `${T(fileMark.how === 'opened' ? 'cx.fileOpened' : 'cx.fileSaved')} · ${fmtWhen(fileMark.at)}${changed ? ` · ${T('cx.fileChanged')}` : ''}`;
+  out.classList.toggle('is-changed', !fileMark || changed);
+}
+function markFile(how, name, json = JSON.stringify(site)) {
+  fileMark = { how, name: String(name || '').slice(0, 200), at: Date.now(), sig: sigOf(json) };
+  try { localStorage.setItem(FILE, JSON.stringify(fileMark)); } catch { /* kept for this visit */ }
+  renderFileState(json);
 }
 
 /** The page being edited, and its sections (the live array). */
@@ -1019,9 +1055,8 @@ function wireSettings() {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     // Text fields keep the browser's own undo for what is being typed.
     if (e.target.closest && e.target.closest('input:is([type=text],[type=tel],[type=email],[type=url],[type=number],[type=search]), textarea, [contenteditable]')) return;
-    const k = e.key.toLowerCase();
-    if (k === 'z' && !e.shiftKey) { if (undo()) e.preventDefault(); }
-    else if ((k === 'z' && e.shiftKey) || k === 'y') { if (redo()) e.preventDefault(); }
+    if (keyIs(e, 'z') && !e.shiftKey) { if (undo()) e.preventDefault(); }
+    else if ((keyIs(e, 'z') && e.shiftKey) || keyIs(e, 'y')) { if (redo()) e.preventDefault(); }
   });
   // Quick links between the panel's areas (D-053). The target takes the focus, so the keyboard carries on from there.
   $('cx-jump').addEventListener('click', (e) => {
@@ -1092,6 +1127,127 @@ function createSite(fd) {
   loadSite(next, T('cx.wzDone'));
 }
 
+// ------------------------------------------------------------------ project files (D-054)
+/**
+ * A letter shortcut (Ctrl+S, Ctrl+Z) by its letter, or by its key on a non-Latin layout: with a Hebrew
+ * layout, Ctrl+Z gives the key "ז", and only the physical key (KeyZ) says it is Z.
+ */
+function keyIs(e, letter) {
+  const k = String(e.key || '').toLowerCase();
+  return k === letter || (!/^[a-z]$/.test(k) && e.code === `Key${letter.toUpperCase()}`);
+}
+/** Start a download. Inside an open dialog the link goes in the dialog, as the rest of the page is inert. */
+function download(blob, name) {
+  const url = URL.createObjectURL(blob), a = h('a', { href: url, download: name, hidden: true });
+  (document.querySelector('dialog[open]') || document.body).append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+let savingFile = null;
+/** Save the whole site with its photos as one file: the button, Ctrl+S, and "Save it first" before opening another. Resolves to the file name, or '' on failure. */
+function saveProjectFile() {
+  if (savingFile) return savingFile;
+  savingFile = (async () => {
+    commitHist();
+    const json = JSON.stringify(site), snap = JSON.parse(json), date = new Date();
+    page.report(T('cx.savingFile'));
+    try {
+      const { data, photos, missing } = await buildProject(snap, { version: VERSION, date });
+      const name = projectFileName(snap, L(), date);
+      download(new Blob([data], { type: 'application/zip' }), name);
+      markFile('saved', name, json);
+      window.studioComposer.lastProject = { name, bytes: data.length, photos, missing };
+      page.report(`${T('cx.fileSaved')}: ${name} · ${T('cx.photos')}: ${photos}${missing ? ` · ${T('cx.photosNotHere')}: ${missing}` : ''}`);
+      return name;
+    } catch (e) { console.error(e); page.report(`${T('cx.saveFileFailed')}: ${e.message}`); return ''; }
+    finally { savingFile = null; }
+  })();
+  return savingFile;
+}
+/** What the chosen file holds, before anything changes; resolves true when the person chooses Open. */
+function confirmOpen(fileName, r) {
+  const dlg = $('cx-opendlg'), s = r.site, list = pagesOf(s), notes = reviewSummary(list).open, dirty = unsaved();
+  $('cx-opendlg-file').textContent = fileName;
+  $('cx-opendlg-kind').textContent = T(r.kind === 'project' ? 'cx.kindProject' : r.kind === 'export' ? 'cx.kindExport' : 'cx.kindJson');
+  const rows = [[T('cx.oSite'), siteName(s) || T('cx.oUntitled')], [T('cx.oPages'), list.length], [T('cx.oSections'), allSections(s).length], [T('cx.oPhotos'), r.photos.size]];
+  if (r.used > r.photos.size) rows.push([T('cx.oPhotosOut'), r.used - r.photos.size]);
+  if (notes) rows.push([T('cx.openNotes'), notes]);
+  if (r.saved) rows.push([T('cx.oSaved'), `${fmtWhen(Date.parse(r.saved), true)}${r.app ? ` · FORM ${r.app}` : ''}`]);
+  $('cx-opendlg-sum').replaceChildren(...rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', { dir: 'auto' }, String(v))]));
+  $('cx-opendlg-unsaved').hidden = !dirty; $('cx-opendlg-done').textContent = '';
+  // A hidden element named in aria-describedby is still read, so the warning is named only while it shows.
+  dlg.setAttribute('aria-describedby', `cx-opendlg-kind cx-opendlg-sum${dirty ? ' cx-opendlg-unsaved' : ''} cx-opendlg-replace`);
+  dlg.returnValue = '';
+  dlg.showModal();
+  $(dirty ? 'cx-opendlg-save' : 'cx-opendlg-go').focus();
+  return new Promise((resolve) => dlg.addEventListener('close', () => resolve(dlg.returnValue === 'open'), { once: true }));
+}
+let opening = false;
+/** Open a project file, an exported site or a site.json: read and check it, confirm, keep its photos here, then replace the site (Undo brings the old one back). */
+async function openFile(file) {
+  if (opening || !file || document.querySelector('dialog[open]')) return;
+  opening = true;
+  try {
+    page.report(T('cx.reading'));
+    let r;
+    try { r = await readProject(file); }
+    catch (e) { page.report(T(e && e.code === 'big' ? 'cx.openBig' : e && e.code === 'damaged' ? 'cx.openDamaged' : 'cx.openBad')); return; }
+    if (!(await confirmOpen(file.name || '', r))) { page.report(T('cx.openCancelled')); return; }
+    page.report(T('cx.opening'));
+    const line = $('cx-filestate');
+    const res = await importProject(r, (i, n) => { line.textContent = `${T('cx.openingPhoto')} ${i + 1} / ${n}`; });
+    commitHist();
+    const msg = [`${T('cx.opened')}: ${siteName(res.site) || file.name}`, `${T('cx.photos')}: ${res.stored}`];
+    if (res.failed) msg.push(`${T('cx.photosBad')}: ${res.failed}`);
+    if (res.missing) msg.push(`${T('cx.photosOut')}: ${res.missing}`);
+    loadSite(res.site, [...msg, T('cx.openUndo')].join(' · '));
+    markFile('opened', file.name);
+    window.studioComposer.lastOpen = { kind: r.kind, stored: res.stored, failed: res.failed, missing: res.missing };
+  } catch (e) { console.error(e); page.report(T('cx.openBad')); renderFileState(); }
+  finally { opening = false; }
+}
+function wireProject() {
+  const input = $('cx-open-file');
+  $('cx-open').addEventListener('click', () => { input.value = ''; input.click(); });
+  input.addEventListener('change', () => { const f = input.files && input.files[0]; input.value = ''; if (f) openFile(f); });
+  $('cx-save-file').addEventListener('click', () => { saveProjectFile(); });
+  $('cx-opendlg-save').addEventListener('click', async () => {
+    const name = await saveProjectFile(); if (!name) return;
+    const dlg = $('cx-opendlg');
+    $('cx-opendlg-unsaved').hidden = true; $('cx-opendlg-done').textContent = `${T('cx.fileSaved')}: ${name}`;
+    dlg.setAttribute('aria-describedby', 'cx-opendlg-kind cx-opendlg-sum cx-opendlg-replace');
+    $('cx-opendlg-go').focus();
+  });
+  // Ctrl+S anywhere, text fields included: the browser's own "Save page" would save the composer, not the site.
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !keyIs(e, 's')) return;
+    e.preventDefault();
+    if (!document.querySelector('dialog[open]')) saveProjectFile();
+  });
+  // A file dropped anywhere: a project file opens; any other file is left to a part of the page that takes
+  // it (a 3D view that takes a model), and otherwise the browser is kept from leaving the composer to show it.
+  const veil = $('cx-drop'), hasFiles = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  let veilTimer = 0;
+  const hideVeil = () => { clearTimeout(veilTimer); veil.hidden = true; };
+  window.addEventListener('dragover', (e) => {
+    if (!hasFiles(e) || e.defaultPrevented) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+    if (document.querySelector('dialog[open]')) return;
+    veil.hidden = false; clearTimeout(veilTimer); veilTimer = setTimeout(hideVeil, 700);
+  });
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    const f = e.dataTransfer.files[0];
+    if (!f || !/\.(zip|json)$/i.test(f.name)) return;
+    e.preventDefault(); e.stopPropagation(); hideVeil();
+    openFile(f);
+  }, true);
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    hideVeil();
+    if (!e.defaultPrevented) { e.preventDefault(); page.report(T('cx.dropOnlyProject')); }
+  });
+}
+
 function fillAddTypes() {
   // Other pages share the home page's header and footer, so they cannot add their own (D-040).
   const sel = $('cx-add-type'); const v = sel.value;
@@ -1100,12 +1256,13 @@ function fillAddTypes() {
   if (v && order.includes(v)) sel.value = v;
 }
 
-page = initControls({ onDir: () => { fillAddTypes(); fillPageTypes(); renderPages(); renderPageSettings(); renderList(); renderEditor(); renderAudit(); }, onTheme: () => {} });
-fillAddTypes(); fillPageTypes(); wireSettings(); wirePages(); wireList(); wirePreviewLinks(); wireBusiness(); wireWizard(); fillBusiness(); renderPages(); renderPageSettings(); renderList(); renderEditor(); rebuildPreview(); histButtons();
+page = initControls({ onDir: () => { fillAddTypes(); fillPageTypes(); renderPages(); renderPageSettings(); renderList(); renderEditor(); renderAudit(); renderSaved(); renderFileState(); }, onTheme: () => {} });
+fillAddTypes(); fillPageTypes(); wireSettings(); wirePages(); wireList(); wirePreviewLinks(); wireBusiness(); wireWizard(); wireProject(); fillBusiness(); renderPages(); renderPageSettings(); renderList(); renderEditor(); rebuildPreview(); histButtons(); renderFileState();
 if (linkState === 'loaded') { save(); page.report(T('cx.shareLoaded')); }
 else if (linkState === 'bad') page.report(T('cx.shareBad'));
 window.studioComposer = {
   get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: buildExport, audit: runAudit, get lastAudit() { return lastAudit; },
   get page() { return currentPage; }, showPage, addPage, removePage, movePage, goTo,
+  saveProject: saveProjectFile, openFile, get fileState() { return fileMark; },
 };
 document.documentElement.dataset.ready = 'true';

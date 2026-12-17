@@ -2,7 +2,7 @@
 // wide and 2400 px tall, plus an 800 px wide copy for phones when it is wider than that), encoded as WebP
 // (JPEG where the browser cannot encode WebP), and kept in IndexedDB on this device. Nothing is uploaded.
 // Images stay stored when a section is removed, so Undo can bring them back. Composer only: exported
-// pages read the files from assets/.
+// pages read the files from assets/. v0.16 (D-054): photos also arrive in project files (importImage).
 import { imageRef, IMG_ID_RE, SMALL_WIDTH } from './imageref.js';
 
 const DB = 'studio-composer-images', STORE = 'images';
@@ -58,22 +58,87 @@ async function encode(bmp, w, h, type) {
   return blob;
 }
 
+const newId = () => 'img-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('');
+const smallHeight = (w, h) => Math.max(1, Math.round((h * SMALL_WIDTH) / w));
+async function put(rec) {
+  try { await run('readwrite', (s) => s.put({ ...rec, added: Date.now() })); } catch (e) { throw fail('store', e); }
+}
+
+/** Resize a decoded image to the limits, encode it and store it under a new id. Returns its reference. */
+async function storeBitmap(bmp, name) {
+  const k = Math.min(1, MAX_WIDTH / bmp.width, MAX_HEIGHT / bmp.height);
+  const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+  const full = await encode(bmp, w, h);
+  // Exactly 800 px wide, so its width in srcset is true; a narrower image needs no second copy.
+  const small = w > SMALL_WIDTH ? await encode(bmp, SMALL_WIDTH, smallHeight(w, h), full.type) : null;
+  const ext = full.type === 'image/webp' ? 'webp' : 'jpg', id = newId();
+  await put({ id, ext, w, h, full, small, name });
+  return { id, w, h, ext };
+}
+
 /** Resize and store a chosen file. Returns its reference {id, w, h, ext}; throws an error with a `code` (see fail). */
 export async function addImage(file) {
   if (file && file.size > MAX_BYTES) throw fail('big');
   let bmp;
   try { bmp = await bitmap(file); } catch (e) { throw fail('decode', e); }
+  try { return await storeBitmap(bmp, String((file && file.name) || '').slice(0, 120)); }
+  finally { if (bmp.close) bmp.close(); }
+}
+
+const TYPES = { webp: 'image/webp', jpg: 'image/jpeg' };
+/** 'webp' or 'jpg' from a file's first bytes, or '' for anything else (an SVG, a PNG, a page). */
+function sniff(b) {
+  if (!b || b.length < 12) return '';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  const tag = (i) => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+  return tag(0) === 'RIFF' && tag(8) === 'WEBP' ? 'webp' : '';
+}
+/** The blob when it decodes to exactly w × h, else null. */
+async function sized(blob, w, h) {
+  try { const b = await createImageBitmap(blob); const ok = b.width === w && b.height === h; if (b.close) b.close(); return ok ? blob : null; }
+  catch { return null; }
+}
+async function sameBytes(blob, bytes) {
+  if (!blob || blob.size !== bytes.length) return false;
+  const a = new Uint8Array(await blob.arrayBuffer());
+  for (let i = 0; i < a.length; i++) if (a[i] !== bytes[i]) return false;
+  return true;
+}
+
+/**
+ * Store a photo that comes in a project file or an exported site (v0.16, D-054). Its bytes are checked:
+ * WebP or JPEG by their first bytes, a full decode, and the limits of addImage. A photo within the limits is
+ * kept byte for byte, so it loses nothing each time it travels; a larger one is resized like a new photo.
+ * A phone copy that is missing or has the wrong size is made again. The id is kept, unless this device
+ * has a different photo under it: then the photo gets a new id and never replaces the other one.
+ * @param {{id:string, full:Uint8Array, small?:Uint8Array|null, name?:string}} f
+ * @returns {Promise<{id:string, w:number, h:number, ext:string}>}  throws an error with a `code` (see fail)
+ */
+export async function importImage({ id, full, small = null, name = '' }) {
+  const ext = sniff(full);
+  if (!ext) throw fail('decode');
+  if (full.length > MAX_BYTES) throw fail('big');
+  const label = String(name || '').slice(0, 120), blob = new Blob([full], { type: TYPES[ext] });
+  let bmp;
+  try { bmp = await bitmap(blob); } catch (e) { throw fail('decode', e); }
   try {
-    const k = Math.min(1, MAX_WIDTH / bmp.width, MAX_HEIGHT / bmp.height);
-    const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
-    const full = await encode(bmp, w, h);
-    // Exactly 800 px wide, so its width in srcset is true; a narrower image needs no second copy.
-    const small = w > SMALL_WIDTH ? await encode(bmp, SMALL_WIDTH, Math.max(1, Math.round((h * SMALL_WIDTH) / w)), full.type) : null;
-    const ext = full.type === 'image/webp' ? 'webp' : 'jpg';
-    const id = 'img-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('');
-    try { await run('readwrite', (s) => s.put({ id, ext, w, h, full, small, name: String((file && file.name) || '').slice(0, 120), added: Date.now() })); }
-    catch (e) { throw fail('store', e); }
-    return { id, w, h, ext };
+    if (bmp.width > MAX_WIDTH || bmp.height > MAX_HEIGHT) return await storeBitmap(bmp, label);
+    const w = bmp.width, h = bmp.height;
+    let phone = null;
+    if (w > SMALL_WIDTH) {
+      phone = small && sniff(small) === ext ? await sized(new Blob([small], { type: TYPES[ext] }), SMALL_WIDTH, smallHeight(w, h)) : null;
+      if (!phone) phone = await encode(bmp, SMALL_WIDTH, smallHeight(w, h), TYPES[ext]);
+      // Both files share one extension (imageref.js); a browser that cannot write this type re-encodes both.
+      if (phone.type !== TYPES[ext]) return await storeBitmap(bmp, label);
+    }
+    let key = IMG_ID_RE.test(String(id)) ? id : newId();
+    const have = await getImage(key);
+    if (have) {
+      if (await sameBytes(have.full, full)) return { id: key, w: have.w, h: have.h, ext: have.ext };
+      key = newId();
+    }
+    await put({ id: key, ext, w, h, full: blob, small: phone, name: label });
+    return { id: key, w, h, ext };
   } finally { if (bmp.close) bmp.close(); }
 }
 
