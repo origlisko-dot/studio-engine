@@ -2908,16 +2908,20 @@ def test_images(browser):
     page.wait_for_function("(() => { const im = [...document.querySelectorAll('#cx-site img.cx-img')]; return im.length === 3 && im.every((i) => i.complete && i.naturalWidth > 0); })()", timeout=30000)
     rl = page.evaluate("[...document.querySelectorAll('#cx-site img.cx-img')].map((i) => i.currentSrc.slice(0, 5))")
     check('images: after the composer is reloaded the photos are still shown, from this browser\'s own store', rl == ['blob:'] * 3, str(rl))
-    wide = page.evaluate("parseFloat(getComputedStyle(document.querySelector('#cx-site .cx-split h2')).fontSize)")
+    COLS = """(() => { const n = (s) => { const e = document.querySelector('#cx-site ' + s); return e ? getComputedStyle(e).gridTemplateColumns.split(' ').length : -1; };
+      return { h2: parseFloat(getComputedStyle(document.querySelector('#cx-site .cx-split h2')).fontSize), split: n('.cx-split'), gallery: n('.cx-gallery'),
+        features: n('.cx-features'), cta: n('.cx-sec--cta .cx-inner'), counter: n('.cx-sec--counter .cx-inner') }; })()"""
+    wide = page.evaluate(COLS)
     page.locator('.cx-devices [data-device=mobile]').click()
     page.wait_for_timeout(600)
     page.locator('#cx-site .cx-sec--gallery').click()  # selecting a section in the preview must not change the device buttons
-    nm = page.evaluate("""(() => { const sp = document.querySelector('#cx-site .cx-split'), fig = sp.querySelector('.cx-figure'), txt = sp.querySelector('.cx-split__text'), g = document.querySelector('#cx-site .cx-gallery');
-      return { cols: getComputedStyle(sp).gridTemplateColumns.split(' ').length, below: fig.getBoundingClientRect().top >= txt.getBoundingClientRect().bottom - 1,
-        gcols: getComputedStyle(g).gridTemplateColumns.split(' ').length, h2: parseFloat(getComputedStyle(sp.querySelector('h2')).fontSize),
-        pressed: [...document.querySelectorAll('.cx-devices [data-device]')].map((b) => b.getAttribute('aria-pressed')), frame: document.getElementById('cx-frame').hasAttribute('aria-pressed') }; })()""")
-    check('composer phone preview: the photo goes under the text, the gallery has two columns, headings take their phone size, and a click in the preview leaves "Mobile" pressed',
-          nm['cols'] == 1 and nm['below'] and nm['gcols'] == 2 and nm['h2'] <= 30 < wide and nm['pressed'] == ['false', 'true'] and not nm['frame'], str([wide, nm]))
+    nm = page.evaluate(COLS)
+    nm.update(page.evaluate("""(() => { const sp = document.querySelector('#cx-site .cx-split'), fig = sp.querySelector('.cx-figure'), txt = sp.querySelector('.cx-split__text');
+      return { below: fig.getBoundingClientRect().top >= txt.getBoundingClientRect().bottom - 1,
+        pressed: [...document.querySelectorAll('.cx-devices [data-device]')].map((b) => b.getAttribute('aria-pressed')), frame: document.getElementById('cx-frame').hasAttribute('aria-pressed') }; })()"""))
+    check('composer phone preview: the wide layout (photo beside the text, 3 gallery and feature columns, 2-column call to action and figures) becomes the phone layout, headings take their phone size, and a click in the preview leaves "Mobile" pressed',
+          [wide[k] for k in ('split', 'gallery', 'features', 'cta', 'counter')] == [2, 3, 3, 2, 2] and [nm[k] for k in ('split', 'gallery', 'features', 'cta', 'counter')] == [1, 2, 1, 1, 1]
+          and nm['below'] and nm['h2'] <= 30 < wide['h2'] and nm['pressed'] == ['false', 'true'] and not nm['frame'], str([wide, nm]))
     page.locator('.cx-devices [data-device=desktop]').click()
     # The store and the reference rules on their own: a small, a very tall and a broken file; forged references.
     u = page.evaluate("""import('./src/composer/images.js').then(async (m) => {
@@ -2925,14 +2929,22 @@ def test_images(browser):
       const small = await m.addImage(await png(640, 480)), tall = await m.addImage(await png(1000, 5000));
       const rec = await m.getImage(small.id);
       let broken = null; try { await m.addImage(new File(['not an image'], 'x.png', { type: 'image/png' })); } catch (e) { broken = e.code; }
+      // A phone photo saved sideways with EXIF orientation 6 ("turn 90° clockwise"): a 1200 × 900 JPEG shows as 900 × 1200.
+      const c = new OffscreenCanvas(1200, 900), cg = c.getContext('2d'); cg.fillStyle = '#36c'; cg.fillRect(0, 0, 1200, 900);
+      const jpg = new Uint8Array(await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer());
+      const at = jpg[2] === 0xff && jpg[3] === 0xe0 ? 4 + ((jpg[4] << 8) | jpg[5]) : 2;
+      const exif = new Uint8Array([0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00,
+        0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+      const turned = await m.addImage(new File([jpg.slice(0, at), exif, jpg.slice(at)], 'phone.jpg', { type: 'image/jpeg' }));
       const r = await import('./src/composer/imageref.js');
-      return { small: [small.w, small.h, rec.small === null], tall: [tall.w, tall.h], broken, files: r.imageFiles(small),
+      return { small: [small.w, small.h, rec.small === null], tall: [tall.w, tall.h], broken, turned: [turned.w, turned.h], files: r.imageFiles(small),
         forged: [{ id: '../x', w: 9, h: 9, ext: 'webp' }, { id: 'img-abcdef/../x', w: 9, h: 9, ext: 'jpg' }, { id: 'img-abcdef', w: 9, h: 9, ext: 'svg' }, { id: 'img-abcdef', w: 0, h: 9, ext: 'jpg' }, { id: 'img-abcdef', w: 9000, h: 9, ext: 'jpg' }].map(r.imageRef) };
     })""")
     sid = (u.get('files') or {}).get('full', '')
     check('images: a 640 px photo keeps its size and gets no second copy (one srcset entry); a 1000 × 5000 one is capped at 2400 px tall; a broken file is refused; forged references are rejected',
           u['small'][:2] == [640, 480] and u['small'][2] and u['files']['small'] is None and u['files']['srcset'] == f'{sid} 640w' and u['tall'] == [480, 2400]
           and u['broken'] == 'decode' and u['forged'] == [None] * 5, str(u))
+    check('images: a phone photo saved sideways (EXIF orientation 6) is stored upright: 1200 × 900 becomes 900 × 1200', u['turned'] == [900, 1200], str(u['turned']))
 
     page.locator('#cx-share').click()
     page.wait_for_function("!!studioComposer.lastShare", timeout=10000)

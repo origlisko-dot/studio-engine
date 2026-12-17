@@ -86,14 +86,16 @@ v0.14 adds photos:
 - **Processing:** a chosen photo is resized in the browser (WebP, at most 1600 px wide, plus an 800 px copy for phones when it is wider) and kept in this browser; nothing is uploaded. Keep the originals: clearing the browser's data deletes the stored copies.
 - **On the page:** photos have their size and load when near the screen. Every photo needs a description, and the quality check enforces it.
 - **Export and shared links:** the export ships the photos in `assets/`. A shared link carries references only; on another device the composer says which photos to choose again.
+- **A phone preview that matches a phone (D-050):** the composer's Mobile button used to narrow the frame while the site kept its desktop layout and type sizes. Now the frame shows the phone layout for every section. Exported pages are unchanged.
 
-D-049.
+D-049, D-050.
 
 בעברית: גרסה 0.14 מוסיפה תמונות:
 - מקטע "תמונה" (רחבה או ליד הטקסט) ומקטע "גלריה" עם עד 12 תמונות.
 - התמונה מוקטנת בדפדפן ונשמרת במחשב עצמו, ושום דבר לא עולה לשרת.
 - לכל תמונה צריך תיאור לקורא מסך, ובדיקת האיכות מוודאת שיש.
 - התמונות נטענות מהר ולא מזיזות את העמוד בזמן הטעינה.
+- כפתור "נייד" בבונה העמודים מציג עכשיו את האתר כמו בטלפון אמיתי.
 
 v0.13 makes the composer fit for building business sites:
 - **New site…** asks for the kind of site, a style, the language and the business details, then creates the whole site.

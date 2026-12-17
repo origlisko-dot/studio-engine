@@ -361,3 +361,18 @@ Not done:
 - **A photo instead of the 3D hero.**
 - **Moving photos to another device:** the site JSON and share links carry no images; a future step could put them in the ZIP of a saved project.
 - **Removing stored images that no site uses any more.**
+
+## D-050 — The phone preview shows the phone layout (v0.14)
+The composer's "Mobile" button narrows the preview to a 390 px frame, but the window stays wide. The site's wide-screen rules (`@media (min-width:860px)`) and its type sizes (`clamp(…, 6vw, …)`) follow the window, so the frame showed the desktop layout squeezed into a phone. Screenshots of the photo sections found it: a photo shrank to a thumbnail beside its heading, the gallery kept three columns, and headings were about twice their size on a phone. Features, the call to action, the configurator and the 3D story had the same problem.
+
+**How the frame gets the phone layout.**
+- **Wide-screen rules:** the frame carries `data-narrow`. Every wide-screen rule ends in `:where(:not([data-narrow] *))`, so it skips what is inside the frame, and `:where` adds no specificity.
+- **Phone-only rules** (`max-width`) are repeated for `[data-narrow]`.
+- **Type sizes:** sizes that grow with the window read the width through `--fe-vw`, which is `1vw` unless set. The frame sets it to 3.9 px, the width unit of a 390 px phone.
+- **Exported pages** never carry `data-narrow` and never set `--fe-vw`, so they compute exactly what they did before.
+
+Container queries were considered: the site would follow its own width everywhere. They were not used, because the Desktop preview is often narrower than 860 px (for example in a 1280 px window), and it would then show the phone layout.
+
+**A fix found on the way.** The device buttons were found with `[data-device]`, which also matched the preview frame. A click anywhere in the preview set `aria-pressed` on the frame, and both buttons showed as not pressed. Now only the two buttons are wired.
+
+**Still approximate.** Heights that follow the window (`70vh` for the 3D hero) use the window's height, not a phone's.

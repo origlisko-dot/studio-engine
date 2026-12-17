@@ -50,6 +50,13 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - **Cleanup:** stored images are kept for Undo. Object URLs live as long as the composer tab.
 - **Tests:** the `images` step.
 
+## Phone preview (v0.14, D-050)
+- **`data-narrow`** on the composer's preview frame (set with the Mobile button): wide-screen rules in `site.css` and `components.css` end in `:where(:not([data-narrow] *))`, and phone-only rules are repeated for `[data-narrow]`.
+- **`--fe-vw`:** type that grows with the window uses `calc(N * var(--fe-vw,1vw))`; `[data-narrow]` sets 3.9 px (a 390 px phone).
+- **Rule for new CSS:** a new `@media (min-width…)` rule for sections or components needs the same `:where(:not([data-narrow] *))`, and a new `vw` type size needs `--fe-vw`, or the phone preview will drift from a phone.
+- **Fallback:** exported pages never carry either, so they behave as before.
+- **Tests:** the phone-preview check in the `images` step.
+
 ## Business details (v0.13, D-046), list editors (D-047) and the new-site dialog (D-048)
 - **Business details:** `site.business` holds name, address and hours per language, and phone, WhatsApp and email once. `BUSINESS_FIELDS`, `businessValue()` and `copyOf(sec, lang, business)` in `render.js` fill a section field that is empty. Every call site passes the business details: render, quality check, export, page titles and the composer.
 - **List editors:** in `composer.js`, `listEditor()` builds one form per item, with add, move and remove, and keeps JSON under "Advanced". The item fields are described in `LISTS` in `sections.js`, and the Hebrew labels in `FIELD_HE`.
