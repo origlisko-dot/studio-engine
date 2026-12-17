@@ -1,4 +1,4 @@
-"""Studio Engine v0.15 browser tests.
+"""Studio Engine v0.16 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -3229,7 +3229,7 @@ def test_workflow(browser):
     rows = page.evaluate("document.querySelectorAll('#cx-keys .cx-keylist dt').length")
     page.locator('#cx-keys button[type=submit]').click()
     check('shortcuts: "?" opens the list of shortcuts, Escape closes it and focus returns; inside a text field "?" is typed; the Shortcuts button opens the same list',
-          o1 is True and o2 == [False, 's3'] and o3 == [False, True] and rows == 8, str([o1, o2, o3, rows]))
+          o1 is True and o2 == [False, 's3'] and o3 == [False, True] and rows == 9, str([o1, o2, o3, rows]))
     page.locator('#cx-jump a[href="#cx-quality-h"]').click()
     jl = active()
     page.locator('#cx-jump a[href="#cx-editor"]').click()
@@ -3244,10 +3244,292 @@ def test_workflow(browser):
     page.locator('#cx-title').fill('Changed title again')
     page.wait_for_function("!document.getElementById('cx-saved').classList.contains('is-error')", timeout=5000)
     ok = page.evaluate("[document.getElementById('cx-saved').getAttribute('role'), document.getElementById('status').textContent, document.getElementById('cx-saved').textContent]")
-    check('save line: it says when the site was saved; when the browser refuses, it says so as an alert and asks for a site.json download; the next good save clears it',
-          fail[0] == 'alert' and 'site.json' in fail[1] and ok[0] is None and 'Saved again' in ok[1] and 'Saved in this browser' in ok[2], str([fail, ok]))
+    check('save line: it says when the site was saved; when the browser refuses, it says so as an alert and asks for a project file (Ctrl+S); the next good save clears it',
+          fail[0] == 'alert' and 'Save a project file now (Ctrl+S)' in fail[1] and ok[0] is None and 'Saved again' in ok[1] and 'Saved in this browser' in ok[2], str([fail, ok]))
     check('workflow: no console errors', not errors, str(errors[:4]))
     ctx.close()
+
+
+# A site with two stored photos (a wide one, which gets an 800 px copy, and a small one), a note with a reply,
+# a status mark and a business name. Photos go through the real store (images.js), as a chosen file does.
+PROJECT_SETUP = """(async () => {
+  const m = await import('./src/composer/images.js');
+  const png = async (w, h, c, name) => { const cv = new OffscreenCanvas(w, h), g = cv.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, w, h); g.fillStyle = '#fff'; g.fillRect(w / 4, h / 4, w / 2, h / 2);
+    return new File([await cv.convertToBlob({ type: 'image/png' })], name, { type: 'image/png' }); };
+  const big = await m.addImage(await png(2400, 1600, '#c33', 'team.png')), small = await m.addImage(await png(640, 480, '#3c3', 'truck.png'));
+  studioComposer.remove('s4'); studioComposer.remove('s2');
+  studioComposer.add('image'); studioComposer.add('gallery');
+  const s = studioComposer.site, img = s.sections.find((x) => x.type === 'image'), gal = s.sections.find((x) => x.type === 'gallery');
+  img.copy.en = { ...img.copy.en, image: big, alt: 'The team' }; gal.copy.en = { ...gal.copy.en, items: [{ image: small, alt: 'A truck' }] };
+  img.review = { mark: 'client', notes: [{ id: 'nabcdef', by: 'Dana', at: 1, text: 'Replace with the new photo', replies: [{ id: 'nreply1', by: 'Owner', at: 2, text: 'Sending it tomorrow' }] }] };
+  s.business = { ...(s.business || {}), name: { en: 'North Star Gas (sample)', he: 'גז הצפון (לדוגמה)' } };
+  studioComposer.rebuildPreview(); studioComposer.flushHistory();
+  return { big, small };
+})()"""
+TWO_PHOTOS = "(() => { const im = [...document.querySelectorAll('#cx-site img.cx-img')]; return im.length === 2 && im.every((i) => i.complete && i.naturalWidth > 0); })()"
+
+
+def test_project(browser):
+    """v0.16: project files - the whole site with its photos, notes and marks in one file, saved and opened anywhere (D-054)."""
+    import io, json as jsonlib, shutil, tempfile, zipfile
+    tmp = Path(tempfile.mkdtemp(prefix='studio-proj-'))
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    line = lambda pg: pg.evaluate("[document.getElementById('cx-filestate').textContent, document.getElementById('cx-filestate').classList.contains('is-changed')]")
+    l0 = line(page)
+    refs = page.evaluate(PROJECT_SETUP)
+    big, small = refs['big'], refs['small']
+    page.locator('#cx-title').fill('North Star Gas - deliveries')
+    page.wait_for_function("document.getElementById('cx-saved').textContent.startsWith('Saved')", timeout=5000)
+    l1 = line(page)
+    desc = page.evaluate("['cx-open', 'cx-save-file'].map((i) => document.getElementById(i).getAttribute('aria-describedby'))")
+    check('project file line: a site never saved to a file says it is only in this browser, and keeps saying so after edits; the open and save buttons are described by it',
+          'only in this browser' in l0[0] and l0[1] and 'only in this browser' in l1[0] and l1[1] and desc == ['cx-filestate', 'cx-filestate'], str([l0, l1, desc]))
+
+    with page.expect_download(timeout=120000) as dl:
+        page.locator('#cx-save-file').click()
+    name = dl.value.suggested_filename
+    proj = tmp / name  # kept under the name the browser suggests, as a person's Downloads folder would
+    dl.value.save_as(str(proj))
+    page.wait_for_function("document.getElementById('status').textContent.startsWith('Project file saved')", timeout=10000)
+    z = zipfile.ZipFile(proj)
+    names = sorted(z.namelist())
+    man = jsonlib.loads(z.read('form-project.json'))
+    want = sorted(['form-project.json', 'README.txt', f"assets/{big['id']}.{big['ext']}", f"assets/{big['id']}-800.{big['ext']}", f"assets/{small['id']}.{small['ext']}"])
+    img_sec = next((s for s in man['site']['sections'] if s['type'] == 'image'), {})
+    check('project file: one ZIP named after the site and the time, holding the site, both photos (with the phone copy of the wide one) and a README; every entry passes its CRC check',
+          re.fullmatch(r'North Star Gas \(sample\) - project \d{4}-\d\d-\d\d-\d{4}\.zip', name) and names == want and z.testzip() is None, str([name, names]))
+    check('project file: the site inside keeps its notes, replies and status marks, and the file records the photo names, the app version and the time',
+          man['format'] == 'form-project' and man['version'] == 1 and man['app'] == '0.16.0' and img_sec.get('review', {}).get('mark') == 'client'
+          and img_sec['review']['notes'][0]['replies'][0]['text'] == 'Sending it tomorrow' and sorted(i['name'] for i in man['images']) == ['team.png', 'truck.png'] and man['saved'][:2] == '20',
+          str([man.get('app'), img_sec.get('review'), man.get('images')]))
+    rd = z.read('README.txt').decode()
+    l2, st = line(page), page.locator('#status').text_content()
+    check('project file: the README says what the file is and how to open it, in English and Hebrew; the panel says the file was saved, with its photos',
+          'Open project…' in rd and 'פתיחת פרויקט…' in rd and 'not the website' in rd and l2[0].startswith('Project file saved · ') and not l2[1] and st.endswith('· Photos: 2'), str([l2, st]))
+
+    page.locator('#cx-title').fill('North Star Gas - gas deliveries')
+    page.wait_for_function("document.getElementById('cx-filestate').textContent.includes('changed since')", timeout=5000)
+    l3 = line(page)
+    page.locator('#cx-title').focus()
+    with page.expect_download(timeout=120000) as dl2:
+        page.keyboard.press('Control+s')
+    page.wait_for_function("!document.getElementById('cx-filestate').classList.contains('is-changed')", timeout=10000)
+    l4 = line(page)
+    check('project file line: an edit after saving says "changed since"; Ctrl+S, even inside a text field, saves a new file and clears it',
+          l3[1] and l3[0].endswith('· changed since') and dl2.value.suggested_filename.endswith('.zip') and not l4[1], str([l3, l4]))
+    # With a Hebrew keyboard layout the keys give Hebrew letters; the physical key still says S or Z.
+    page.locator('#cx-title').fill('Hebrew layout')
+    page.wait_for_function("document.getElementById('cx-filestate').classList.contains('is-changed')", timeout=5000)
+    with page.expect_download(timeout=120000) as dl3:
+        hs = page.evaluate("!document.getElementById('cx-title').dispatchEvent(new KeyboardEvent('keydown', { key: 'ד', code: 'KeyS', ctrlKey: true, bubbles: true, cancelable: true }))")
+    hz = page.evaluate("""(() => { const ev = (key, code) => !document.body.dispatchEvent(new KeyboardEvent('keydown', { key, code, ctrlKey: true, bubbles: true, cancelable: true }));
+      studioComposer.flushHistory(); const z = ev('ז', 'KeyZ'); return [z, studioComposer.site.title.en, ev('ה', 'KeyV')]; })()""")
+    check('shortcuts with a Hebrew keyboard layout: Ctrl+S (the key "ד") saves the project file and Ctrl+Z (the key "ז") undoes; other keys are left to the browser',
+          hs and dl3.value.suggested_filename.endswith('.zip') and hz == [True, 'North Star Gas - gas deliveries', False], str([hs, hz]))
+    # A browser that refuses the download: the failure is said beside the buttons too, until the site changes.
+    sf = page.evaluate("""(async () => { const orig = URL.createObjectURL; URL.createObjectURL = () => { throw new Error('refused'); };
+      const l = document.getElementById('cx-filestate');
+      try { return [await studioComposer.saveProject(), document.getElementById('status').textContent, l.textContent, l.classList.contains('is-error')]; }
+      finally { URL.createObjectURL = orig; } })()""")
+    errors[:] = [e for e in errors if 'Error: refused' not in e]  # the composer logs a failed save, this forced one included
+    page.locator('#cx-title').fill('North Star Gas - deliveries')
+    page.wait_for_function("!document.getElementById('cx-filestate').classList.contains('is-error')", timeout=5000)
+    sf.append(line(page))
+    check('project file: when the download fails, the panel says so, also beside the buttons; the next edit brings back the project-file line',
+          sf[0] == '' and sf[1] == 'The project file could not be made: refused' and sf[2] == 'The project file could not be made' and sf[3] is True
+          and sf[4][0].startswith('Project file saved · ') and sf[4][0].endswith('· changed since'), str(sf))
+
+    # Another computer: a browser profile with nothing in it.
+    ctx2, p2 = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    open_page(p2, 'composer.html')
+    with p2.expect_file_chooser() as fc:
+        p2.locator('#cx-open').click()
+    fc.value.set_files(str(proj))
+    p2.wait_for_function("document.getElementById('cx-opendlg').open", timeout=30000)
+    dlg = p2.evaluate("""(() => { const d = document.getElementById('cx-opendlg');
+      return { file: document.getElementById('cx-opendlg-file').textContent, kind: document.getElementById('cx-opendlg-kind').textContent,
+        rows: [...d.querySelectorAll('#cx-opendlg-sum dt')].map((t) => [t.textContent, t.nextElementSibling.textContent]),
+        warn: document.getElementById('cx-opendlg-unsaved').hidden, focus: document.activeElement.id, desc: d.getAttribute('aria-describedby'), modal: d.matches(':modal') }; })()""")
+    rows = dict(dlg['rows'])
+    check('open on another computer: "Open project…" shows what the file holds before anything changes (site, pages, sections, photos, open notes, when and by which version it was saved); a new browser has nothing to lose, so there is no warning and Open has the focus',
+          dlg['modal'] and dlg['file'] == name and dlg['kind'].startswith('A FORM project file') and rows.get('Site') == 'North Star Gas (sample)' and rows.get('Photos in the file') == '2'
+          and rows.get('Open notes') == '1' and 'FORM 0.16.0' in rows.get('Saved', '') and dlg['warn'] and dlg['focus'] == 'cx-opendlg-go' and 'cx-opendlg-unsaved' not in dlg['desc'], str(dlg))
+    p2.locator('#cx-opendlg-go').click()
+    p2.wait_for_function(TWO_PHOTOS, timeout=60000)
+    o = p2.evaluate("""(() => { const s = studioComposer.site, img = s.sections.find((x) => x.type === 'image'), gal = s.sections.find((x) => x.type === 'gallery');
+      return { refs: [img.copy.en.image, gal.copy.en.items[0].image], review: img.review, title: s.title.en, src: [...document.querySelectorAll('#cx-site img.cx-img')].map((i) => i.currentSrc.slice(0, 5)),
+        status: document.getElementById('status').textContent, focus: document.activeElement.id, line: document.getElementById('cx-filestate').textContent, changed: document.getElementById('cx-filestate').classList.contains('is-changed') }; })()""")
+    check('open: the site with its notes, replies and marks comes back, and the photos are kept on this device and shown under the same ids; the panel says where the site came from and that Undo brings the old one back',
+          o['refs'] == [big, small] and o['review']['notes'][0]['replies'][0]['text'] == 'Sending it tomorrow' and o['src'] == ['blob:', 'blob:'] and o['title'] == 'North Star Gas - deliveries'
+          and o['status'].startswith('Opened: North Star Gas (sample) · Photos: 2') and o['status'].endswith('Undo brings back the site you were editing') and o['focus'] == 'cx-open'
+          and o['line'].startswith('Opened from a file · ') and not o['changed'], str(o))
+    p2.evaluate("studioComposer.flushHistory()")
+    p2.locator('#cx-undo').click()
+    u = p2.evaluate("[studioComposer.site.sections.some((x) => x.type === 'image'), document.getElementById('cx-filestate').classList.contains('is-changed')]")
+    p2.locator('#cx-redo').click()
+    p2.wait_for_function(TWO_PHOTOS, timeout=60000)
+    check('open: Undo brings back the site that was there before (the panel then says it changed since the file), and Redo the opened one',
+          u[0] is False and p2.evaluate("studioComposer.site.sections.some((x) => x.type === 'image')"), str(u))
+    with p2.expect_download(timeout=300000) as dl4:
+        p2.locator('#cx-export').click()
+    exp = tmp / 'studio-site.zip'
+    dl4.value.save_as(str(exp))
+    ze = zipfile.ZipFile(exp)
+    eimgs = sorted(n for n in ze.namelist() if n.startswith('studio-site/assets/img-'))
+    check('open: an export on the other computer ships both photos and the phone copy, as on the first one',
+          eimgs == sorted('studio-site/' + n for n in want if n.startswith('assets/')), str(eimgs))
+
+    p2.locator('#cx-title').fill('Edited on the second computer')
+    p2.wait_for_function("document.getElementById('cx-filestate').classList.contains('is-changed')", timeout=5000)
+    p2.locator('#cx-open-file').set_input_files(str(proj))
+    p2.wait_for_function("document.getElementById('cx-opendlg').open", timeout=30000)
+    w1 = p2.evaluate("[document.getElementById('cx-opendlg-unsaved').hidden, document.activeElement.id, document.getElementById('cx-opendlg').getAttribute('aria-describedby').includes('cx-opendlg-unsaved')]")
+    with p2.expect_download(timeout=120000) as dl5:
+        p2.locator('#cx-opendlg-save').click()
+    p2.wait_for_function("document.getElementById('cx-opendlg-unsaved').hidden", timeout=10000)
+    w2 = p2.evaluate("[document.getElementById('cx-opendlg-done').textContent, document.activeElement.id, document.getElementById('cx-opendlg').open, document.getElementById('cx-opendlg').getAttribute('aria-describedby').includes('cx-opendlg-unsaved')]")
+    p2.locator('#cx-opendlg button[value=cancel]').click()
+    # The dialog's close event, which says "Not opened", comes a task after the click.
+    try:
+        p2.wait_for_function("document.getElementById('status').textContent.startsWith('Not opened')", timeout=5000)
+    except Exception:
+        pass
+    w3 = p2.evaluate("[document.getElementById('cx-opendlg').open, studioComposer.site.title.en, document.getElementById('status').textContent]")
+    check('open over unsaved work: the dialog warns, with "Save it first" focused; that saves a project file without leaving the dialog and gives Open the focus; Cancel changes nothing',
+          w1 == [False, 'cx-opendlg-save', True] and w2[0].startswith('Project file saved: ') and w2[1:] == ['cx-opendlg-go', True, False] and dl5.value.suggested_filename.endswith('.zip')
+          and w3 == [False, 'Edited on the second computer', 'Not opened; nothing changed'], str([w1, w2, w3]))
+
+    def open_in(pg, path, go=True):
+        pg.locator('#cx-open-file').set_input_files(str(path))
+        pg.wait_for_function("document.getElementById('cx-opendlg').open", timeout=30000)
+        info = pg.evaluate("[document.getElementById('cx-opendlg-kind').textContent, Object.fromEntries([...document.querySelectorAll('#cx-opendlg-sum dt')].map((t) => [t.textContent, t.nextElementSibling.textContent]))]")
+        pg.locator('#cx-opendlg-go' if go else '#cx-opendlg button[value=cancel]').click()
+        return info
+    open_in(p2, proj)
+    p2.wait_for_function("studioComposer.site.title.en === 'North Star Gas - deliveries'", timeout=60000)
+    same = p2.evaluate("studioComposer.site.sections.find((x) => x.type === 'image').copy.en.image")
+    # A different photo kept here under the id of the project's photo: the project's photo must not replace it.
+    p2.evaluate(f"""(async () => {{ const m = await import('./src/composer/images.js'), rec = await m.getImage('{small['id']}');
+      await new Promise((res, rej) => {{ const r = indexedDB.open('studio-composer-images', 1); r.onsuccess = () => {{ const t = r.result.transaction('images', 'readwrite');
+        t.objectStore('images').put({{ ...rec, id: '{big['id']}', name: 'someone-else.png' }}); t.oncomplete = res; t.onerror = rej; }}; }}); }})()""")
+    open_in(p2, proj)
+    p2.wait_for_function(f"studioComposer.site.sections.find((x) => x.type === 'image').copy.en.image.id !== '{big['id']}'", timeout=60000)
+    col = p2.evaluate(f"""(async () => {{ const m = await import('./src/composer/images.js'), ref = studioComposer.site.sections.find((x) => x.type === 'image').copy.en.image;
+      return {{ ref, other: (await m.getImage('{big['id']}')).name, mine: (await m.getImage(ref.id)).name }}; }})()""")
+    check('open: the same file again reuses the photos already here (same ids, no copies); a different photo under the same id is never replaced, the opened one gets a new id',
+          same == big and col['ref']['id'] != big['id'] and [col['ref']['w'], col['ref']['h']] == [big['w'], big['h']] and col['other'] == 'someone-else.png' and col['mine'] == 'team.png', str([same, col]))
+    check('project files, first and second computer: no console errors', not errors, str(errors[:4]))
+    ctx.close(); ctx2.close()
+
+    # Files made elsewhere, each opened in a browser that has none of the photos.
+    rz = tmp / 'rezipped.zip'
+    with zipfile.ZipFile(proj) as src, zipfile.ZipFile(rz, 'w', zipfile.ZIP_DEFLATED) as dst:
+        for n in src.namelist():
+            dst.writestr('My project/' + n, src.read(n))
+        dst.writestr('__MACOSX/My project/._form-project.json', b'\x00\x05\x16\x07')
+    ctx3, p3 = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    open_page(p3, 'composer.html')
+    k = open_in(p3, rz)
+    p3.wait_for_function(TWO_PHOTOS, timeout=60000)
+    check('open: a project file zipped again by Explorer or Finder (compressed, in a folder, with Mac extras) opens with its photos',
+          k[0].startswith('A FORM project file') and k[1].get('Photos in the file') == '2', str(k))
+    ctx3.close()
+
+    ctx4, p4 = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    dialogs = []
+    p4.on('dialog', lambda d: (dialogs.append(d.message), d.accept()))
+    open_page(p4, 'composer.html')
+    sj = tmp / 'site.json'
+    sj.write_text(jsonlib.dumps(man['site']), encoding='utf-8')
+    kj = open_in(p4, sj)
+    p4.wait_for_function("document.querySelectorAll('#cx-site .cx-img-missing').length === 2", timeout=30000)
+    sjs = p4.locator('#status').text_content() + ' | ' + p4.evaluate("document.getElementById('cx-filestate').textContent")
+    ke = open_in(p4, exp)
+    p4.wait_for_function(TWO_PHOTOS, timeout=60000)
+    ers = p4.evaluate("[studioComposer.site.sections.some((s) => s.review), document.getElementById('status').textContent]")
+    check('open: a site.json alone brings the pages and words and says, also beside the buttons, which photos are not in it (the page shows them as missing); an exported site brings its photos back, and has no notes, as exports never do',
+          kj[0].startswith('A site file without photos') and kj[1].get('Photos in the file') == '0' and kj[1].get('Photos the site uses that the file does not have') == '2' and sjs.count('Photos not in the file: 2') == 2
+          and ke[0].startswith('An exported site') and ke[1].get('Photos in the file') == '2' and 'Open notes' not in ke[1] and ers[0] is False and 'Photos: 2' in ers[1], str([kj, sjs, ke, ers]))
+    p4.locator('#dir').click()
+    he = p4.evaluate("""[document.getElementById('cx-open').textContent, document.getElementById('cx-save-file').textContent, document.getElementById('cx-filestate').textContent, document.querySelector('.cx-filebar').getAttribute('aria-label'),
+      document.getElementById('cx-undo').textContent, document.querySelector('#cx-opendlg button[value=cancel]').textContent, document.getElementById('cx-opendlg-replace').textContent]""")
+    p4.locator('#dir').click()
+    # In Hebrew, Cancel and Undo are both "ביטול"; the open dialog names Undo beside its Cancel button.
+    check('Hebrew: the project buttons, their group and the project-file line are in Hebrew; the dialog names Undo by its own label, "ביטול פעולה", not the word of its Cancel button',
+          he[0] == 'פתיחת פרויקט…' and he[1] == 'שמירת קובץ פרויקט' and he[2].startswith('נפתח מקובץ · ') and he[3] == 'פרויקט'
+          and he[4] == 'ביטול פעולה' and he[5] == 'ביטול' and '"ביטול פעולה"' in he[6], str(he))
+
+    # Broken and hostile files: nothing opens and nothing changes, and each says why.
+    (tmp / 'notes.zip').write_bytes(b'just some text, not a zip')
+    with zipfile.ZipFile(tmp / 'other.zip', 'w') as zz:
+        zz.writestr('a.txt', 'hello')
+    raw = bytearray(proj.read_bytes())
+    raw[raw.find(b'"format"') + 2] ^= 0x20  # one changed byte inside the stored manifest: its CRC no longer matches
+    (tmp / 'damaged.zip').write_bytes(bytes(raw))
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, 'w', zipfile.ZIP_DEFLATED) as zz:
+        zz.writestr('form-project.json', '{"format":"form-project","site":{"sections":[]},"pad":"' + 'x' * 2_000_000 + '"}')
+    bb = bytearray(bomb.getvalue())
+    struct.pack_into('<I', bb, 22, 1024)  # the entry says it is 1 KB (local header and central directory); it inflates to 2 MB
+    struct.pack_into('<I', bb, bb.rfind(b'PK\x01\x02') + 24, 1024)
+    (tmp / 'bomb.zip').write_bytes(bytes(bb))
+    before = p4.evaluate("JSON.stringify(studioComposer.site)")
+
+    def open_bad(path):
+        p4.evaluate("document.getElementById('status').textContent = ''")
+        p4.locator('#cx-open-file').set_input_files(str(path))
+        p4.wait_for_function("(() => { const t = document.getElementById('status').textContent; return !!t && !t.startsWith('Reading'); })()", timeout=30000)
+        return [p4.locator('#status').text_content(), p4.evaluate("document.getElementById('cx-opendlg').open"),
+                p4.evaluate("(() => { const l = document.getElementById('cx-filestate'); return l.classList.contains('is-error') && l.textContent === document.getElementById('status').textContent; })()")]
+    bad = {n: open_bad(tmp / n) for n in ('notes.zip', 'other.zip', 'damaged.zip', 'bomb.zip')}
+    huge = p4.evaluate("import('./src/composer/project.js').then(async (m) => { try { await m.readProject({ size: 400 * 1024 * 1024, slice: () => new Blob() }); return 'opened'; } catch (e) { return e.code; } })")
+    check('open: a file that is not a site, a ZIP without a site, a damaged one and one that would inflate past its stated size are refused with their reason (also beside the buttons), before any dialog and with nothing changed; over 300 MB is refused unread',
+          all(v[1] is False and v[2] is True for v in bad.values()) and bad['notes.zip'][0].startswith('This file cannot be opened') and bad['other.zip'][0].startswith('This file cannot be opened')
+          and bad['damaged.zip'][0].startswith('This file is damaged') and bad['bomb.zip'][0].startswith('This file is damaged') and huge == 'big'
+          and p4.evaluate("JSON.stringify(studioComposer.site)") == before, str([bad, huge]))
+    fake = tmp / 'fake-photo.zip'
+    with zipfile.ZipFile(proj) as src, zipfile.ZipFile(fake, 'w') as dst:
+        for n in src.namelist():
+            dst.writestr(n, b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>' if n == f"assets/{small['id']}.{small['ext']}" else src.read(n))
+    ctx5, p5 = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    p5.on('dialog', lambda d: (dialogs.append(d.message), d.accept()))
+    open_page(p5, 'composer.html')
+    open_in(p5, fake)
+    p5.wait_for_function("document.getElementById('status').textContent.startsWith('Opened')", timeout=60000)
+    p5.wait_for_function("document.querySelectorAll('#cx-site .cx-img-missing').length === 1", timeout=30000)
+    fk = p5.evaluate(f"""(async () => {{ const m = await import('./src/composer/images.js'); return [document.getElementById('status').textContent, await m.getImage('{small['id']}'), document.getElementById('cx-filestate').textContent]; }})()""")
+    check('open: a "photo" that is really an SVG with a script is refused and never stored; the other photo opens, and the message, also beside the buttons, counts what could not be read',
+          'Photos: 1' in fk[0] and 'Photos that could not be read: 1' in fk[0] and fk[1] is None and fk[2].startswith('Opened from a file') and fk[2].endswith('Photos that could not be read: 1') and not dialogs, str([fk, dialogs]))
+    ctx5.close()
+
+    b64 = base64.b64encode(proj.read_bytes()).decode()
+    veil = p4.evaluate("""(b64) => { const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'dropped project.zip', { type: 'application/zip' }));
+      const at = document.getElementById('cx-site');
+      at.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      const shown = !document.getElementById('cx-drop').hidden;
+      at.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      return [shown, document.getElementById('cx-drop').hidden]; }""", b64)
+    p4.wait_for_function("document.getElementById('cx-opendlg').open", timeout=30000)
+    # The last bad file left its reason beside the buttons; a new file takes it away.
+    dname = p4.evaluate("[document.getElementById('cx-opendlg-file').textContent, document.getElementById('cx-filestate').classList.contains('is-error')]")
+    p4.locator('#cx-opendlg button[value=cancel]').click()
+    try:
+        p4.wait_for_function("document.getElementById('status').textContent.startsWith('Not opened')", timeout=5000)
+    except Exception:
+        pass
+    other = p4.evaluate("""() => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'photo.png', { type: 'image/png' }));
+      const ev = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }); document.getElementById('cx-sections-h').dispatchEvent(ev);
+      return [ev.defaultPrevented, document.getElementById('status').textContent, document.getElementById('cx-filestate').classList.contains('is-error')]; }""")
+    check('drop: a project file dropped on the preview shows an overlay while dragged and opens the same dialog (an earlier file\'s error goes); another file is refused with a message, and the browser does not leave the composer to show it',
+          veil == [True, True] and dname == ['dropped project.zip', False] and other[0] is True and other[1].startswith('Only a project file') and other[2] is True, str([veil, dname, other]))
+    check('project files, other files: no console errors', not errors, str(errors[:4]))
+    ctx4.close()
+    shutil.rmtree(tmp, ignore_errors=True)
 
 
 CFG_STATE = """(() => { const s = document.querySelector('#configure'), fe = s && s.querySelector('[data-fe=studio3d]');
@@ -3377,7 +3659,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

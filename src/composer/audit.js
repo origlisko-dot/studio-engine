@@ -227,7 +227,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   const byUid = (sel) => [...new Map([...root.querySelectorAll(sel)].map((n) => [uidOf(n), { uid: uidOf(n), text: label(uidOf(n))[lang] }])).values()];
   const missingImgs = byUid('.cx-img-missing'), emptyImgs = byUid('.cx-img-empty');
   if (missingImgs.length) items.push(item('image-files', 'content', '', 'fail', M('Every image is on this device', 'כל התמונות נמצאות במכשיר הזה'),
-    M('These images came in a shared link and are not stored here, so the export leaves them out. Choose them again.', 'התמונות האלה הגיעו בקישור שיתוף ולא שמורות כאן, ולכן הייצוא משמיט אותן. בחרו אותן שוב.'), missingImgs));
+    M('These images are not stored on this device (they came in a shared link, or in a file without photos), so the export leaves them out. Open the project file that has them, or choose them again.', 'התמונות האלה לא שמורות במכשיר הזה (הן הגיעו בקישור שיתוף, או בקובץ בלי תמונות), ולכן הייצוא משמיט אותן. פתחו את קובץ הפרויקט שבו הן נמצאות, או בחרו אותן שוב.'), missingImgs));
   if (emptyImgs.length) items.push(item('image-empty', 'content', '', 'warn', M('Image sections have their images', 'למקטעי התמונות יש תמונות'),
     M('Choose an image, or remove the section or the gallery item. An empty one shows nothing on the published page.', 'בחרו תמונה, או הסירו את המקטע או את הפריט בגלריה. ריק לא יוצג בעמוד המפורסם.'), emptyImgs));
   items.push(item('sample', 'content', '', sample.size ? 'warn' : 'pass', M('No sample copy left', 'לא נשאר טקסט לדוגמה'),
