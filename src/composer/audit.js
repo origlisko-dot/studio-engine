@@ -10,6 +10,7 @@ import { SECTION_TYPES } from './sections.js';
 import { copyOf, waNumber, telDigits, isStarNumber, formTarget } from './render.js';
 import { allSections, pagesOf } from './pages.js';
 import { styleOf, STYLE_FONTS } from './styles.js';
+import { refsIn } from './imageref.js';
 
 const M = (en, he) => ({ en, he });
 export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 with the Israeli changes', 'ת״י 5568 חלק 1 (מהדורת 2023), רמה AA: WCAG 2.0 עם השינויים הישראליים');
@@ -221,6 +222,13 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   if (title && SAMPLE_RE.test(title)) sample.set('', lang === 'he' ? 'כותרת העמוד' : 'Page title');
   const desc = String((site.description && (site.description[lang] || site.description.en)) || '').trim();
   if (desc && SAMPLE_RE.test(desc)) sample.set('desc', lang === 'he' ? 'תיאור העמוד' : 'Page description');
+  // Photos (D-049): an image that is not on this device is left out of the export; an image section without one shows nothing.
+  const byUid = (sel) => [...new Map([...root.querySelectorAll(sel)].map((n) => [uidOf(n), { uid: uidOf(n), text: label(uidOf(n))[lang] }])).values()];
+  const missingImgs = byUid('.cx-img-missing'), emptyImgs = byUid('.cx-img-empty');
+  if (missingImgs.length) items.push(item('image-files', 'content', '', 'fail', M('Every image is on this device', 'כל התמונות נמצאות במכשיר הזה'),
+    M('These images came in a shared link and are not stored here, so the export leaves them out. Choose them again.', 'התמונות האלה הגיעו בקישור שיתוף ולא שמורות כאן, ולכן הייצוא משמיט אותן. בחרו אותן שוב.'), missingImgs));
+  if (emptyImgs.length) items.push(item('image-empty', 'content', '', 'warn', M('Image sections have their images', 'למקטעי התמונות יש תמונות'),
+    M('Choose an image, or remove the section or the gallery item. An empty one shows nothing on the published page.', 'בחרו תמונה, או הסירו את המקטע או את הפריט בגלריה. ריק לא יוצג בעמוד המפורסם.'), emptyImgs));
   items.push(item('sample', 'content', '', sample.size ? 'warn' : 'pass', M('No sample copy left', 'לא נשאר טקסט לדוגמה'),
     sample.size ? M('Replace sample text, figures and contact details with real, checked content before publishing.', 'לפני פרסום החליפו טקסט, מספרים ופרטי קשר לדוגמה בתוכן אמיתי ובדוק.') : null, [...sample].map(([uid, text]) => ({ uid, text }))));
   const bilingual = every.some((s) => s.copy && s.copy.he && Object.values(s.copy.he).some((v) => v !== '' && v != null && !(Array.isArray(v) && !v.length)));
@@ -229,7 +237,8 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
     for (const s of every) {
       const def = SECTION_TYPES[s.type]; if (!def) continue;
       const has = (l, k) => { const v = s.copy && s.copy[l] && s.copy[l][k]; return v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length); };
-      const miss = def.copy.filter((f) => has('en', f.name) && !has('he', f.name)).map((f) => f.name);
+      // An image or a layout is shared by both pages on purpose (D-049); text is what needs translating.
+      const miss = def.copy.filter((f) => f.kind !== 'image' && f.kind !== 'select' && has('en', f.name) && !has('he', f.name)).map((f) => f.name);
       if (miss.length) gaps.push({ uid: s.uid, text: `${label(s.uid)[lang]}: ${miss.join(', ')}` });
     }
     items.push(item('translation', 'content', '', gaps.length ? 'warn' : 'pass', M('Hebrew copy is complete', 'הטקסט בעברית מלא'),
@@ -298,6 +307,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   ];
   if (acc) engine.push(['statement-link', '35E', M('The header and footer link to the accessibility statement', 'הכותרת העליונה והתחתונה מקשרות להצהרת הנגישות')]);
   if (STYLE_FONTS[styleOf(whole || site)].length) engine.push(['fonts', '', M('The fonts are part of the site (no requests to other servers) and are under the SIL Open Font License', 'הגופנים הם חלק מהאתר (בלי פניות לשרתים אחרים) והם ברישיון SIL Open Font License')]);
+  if (refsIn(every.map((s) => s.copy)).size) engine.push(['images', '', M('Images are resized in the browser (WebP, at most 1600 px wide, an 800 px copy for phones), have their width and height so nothing moves, and load when they come near the screen', 'התמונות מוקטנות בדפדפן (WebP, עד 1600 פיקסלים ברוחב ועותק של 800 לטלפון), יש להן רוחב וגובה כך ששום דבר לא זז, והן נטענות כשהן מתקרבות למסך')]);
   engine.push(['reveal', '', M('Sections below the first screen rise in gently on the exported page, never under reduced motion; without JavaScript nothing is hidden', 'מקטעים שמתחת למסך הראשון נכנסים בתנועה עדינה בעמוד המיוצא, לעולם לא כשמבקשים להפחית תנועה; בלי JavaScript שום דבר לא מוסתר')]);
   for (const [id, sc, title2] of engine) items.push(item('engine-' + id, 'engine', sc, 'pass', title2, null));
 

@@ -264,7 +264,12 @@ export const LOCAL_TEMPLATE = {
       sections: [{ ...PAGE_TEMPLATES.services.sections[0], uid: 'bs1' },
         localText('bs2', { heading: 'Where we work (sample)', body: 'Sample copy: list the towns and neighbourhoods you actually serve, and your hours.' }, { heading: 'איפה אנחנו עובדים (לדוגמה)', body: 'טקסט לדוגמה: פרטו את הערים והשכונות שבהן אתם נותנים שירות בפועל, ואת שעות הפעילות.' })] },
     { uid: 'bp2', slug: 'about', name: { en: 'About', he: 'אודות' }, description: PAGE_TEMPLATES.about.description,
-      sections: PAGE_TEMPLATES.about.sections.map((s, i) => ({ ...s, uid: `ba${i + 1}` })) },
+      sections: [{ ...PAGE_TEMPLATES.about.sections[0], uid: 'ba1' },
+        // v0.14 (D-049): a place for a real photo of the team; the composer shows it as "choose an image" until then.
+        { uid: 'ba3', type: 'image', params: {}, copy: {
+          en: { heading: 'Our team (sample)', body: 'Sample copy: a sentence about the people who come to your door. Add a real photo of the team, with their permission.', alt: '', layout: 'end' },
+          he: { heading: 'הצוות שלנו (לדוגמה)', body: 'טקסט לדוגמה: משפט על האנשים שמגיעים אליכם. הוסיפו תמונה אמיתית של הצוות, באישורם.' } } },
+        { ...PAGE_TEMPLATES.about.sections[1], uid: 'ba2' }] },
     { uid: 'bp3', slug: 'contact', name: { en: 'Contact', he: 'יצירת קשר' }, description: PAGE_TEMPLATES.contact.description,
       sections: [strip({ ...SECTION_SAMPLES.contact, uid: 'bc1' }, ['whatsapp', 'phone', 'email', 'address', 'hours']), strip({ ...SECTION_SAMPLES.form, uid: 'bc2' }, ['whatsapp', 'email'])] },
     { uid: 'bp4', slug: 'accessibility', name: { en: 'Accessibility', he: 'נגישות' }, description: PAGE_TEMPLATES.accessibility.description,

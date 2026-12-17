@@ -7,6 +7,8 @@ import { copyOf, renderStatic, telDigits, EMAIL_RE, businessValue } from './rend
 import { accentVars, inkOn, parseColor } from './color.js';
 import { HOME, pagesOf, pageView, allSections } from './pages.js';
 import { styleOf, styleBg, STYLE_FONTS } from './styles.js';
+import { imageRef, imageFiles, refsIn } from './imageref.js';
+import { getImage } from './images.js';
 
 const STATIC_RE = /(?:^|[;\s])(?:import|export)\s[^'"`;]*?from\s*['"]([^'"]+)['"]|(?:^|[;\s])import\s*['"]([^'"]+)['"]/g;
 const DYNAMIC_RE = /import\(\s*['"]([^'"]+)['"]\s*\)/g;
@@ -194,7 +196,22 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
   // Posters ride along in the page data, so the exported page can paint an image before any 3D code.
   const ok = (p) => p && /^assets\/poster-[\w-]+\.(webp|jpg|png)$/.test(p.name) && p.data && p.data.length;
   for (const p of Object.values(posters)) if (ok(p)) files.set(p.name, p.data);
-  const withPosters = (list) => list.map((s) => (ok(posters[s.uid]) ? { ...s, poster: { src: posters[s.uid].name, w: posters[s.uid].w, h: posters[s.uid].h } } : s));
+  // Photos (D-049): the stored files of every image the sections use, full size and the copy for phones.
+  // An image that is not on this device (it came in a shared link) is left out, and so is its reference,
+  // so the exported page requests no missing file.
+  const missing = new Set();
+  for (const ref of refsIn(every.map((s) => s.copy)).values()) {
+    const rec = await getImage(ref.id);
+    if (!rec) { missing.add(ref.id); continue; }
+    const f = imageFiles(ref);
+    files.set(f.full, new Uint8Array(await rec.full.arrayBuffer()));
+    files.set(f.small, new Uint8Array(await rec.small.arrayBuffer()));
+  }
+  const drop = (v) => (Array.isArray(v) ? v.map(drop) : v && typeof v === 'object' ? (imageRef(v) ? (missing.has(v.id) ? null : v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)]))) : v);
+  const withPosters = (list) => list.map((s0) => {
+    const s = missing.size ? { ...s0, copy: drop(s0.copy) } : s0;
+    return ok(posters[s.uid]) ? { ...s, poster: { src: posters[s.uid].name, w: posters[s.uid].w, h: posters[s.uid].h } } : s;
+  });
   const outSite = { ...site, sections: withPosters(site.sections), pages: (Array.isArray(site.pages) ? site.pages : []).map((p) => ({ ...p, sections: withPosters(p.sections) })) };
   for (const f of extra) if (f && /^[\w-]+\.(html|json|txt)$/.test(f.name)) files.set(f.name, f.data);
   // Publishing files (D-038): favicon, robots.txt, and a sitemap of every page when the site address is known.

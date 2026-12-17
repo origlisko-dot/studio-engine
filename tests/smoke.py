@@ -2847,6 +2847,104 @@ def test_interface(browser):
     ctx.close()
 
 
+def make_png(w, h, rgb=(40, 120, 200)):
+    """A plain PNG of w × h pixels (no imaging library needed)."""
+    import zlib, struct
+    raw = b''.join(b'\x00' + bytes(rgb) * w for _ in range(h))
+    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')
+
+
+def test_images(browser):
+    """v0.14: photos resized in the browser, stored on the device, exported with the site (D-049)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); })()")  # no 3D views: quicker on software GL
+    page.locator('#cx-add-type').select_option('image'); page.locator('#cx-add').click()
+    page.wait_for_function("!!document.querySelector('#cx-site .cx-sec--image .cx-img-empty')", timeout=10000)
+    a0 = page.evaluate(AUDIT_JS)['by']
+    check('images: a new image section asks for an image, and the quality check warns until it has one', a0.get('image-empty', {}).get('status') == 'warn', str(a0.get('image-empty')))
+    page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'team.png', 'mimeType': 'image/png', 'buffer': make_png(2400, 1600)}])
+    page.wait_for_function("(() => { const i = document.querySelector('#cx-site .cx-sec--image img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+    im = page.evaluate("""(() => { const i = document.querySelector('#cx-site .cx-sec--image img.cx-img'), s = studioComposer.site.sections.find((x) => x.type === 'image');
+      return { ref: s.copy.en.image, nat: i.naturalWidth, attrs: [i.getAttribute('width'), i.getAttribute('height'), i.getAttribute('loading'), i.getAttribute('decoding')], src: i.currentSrc.slice(0, 5),
+        focus: document.activeElement && document.activeElement.type, thumb: !!document.querySelector('#cx-editor .cx-imgfield__thumb:not([hidden])') }; })()""")
+    check('images: a 2400 × 1600 photo is resized in the browser to 1600 × 1067 and kept on this device; the page shows it sized and lazy, the editor a thumbnail',
+          im['ref']['w'] == 1600 and im['ref']['h'] == 1067 and im['ref']['ext'] in ('webp', 'jpg') and im['nat'] in (800, 1600) and im['attrs'] == ['1600', '1067', 'lazy', 'async']
+          and im['src'] == 'blob:' and im['focus'] == 'file' and im['thumb'], str(im))
+    a1 = page.evaluate(AUDIT_JS)['by']
+    page.locator('#cx-editor [data-copy=alt][data-lang=en]').fill('The team beside the delivery truck')
+    page.locator('#cx-editor [data-copy=layout][data-lang=en]').select_option('start')
+    page.wait_for_function("(() => { const i = document.querySelector('#cx-site .cx-sec--image .cx-split--start img.cx-img'); return !!i && i.alt === 'The team beside the delivery truck'; })()", timeout=15000)
+    a2 = page.evaluate(AUDIT_JS)['by']
+    check('images: without a description the image fails the text-alternative check; with one it passes, and the layout puts it beside the text',
+          a1['images']['status'] == 'fail' and a2['images']['status'] == 'pass' and 'image-empty' not in a2, str([a1['images'], a2['images']]))
+    page.locator('#cx-add-type').select_option('gallery'); page.locator('#cx-add').click()
+    page.wait_for_function("!!document.querySelector('#cx-editor [data-list=items] [data-list-add]')", timeout=10000)
+    for i, rgb in enumerate(((200, 60, 40), (40, 160, 90))):
+        page.locator('#cx-editor [data-list=items] [data-list-add]').click()
+        page.locator(f'#cx-editor [data-list=items] [data-item="{i}"] input[type=file]').set_input_files(files=[{'name': f'truck{i}.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 900, rgb)}])
+        page.wait_for_function(f"!!document.querySelector('#cx-editor [data-list=items] [data-item=\"{i}\"] .cx-imgfield__thumb:not([hidden])')", timeout=30000)
+        page.locator(f'#cx-editor [data-list=items] [data-item="{i}"] [data-item-field=alt]').fill(f'Delivery truck {i + 1}')
+    page.wait_for_function("document.querySelectorAll('#cx-site .cx-gallery img.cx-img').length === 2 && [...document.querySelectorAll('#cx-site .cx-gallery img.cx-img')].every((i) => i.complete && i.naturalWidth > 0)", timeout=30000)
+    g = page.evaluate("[...document.querySelectorAll('#cx-site .cx-gallery img.cx-img')].map((i) => [i.alt, i.getAttribute('width'), i.getAttribute('height')])")
+    check('images: a gallery takes images one item at a time, each with its description; a 1200 × 900 photo keeps its size', g == [['Delivery truck 1', '1200', '900'], ['Delivery truck 2', '1200', '900']], str(g))
+
+    page.locator('#cx-share').click()
+    page.wait_for_function("!!studioComposer.lastShare", timeout=10000)
+    link = page.evaluate("studioComposer.lastShare")
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    imgs = sorted(n for n in z.namelist() if n.startswith('studio-site/assets/img-'))
+    idx = z.read('studio-site/index.html').decode()
+    smain = (re.search(r'<main id="site"[^>]*>(.*?)</main>', idx, re.S) or [None, ''])[1]
+    check('export: each image ships at full size and as an 800 px copy, and the page HTML has both in srcset, with its size and lazy loading',
+          len(imgs) == 6 and sum(1 for n in imgs if '-800.' in n) == 3 and smain.count('srcset="assets/img-') == 3 and smain.count('loading="lazy"') == 3
+          and 'width="1600" height="1067"' in smain and 'src="assets/img-' in smain, str([imgs, smain.count('srcset')]))
+    tmp = tempfile.mkdtemp(prefix='studio-img-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    check('images: no console errors or failed requests in the composer', not errors, str(errors[:4]))
+    ctx.close()
+    serrors = []
+    sctx, sp = new_page(browser, 1280, 800, serrors)
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    sp.locator('.cx-gallery').scroll_into_view_if_needed()
+    sp.wait_for_function("[...document.querySelectorAll('img.cx-img')].every((i) => { i.scrollIntoView(); return i.complete && i.naturalWidth > 0; })", timeout=30000)
+    ex = sp.evaluate("[...document.querySelectorAll('img.cx-img')].map((i) => i.currentSrc.split('/').pop())")
+    check('exported site: the images load from the site\'s own assets folder, with no failed requests', len(ex) == 3 and all(x.startswith('img-') for x in ex) and not serrors, str([ex, serrors[:3]]))
+    sctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+    # On another device (a fresh browser profile) a shared link has the references but not the files.
+    oerrors = []
+    octx, op = new_page(browser, 1440, 900, oerrors, accept_downloads=True)
+    op.goto(link); op.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=30000)
+    op.wait_for_function("document.querySelectorAll('#cx-site .cx-img-missing').length === 3", timeout=20000)
+    ao = op.evaluate(AUDIT_JS)['by']
+    with op.expect_download(timeout=300000) as dl2:
+        op.locator('#cx-export').click()
+    z2 = zipfile.ZipFile(io.BytesIO(Path(dl2.value.path()).read_bytes()))
+    idx2 = z2.read('studio-site/index.html').decode()
+    check('images, shared link on another device: the composer says the images are missing, the check fails, and the export leaves them out with no reference to them',
+          ao.get('image-files', {}).get('status') == 'fail' and not any(n.startswith('studio-site/assets/img-') for n in z2.namelist()) and 'assets/img-' not in idx2, str(ao.get('image-files')))
+    octx.close()
+
+
 CFG_STATE = """(() => { const s = document.querySelector('#configure'), fe = s && s.querySelector('[data-fe=studio3d]');
   const radios = s ? [...s.querySelectorAll('input[type=radio]')] : [], view = fe && fe.querySelector('canvas[aria-label], [role="img"][aria-label]');
   const ask = s && s.querySelector('a[href^="https://wa.me"]');
@@ -2974,7 +3072,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

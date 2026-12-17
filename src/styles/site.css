@@ -226,3 +226,15 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 .cx-site:lang(he) :is(.cx-eyebrow,.cx-num,.cx-brand,.cx-note,.cx-specs dt){letter-spacing:.01em}
 /* Phones: the page list stays on one row (scrolling sideways when it is long), so the sticky header stays short. */
 @media (max-width:859px){.cx-site .cx-nav ul{flex-wrap:nowrap;overflow-x:auto;gap:0 16px;padding:4px 2px;scrollbar-width:thin;overscroll-behavior-x:contain}.cx-site .cx-nav li{flex:none}}
+/* v0.14 (D-049): photos. Width and height are on every image, so nothing moves while it loads */
+.cx-figure{margin:0;display:grid;gap:10px;min-width:0}
+.cx-img{display:block;width:100%;height:auto;border-radius:var(--cx-radius)}
+.cx-figure figcaption{font-size:14px;color:var(--cx-muted)}
+.cx-split{display:grid;gap:28px;align-items:center}
+@media (min-width:860px){.cx-split{grid-template-columns:1fr 1fr;gap:56px}.cx-split--start>.cx-figure{order:-1}}
+.cx-split__text .cx-head{margin-bottom:0}
+.cx-gallery{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (min-width:860px){.cx-gallery{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}}
+.cx-gallery .cx-img{aspect-ratio:4/3;object-fit:cover}
+.cx-img-empty,.cx-img-missing{display:grid;place-items:center;min-height:180px;padding:16px;border:2px dashed var(--cx-line);border-radius:var(--cx-radius);color:var(--cx-muted);font-size:14px;text-align:center}
+.cx-img-missing{border-color:#e0a33a}
