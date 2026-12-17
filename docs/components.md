@@ -1,4 +1,4 @@
-# Component registry v0.13
+# Component registry v0.14
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -37,6 +37,18 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - A 3D hero with a poster shows the poster first and loads the 3D view after the poster has painted, when the hero is near and the browser is idle. Under reduced motion or Save-Data it loads on a "View in 3D" button.
 - A 3D story mounts when it comes within 1.5 screens.
 - `applyLook()` sets the theme, the direction and the accent variables: `--accent`, `--fe-accent`, `--cx-accent-text` and `--fe-accent-ink`. See D-036 and D-037.
+
+## Photos (v0.14, D-049)
+- **Sections:** `image` (heading, text, the photo, its description, caption, layout `wide` / `start` / `end`) and `gallery` (up to 12 photos as a list).
+- **`src/composer/imageref.js`** (shipped with exports): `imageRef()` checks a reference, `imageFiles()` gives its file names and `srcset`, and `refsIn()` finds references in copy.
+- **`src/composer/images.js`** (composer only): `addImage()` resizes to WebP (at most 1600 × 2400 px, plus an 800 px wide copy when wider) and stores in IndexedDB. Its errors carry a `code` (`big`, `decode`, `store`) for the composer's message. `getImage()` and `imageUrls()` read it back.
+- **`imageInput()`** in `composer.js`: the visually hidden file input behind a button-like label, a thumbnail, Remove, and a description with the file name and size.
+- **Rendering:** `picture()` in `renderSection()` writes `width` and `height`, `srcset` and `sizes`, and lazy loading. The preview uses object URLs; the static copy uses `data-static-*`.
+- **Fallback:**
+  - a missing photo shows a placeholder in the composer, and the export leaves it out;
+  - an empty image section shows nothing on the published page.
+- **Cleanup:** stored images are kept for Undo. Object URLs live as long as the composer tab.
+- **Tests:** the `images` step.
 
 ## Business details (v0.13, D-046), list editors (D-047) and the new-site dialog (D-048)
 - **Business details:** `site.business` holds name, address and hours per language, and phone, WhatsApp and email once. `BUSINESS_FIELDS`, `businessValue()` and `copyOf(sec, lang, business)` in `render.js` fill a section field that is empty. Every call site passes the business details: render, quality check, export, page titles and the composer.

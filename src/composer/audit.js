@@ -307,7 +307,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   ];
   if (acc) engine.push(['statement-link', '35E', M('The header and footer link to the accessibility statement', 'הכותרת העליונה והתחתונה מקשרות להצהרת הנגישות')]);
   if (STYLE_FONTS[styleOf(whole || site)].length) engine.push(['fonts', '', M('The fonts are part of the site (no requests to other servers) and are under the SIL Open Font License', 'הגופנים הם חלק מהאתר (בלי פניות לשרתים אחרים) והם ברישיון SIL Open Font License')]);
-  if (refsIn(every.map((s) => s.copy)).size) engine.push(['images', '', M('Images are resized in the browser (WebP, at most 1600 px wide, an 800 px copy for phones), have their width and height so nothing moves, and load when they come near the screen', 'התמונות מוקטנות בדפדפן (WebP, עד 1600 פיקסלים ברוחב ועותק של 800 לטלפון), יש להן רוחב וגובה כך ששום דבר לא זז, והן נטענות כשהן מתקרבות למסך')]);
+  if (refsIn(every.map((s) => s.copy)).size) engine.push(['images', '', M('Images are resized in the browser (WebP, at most 1600 px wide, and an 800 px copy for phones when wider), have their width and height so nothing moves, and load when they come near the screen', 'התמונות מוקטנות בדפדפן (WebP, עד 1600 פיקסלים ברוחב, ועותק ברוחב 800 לטלפונים כשהתמונה רחבה יותר), יש להן רוחב וגובה כך ששום דבר לא זז, והן נטענות כשהן מתקרבות למסך')]);
   engine.push(['reveal', '', M('Sections below the first screen rise in gently on the exported page, never under reduced motion; without JavaScript nothing is hidden', 'מקטעים שמתחת למסך הראשון נכנסים בתנועה עדינה בעמוד המיוצא, לעולם לא כשמבקשים להפחית תנועה; בלי JavaScript שום דבר לא מוסתר')]);
   for (const [id, sc, title2] of engine) items.push(item('engine-' + id, 'engine', sc, 'pass', title2, null));
 

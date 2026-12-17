@@ -331,3 +331,33 @@ Every editing field now has a Hebrew label (`FIELD_HE` in `sections.js`), shown 
 - optionally, the business details.
 
 "Create the site" loads the template with these. Any field the dialog filled is taken from the business details everywhere, so the business's own phone replaces the template's sample in every section. The business name also becomes the page title. Undo brings back the site that was being edited. The site will be built from this template once the material arrives. Until then nothing describes the business, because every detail has to come from the client and be checked.
+
+## D-049 — Photos: resized in the browser, kept on the device, exported with the site (v0.14)
+A real business site needs real photos: the team, the trucks, the work. Until now a page could only show 3D views and text. Two section types use photos:
+- **Image:** heading and text, the photo, its description and a caption. The photo sits wide under the text or beside it, before or after.
+- **Gallery:** a heading and up to 12 photos, each with its description and caption, edited as a list (D-047).
+
+**How a photo is handled.**
+- **Choosing it:** the browser's own file input (keyboard and screen readers know it). It is visually hidden behind a label styled as a button, in the composer's language ("Choose an image…", "Replace the image…"), because the input's own text ("No file chosen") would contradict the thumbnail. Its description gives the file name and size.
+- **Resizing:** in the browser, to at most 1600 px wide and 2400 px tall, encoded as WebP (JPEG on a white background where the browser cannot encode WebP). A 2400 × 1600 photo becomes 1600 × 1067. A photo wider than 800 px also gets a copy exactly 800 px wide for phones, so its `srcset` width is true; a narrower one ships once.
+- **Refusals, each with its own message:** a file over 40 MB, a file the browser cannot read as an image (a JPEG, PNG or WebP is suggested, which covers iPhone HEIC photos in browsers that cannot read them), and a store that fails (private browsing, no space).
+- **Storage:** both files stay in IndexedDB on this device (`images.js`), so nothing is uploaded and localStorage's few megabytes are not used up. The site stores only a reference, `{id, w, h, ext}`.
+- **Checking:** the id and extension become file names (`assets/<id>.<ext>`, `assets/<id>-800.<ext>`), so `imageref.js` checks them before use; a shared link cannot point a page at another path.
+- **Undo:** stored images are not deleted when a section is removed, so Undo can bring them back.
+
+**On the page.** Every photo has `width` and `height`, so nothing moves while it loads. It also has `srcset` with both sizes and a `sizes` hint, and `loading="lazy"`. In the composer the stored files are shown through object URLs. The static copy keeps the addresses in `data-static-*` until the export renames them, so building it requests no file that exists only in the export.
+
+**Accessibility.**
+- **A description is required:** the quality check's text-alternative item fails a photo without one.
+- **An empty image section** is reported, because it shows nothing on the published page.
+- **The Hebrew page** uses the English photo until it gets its own, but needs its own description: an image or a layout is not counted as missing Hebrew; text is.
+
+**Shared links** carry the references, not the files. On another device the composer shows "This image is not on this device", and the check fails the site until the photos are chosen again. The export leaves out a missing photo together with its reference, so the page requests no missing file. It takes each photo's size and type from the stored file, not from the reference, so a link that states another size cannot make a page list a file that was not shipped.
+
+**The store is the browser's.** Clearing the browser's data for the composer deletes the stored photos, so the owner keeps the originals.
+
+Not done:
+- **Cropping and focal points:** the gallery crops to 4:3 with `object-fit`.
+- **A photo instead of the 3D hero.**
+- **Moving photos to another device:** the site JSON and share links carry no images; a future step could put them in the ZIP of a saved project.
+- **Removing stored images that no site uses any more.**

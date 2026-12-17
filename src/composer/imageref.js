@@ -13,10 +13,15 @@ export function imageRef(v) {
   return { id: v.id, w, h, ext: v.ext };
 }
 
-/** The image's files in the exported folder: full size (at most 1600 px wide) and the copy for phones. */
+/**
+ * The image's files in the exported folder and its srcset: full size, and an 800 px wide copy for phones
+ * when the image is wider than that (`small` is null otherwise).
+ */
 export function imageFiles(ref) {
-  const sw = Math.min(SMALL_WIDTH, ref.w);
-  return { full: `assets/${ref.id}.${ref.ext}`, small: `assets/${ref.id}-${SMALL_WIDTH}.${ref.ext}`, srcset: `assets/${ref.id}-${SMALL_WIDTH}.${ref.ext} ${sw}w, assets/${ref.id}.${ref.ext} ${ref.w}w` };
+  const full = `assets/${ref.id}.${ref.ext}`;
+  if (ref.w <= SMALL_WIDTH) return { full, small: null, srcset: `${full} ${ref.w}w` };
+  const small = `assets/${ref.id}-${SMALL_WIDTH}.${ref.ext}`;
+  return { full, small, srcset: `${small} ${SMALL_WIDTH}w, ${full} ${ref.w}w` };
 }
 
 /** Every image reference in a value (copy fields and list items), each once. */

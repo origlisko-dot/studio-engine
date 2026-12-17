@@ -116,5 +116,6 @@
 .cx-imgfield{display:grid;gap:6px}
 .cx-imgfield__row{display:flex;gap:10px;align-items:center}
 .cx-imgfield__thumb{width:84px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:none}
-.cx-imgfield__ctl{display:grid;gap:6px;min-width:0}
-.cx-imgfield input[type=file]{font-size:12px;max-width:100%;color:var(--ink)}
+.cx-imgfield__ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0;position:relative}
+.cx-imgfield__ctl label.cx-btn{display:inline-block;line-height:1.2}
+.cx-imgfield input[type=file]:focus-visible+label{outline:2px solid var(--accent);outline-offset:3px}

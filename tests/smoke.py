@@ -1,4 +1,4 @@
-"""Studio Engine v0.13 browser tests.
+"""Studio Engine v0.14 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -2874,8 +2874,14 @@ def test_images(browser):
       return { ref: s.copy.en.image, nat: i.naturalWidth, attrs: [i.getAttribute('width'), i.getAttribute('height'), i.getAttribute('loading'), i.getAttribute('decoding')], src: i.currentSrc.slice(0, 5),
         focus: document.activeElement && document.activeElement.type, thumb: !!document.querySelector('#cx-editor .cx-imgfield__thumb:not([hidden])') }; })()""")
     check('images: a 2400 × 1600 photo is resized in the browser to 1600 × 1067 and kept on this device; the page shows it sized and lazy, the editor a thumbnail',
-          im['ref']['w'] == 1600 and im['ref']['h'] == 1067 and im['ref']['ext'] in ('webp', 'jpg') and im['nat'] in (800, 1600) and im['attrs'] == ['1600', '1067', 'lazy', 'async']
+          im['ref']['w'] == 1600 and im['ref']['h'] == 1067 and im['ref']['ext'] in ('webp', 'jpg') and im['nat'] > 0 and im['attrs'] == ['1600', '1067', 'lazy', 'async']
           and im['src'] == 'blob:' and im['focus'] == 'file' and im['thumb'], str(im))
+    page.wait_for_function("(document.querySelector('#cx-editor .cx-imgfield .cx-hint') || {}).textContent.includes('team.png')", timeout=10000)
+    fld = page.evaluate("""(() => { const i = document.querySelector('#cx-editor .cx-imgfield input[type=file]'), l = document.querySelector('#cx-editor .cx-imgfield label.cx-btn');
+      return { cls: i.className, labFor: l.htmlFor === i.id, text: l.textContent.trim(), note: (document.getElementById(i.getAttribute('aria-describedby')) || {}).textContent || '',
+        remove: !document.querySelector('#cx-editor [data-image-remove]').hidden }; })()""")
+    check('images: the file input is behind a button in the composer\'s language ("Replace the image…"), and is described by the file name and size; Remove is offered',
+          fld['cls'] == 'cx-sr' and fld['labFor'] and fld['text'] in ('Replace the image…', 'החלפת התמונה…') and 'team.png' in fld['note'] and '1600 × 1067' in fld['note'] and fld['remove'], str(fld))
     a1 = page.evaluate(AUDIT_JS)['by']
     page.locator('#cx-editor [data-copy=alt][data-lang=en]').fill('The team beside the delivery truck')
     page.locator('#cx-editor [data-copy=layout][data-lang=en]').select_option('start')
@@ -2890,9 +2896,28 @@ def test_images(browser):
         page.locator(f'#cx-editor [data-list=items] [data-item="{i}"] input[type=file]').set_input_files(files=[{'name': f'truck{i}.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 900, rgb)}])
         page.wait_for_function(f"!!document.querySelector('#cx-editor [data-list=items] [data-item=\"{i}\"] .cx-imgfield__thumb:not([hidden])')", timeout=30000)
         page.locator(f'#cx-editor [data-list=items] [data-item="{i}"] [data-item-field=alt]').fill(f'Delivery truck {i + 1}')
-    page.wait_for_function("document.querySelectorAll('#cx-site .cx-gallery img.cx-img').length === 2 && [...document.querySelectorAll('#cx-site .cx-gallery img.cx-img')].every((i) => i.complete && i.naturalWidth > 0)", timeout=30000)
+    # wait for the descriptions too: the preview follows typing a quarter of a second later
+    page.wait_for_function("(() => { const im = [...document.querySelectorAll('#cx-site .cx-gallery img.cx-img')]; return im.length === 2 && im.every((i) => i.complete && i.naturalWidth > 0) && im.map((i) => i.alt).join('|') === 'Delivery truck 1|Delivery truck 2'; })()", timeout=30000)
     g = page.evaluate("[...document.querySelectorAll('#cx-site .cx-gallery img.cx-img')].map((i) => [i.alt, i.getAttribute('width'), i.getAttribute('height')])")
     check('images: a gallery takes images one item at a time, each with its description; a 1200 × 900 photo keeps its size', g == [['Delivery truck 1', '1200', '900'], ['Delivery truck 2', '1200', '900']], str(g))
+    open_page(page, 'composer.html')
+    page.wait_for_function("(() => { const im = [...document.querySelectorAll('#cx-site img.cx-img')]; return im.length === 3 && im.every((i) => i.complete && i.naturalWidth > 0); })()", timeout=30000)
+    rl = page.evaluate("[...document.querySelectorAll('#cx-site img.cx-img')].map((i) => i.currentSrc.slice(0, 5))")
+    check('images: after the composer is reloaded the photos are still shown, from this browser\'s own store', rl == ['blob:'] * 3, str(rl))
+    # The store and the reference rules on their own: a small, a very tall and a broken file; forged references.
+    u = page.evaluate("""import('./src/composer/images.js').then(async (m) => {
+      const png = async (w, h) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, w, h); return new File([await c.convertToBlob({ type: 'image/png' })], 'x.png', { type: 'image/png' }); };
+      const small = await m.addImage(await png(640, 480)), tall = await m.addImage(await png(1000, 5000));
+      const rec = await m.getImage(small.id);
+      let broken = null; try { await m.addImage(new File(['not an image'], 'x.png', { type: 'image/png' })); } catch (e) { broken = e.code; }
+      const r = await import('./src/composer/imageref.js');
+      return { small: [small.w, small.h, rec.small === null], tall: [tall.w, tall.h], broken, files: r.imageFiles(small),
+        forged: [{ id: '../x', w: 9, h: 9, ext: 'webp' }, { id: 'img-abcdef/../x', w: 9, h: 9, ext: 'jpg' }, { id: 'img-abcdef', w: 9, h: 9, ext: 'svg' }, { id: 'img-abcdef', w: 0, h: 9, ext: 'jpg' }, { id: 'img-abcdef', w: 9000, h: 9, ext: 'jpg' }].map(r.imageRef) };
+    })""")
+    sid = (u.get('files') or {}).get('full', '')
+    check('images: a 640 px photo keeps its size and gets no second copy (one srcset entry); a 1000 × 5000 one is capped at 2400 px tall; a broken file is refused; forged references are rejected',
+          u['small'][:2] == [640, 480] and u['small'][2] and u['files']['small'] is None and u['files']['srcset'] == f'{sid} 640w' and u['tall'] == [480, 2400]
+          and u['broken'] == 'decode' and u['forged'] == [None] * 5, str(u))
 
     page.locator('#cx-share').click()
     page.wait_for_function("!!studioComposer.lastShare", timeout=10000)

@@ -380,28 +380,39 @@ function field(label, ctrl, id) { return h('div', { class: 'cx-field' }, h('labe
 const labelOf = (f) => (L() === 'he' && f.labelHe ? f.labelHe : f.label);
 
 /**
- * An image field (D-049): the browser's own file picker (keyboard and screen readers know it), a
- * thumbnail and Remove. A chosen file is resized and stored on this device (images.js); `onChange`
- * receives the reference, or undefined when the image is removed. `inherited`: shown from the English page.
+ * An image field (D-049). The browser's own file input does the choosing (keyboard and screen readers
+ * know it). It is visually hidden behind a label styled as a button, in the composer's language,
+ * because its own text ("No file chosen") would contradict the thumbnail. A chosen file is resized and
+ * stored on this device (images.js); `onChange` receives the reference, or undefined when the image is
+ * removed. `inherited`: the image shown comes from the English page.
  */
 function imageInput(id, value, onChange, inherited = false) {
   const ref = imageRef(value);
   const thumb = h('img', { class: 'cx-imgfield__thumb', alt: '', hidden: true });
-  const note = h('small', { class: 'cx-hint', 'aria-live': 'polite' });
-  const file = h('input', { id, type: 'file', accept: 'image/*', 'data-image-input': '' });
+  const note = h('small', { class: 'cx-hint', id: `${id}-note` });
+  const file = h('input', { id, type: 'file', accept: 'image/*', class: 'cx-sr', 'aria-describedby': `${id}-note`, 'data-image-input': '' });
+  const pick = h('label', { for: id, class: 'cx-btn' }, T(!ref ? 'cx.imgChoose' : inherited ? 'cx.imgOwn' : 'cx.imgReplace'));
   const remove = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-image-remove': '', hidden: !ref || inherited }, T('cx.imgRemove'));
+  const from = inherited ? `${T('cx.imgInherited')} · ` : '';
+  note.textContent = ref ? `${from}${ref.w} × ${ref.h}` : T('cx.imgHint');
   if (ref) {
-    note.textContent = `${inherited ? `${T('cx.imgInherited')} · ` : ''}${ref.w} × ${ref.h}`;
-    imageUrls(ref).then((u) => { if (u) { thumb.src = u.src; thumb.hidden = false; } else note.textContent = T('cx.imgMissingHere'); });
+    imageUrls(ref).then((u) => {
+      if (!u) { note.textContent = T('cx.imgMissingHere'); return; }
+      thumb.src = u.src; thumb.hidden = false;
+      if (u.name) note.textContent = `${from}${u.name} · ${ref.w} × ${ref.h}`;
+    });
   }
   file.addEventListener('change', async () => {
     const f = file.files && file.files[0]; if (!f) return;
     note.textContent = T('cx.imgWorking');
     try { const r = await addImage(f); onChange(r); page.report(`${T('cx.imgAdded')} (${r.w} × ${r.h})`); }
-    catch { note.textContent = T('cx.imgBad'); page.report(T('cx.imgBad')); }
+    catch (e) {
+      const msg = T(e && e.code === 'big' ? 'cx.imgBig' : e && e.code === 'store' ? 'cx.imgStore' : 'cx.imgBad');
+      note.textContent = msg; page.report(msg);
+    }
   });
   remove.addEventListener('click', () => { onChange(undefined); page.report(T('cx.imgRemoved')); });
-  return h('div', { class: 'cx-imgfield' }, h('div', { class: 'cx-imgfield__row' }, thumb, h('div', { class: 'cx-imgfield__ctl' }, file, remove)), note);
+  return h('div', { class: 'cx-imgfield' }, h('div', { class: 'cx-imgfield__row' }, thumb, h('div', { class: 'cx-imgfield__ctl' }, file, pick, remove)), note);
 }
 
 /**

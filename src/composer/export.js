@@ -197,19 +197,23 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
   const ok = (p) => p && /^assets\/poster-[\w-]+\.(webp|jpg|png)$/.test(p.name) && p.data && p.data.length;
   for (const p of Object.values(posters)) if (ok(p)) files.set(p.name, p.data);
   // Photos (D-049): the stored files of every image the sections use, full size and the copy for phones.
+  // Size and type come from the stored image, not from the reference (a shared link could say anything).
   // An image that is not on this device (it came in a shared link) is left out, and so is its reference,
   // so the exported page requests no missing file.
-  const missing = new Set();
+  const stored = new Map();
   for (const ref of refsIn(every.map((s) => s.copy)).values()) {
     const rec = await getImage(ref.id);
-    if (!rec) { missing.add(ref.id); continue; }
-    const f = imageFiles(ref);
+    const own = rec && imageRef({ id: ref.id, w: rec.w, h: rec.h, ext: rec.ext });
+    if (!own || !rec.full) continue;
+    const f = imageFiles(own);
+    if (f.small && !rec.small) continue;
     files.set(f.full, new Uint8Array(await rec.full.arrayBuffer()));
-    files.set(f.small, new Uint8Array(await rec.small.arrayBuffer()));
+    if (f.small) files.set(f.small, new Uint8Array(await rec.small.arrayBuffer()));
+    stored.set(ref.id, own);
   }
-  const drop = (v) => (Array.isArray(v) ? v.map(drop) : v && typeof v === 'object' ? (imageRef(v) ? (missing.has(v.id) ? null : v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, drop(x)]))) : v);
+  const fix = (v) => (Array.isArray(v) ? v.map(fix) : v && typeof v === 'object' ? (imageRef(v) ? stored.get(v.id) || null : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fix(x)]))) : v);
   const withPosters = (list) => list.map((s0) => {
-    const s = missing.size ? { ...s0, copy: drop(s0.copy) } : s0;
+    const s = { ...s0, copy: fix(s0.copy || {}) };
     return ok(posters[s.uid]) ? { ...s, poster: { src: posters[s.uid].name, w: posters[s.uid].w, h: posters[s.uid].h } } : s;
   });
   const outSite = { ...site, sections: withPosters(site.sections), pages: (Array.isArray(site.pages) ? site.pages : []).map((p) => ({ ...p, sections: withPosters(p.sections) })) };
