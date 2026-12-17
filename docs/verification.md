@@ -2,6 +2,43 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.16 (branch `v0.16`)
+
+Run on 17 Dec 2026, in the same environments as v0.15.
+
+| Run | Result |
+|---|---|
+| CI, commit bae7fe8 (push run 50131491542) | **success, 647/647 checks passed**: the 626 of v0.15, all still passing, and 21 in the new `project` step |
+| Local, `workflow` and `project`, before the last fixes to the test | `workflow` 7/7; `project` 19/21: the two "no console errors" checks caught the failed save that the test forces on purpose, which the composer logs. The test now drops that one expected entry |
+| Local, `project`, commit bae7fe8 | **27/27** (its 21 checks and the 6 that every run makes) |
+| Local, `project`, commit 1d967a4 (the Hebrew wording) | 26/27: every check of the step passed, the Hebrew one included. "No console errors" failed because two requests to the local test server failed with `ERR_NETWORK_CHANGED` when this computer's network changed during the run |
+| CI on main after merging #16 (a76a0c5, run 50086761685) | **success, 626/626** |
+
+What was found and fixed:
+- **A mistake in the test:** the open dialog shows the name of the file that was picked. The test saved the download as `project.zip`, then compared the dialog with the name the browser had suggested. It now keeps the file under the suggested name, as a Downloads folder would.
+- **Messages out of sight:** the result of opening a file (a refused file, photos that could not be read or were not in it) and a failed save were said only in the status line, at the end of the panel, far from the buttons that were used. They now show in the line under the project buttons too, until the site changes or another file is picked. An earlier file's error goes as soon as a new file is picked.
+- **Hebrew, found in the screenshots:** Undo and Cancel were the same word, "ביטול". The open dialog said that "ביטול" brings the old site back, right beside its own "ביטול" button, which cancels; the new-site dialog and the template question had the same problem. Undo is now "ביטול פעולה", the pair of Redo's "חזרה על פעולה", and every message that names Undo uses it. A check in the `project` step holds the two words apart.
+
+What the new step covers:
+- **`project`:**
+  - **Saving:** the file's name, its entries and their CRC, the site with its notes, replies and marks, the photo names, the version and the time; the README in both languages; the project-file line before saving, after saving and after an edit; Ctrl+S inside a text field; Ctrl+S and Ctrl+Z with the key events of a Hebrew layout; a refused download, said beside the buttons until the next edit.
+  - **Another computer** (a new browser profile): the dialog's summary and focus, with no warning in an empty browser; the site, its notes and its photos under the same ids; Undo and Redo; an export there ships both photos and the phone copy.
+  - **Unsaved work:** the warning, "Save it first" (which keeps the dialog open and gives Open the focus), and Cancel.
+  - **Ids:** the same file opened twice stores nothing twice; a different photo under the same id is not replaced.
+  - **Files made elsewhere:** a project zipped again with compression, inside a folder and with `__MACOSX` (made with Python's `zipfile`); a `site.json` alone; an exported site.
+  - **Hebrew:** the buttons, their group's name and the line; the open dialog names Undo by its own label, not by the word of its Cancel button.
+  - **Screen readers' path:** the open and save buttons are described by the project-file line.
+  - **Broken and hostile files:** not a ZIP, a ZIP without a site, a damaged one (CRC), one that inflates past its stated size, one over 300 MB, and an SVG with a script in place of a photo. Each is refused with its reason, also beside the buttons, and nothing changes.
+  - **Drop:** the overlay, the same dialog, and another kind of file refused without the browser leaving the composer.
+- **`workflow`:** now follows the new Ctrl+S row and the save warning that asks for a project file.
+
+## Not verified (v0.16)
+- **Assistive technology and devices:** no screen reader, no real phones, and no Safari or Firefox.
+- **A real Hebrew keyboard:** D-055 was tested with key events that carry the Hebrew letters and the physical keys, not with a real keyboard.
+- **Real files from elsewhere:** no ZIP made by Explorer or Finder themselves (Python's `zipfile` stood in), no project of hundreds of megabytes, and no camera photos.
+- **Browsers without `DecompressionStream`:** only stored ZIPs should open there; not tested.
+- **Hebrew:** the new labels and messages have not been proofread.
+
 ## v0.15 (branch `v0.15`)
 
 Run on 17 Dec 2026, in the same environments as v0.14.
