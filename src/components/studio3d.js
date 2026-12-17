@@ -36,6 +36,7 @@ import { mount as mountBasic } from './webgl.js';
  * @property {boolean} allowDrop       Accept a dropped / chosen .glb file.
  * @property {boolean} applyMaterialToModel  Replace a loaded model's materials with the chosen preset.
  * @property {boolean} controls        Show the material / lighting / camera selectors.
+ * @property {boolean} tools           Show the final-render, PNG and video export buttons (the pause button is always shown).
  * @property {string} engine           'auto' | 'three' | 'basic' — 'basic' skips Three.js; 'three' shows an error instead of falling back.
  * @property {Function} onModelLoad    Called with {name, triangles} after a GLB loads.
  * @property {Function} onRenderComplete  Called when final render reaches `samples`.

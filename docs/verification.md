@@ -2,6 +2,42 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.12 (branch `v0.12`)
+
+Run on 17 Dec 2026, in the same environments as v0.11.
+
+| Run | Result |
+|---|---|
+| Local, the new `styles` step, first run | 15/17, with two failures. Contrast failed on the light studio page: the feature numbers on their cards measured 4.41:1, a v0.7 bug that only these new checks caught. The reveal check read sections while they were still fading out, because hiding used the same transition as the way in |
+| Local, the `styles` step after both fixes | **17/17** |
+| CI, commit 7c82112 (push run 49934368167) | 574/575: the registry check found the new studio3d `tools` parameter missing from the component's JSDoc typedef |
+| Local, the `lifecycle` step after documenting it | **91/91** |
+
+Screenshots of the three styles (the local business template, desktop and phone) showed four problems, all fixed:
+- the 3D hero showed visitors the studio's render and export buttons;
+- Hebrew small titles and the page list were letter-spaced;
+- the composer's own `nav a` style reached the preview's page list;
+- on a phone, the page list took two rows of the sticky header.
+
+What the new checks cover:
+- **Fonts:** every vendored font has its SIL Open Font License next to it, and `SOURCES.md` records where it came from.
+- **The picker:** it offers three styles. A new site is studio, and the local business template is friendly.
+- **Contrast:** the quality check's contrast measurement passes in every style, dark and light.
+- **Magazine:** headlines are in Frank Ruhl Libre and text in Assistant, both loaded from the site itself.
+- **Friendly:** Rubik, cards with rounded corners of at least 20 px, numbers in 40 px circles, and the warm light background.
+- **Share links:** they keep the style, and an unknown style becomes studio.
+- **Export (friendly):** only Rubik and its licence are shipped. The page carries `data-style`, preloads the font, and sets the style's background as the browser bar colour.
+- **The exported site:**
+  - sections below the first screen wait to rise in, nothing on the first screen is hidden, and Rubik loads from the site;
+  - a section rises in when it is scrolled to;
+  - there are no console errors;
+  - under reduced motion nothing waits.
+
+## Not verified (v0.12)
+- **Real devices:** how the fonts render in Safari, Firefox and on real phones was not checked.
+- **Taste:** whether the styles look right is the owner's judgement; the screenshots are in `review/style-gallery/` (local only, not in git).
+- **Hebrew:** the copy has not been proofread.
+
 ## v0.11 (branch `v0.11`)
 
 Run on 16 Dec 2026, in the same environments as v0.10.
