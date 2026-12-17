@@ -51,6 +51,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
+    # The composer asks for dozens of modules at once. With the default backlog of 5, Windows refuses some
+    # connections, a module fails to load and the page never becomes ready.
+    request_queue_size = 128
 
     def handle_error(self, request, client_address):
         # The browser cancels requests it no longer needs (a closed page, an aborted model load). On
