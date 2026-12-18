@@ -500,3 +500,64 @@ Considered and left out:
 With a Hebrew layout, Ctrl+Z reports the key "ז". The composer compared `e.key` with "z", so Undo did nothing for someone typing in Hebrew, and the new Ctrl+S would have fallen through to the browser's own "Save page". `keyIs()` accepts the letter, or, when the key is not a Latin letter, the physical key (`KeyZ`). A Latin layout such as Dvorak keeps its own letters. Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y and Ctrl+S use it. The list keys (arrows, Home, End, Delete) never depended on the layout.
 
 Tested with key events that carry the Hebrew letters and the physical keys, not on a real Hebrew keyboard.
+
+## D-056 — Motion: a level for the site, an entrance for each section (v0.17)
+Until now the exported page had one motion: sections below the first screen rose into place (D-045). It could not be turned off or made livelier, every section moved the same way, and the composer never showed it, since its preview does not scroll like the page.
+
+**The site's motion** (`site.motion`, in the Site block):
+- **Off:** nothing moves as the page scrolls, and nothing lifts under the pointer; hover and press change colour only. The parts that move by themselves (the ticker, the figures, the kinetic line, the 3D turntable) keep their own settings and pause buttons.
+- **Subtle** (the default, and the level of a site saved before v0.17): sections enter once as they come into view, piece by piece; cards lift 3 px and contact buttons 2 px under the pointer.
+- **Lively:** longer distances, photos uncover from the reading side, pieces further apart in time, cards lift 6 px, gallery photos grow 5% under the pointer, and the photo section's and the opening's photos drift slowly while in view.
+
+**Each section's entrance** (`sec.look.enter`, in the section's "Look and motion" group):
+- **Automatic** (the default) follows the site's level and the kind of section: text, quotes and the statement fade (rise, when lively); features, figures, contact and forms rise; photos, galleries and before/after rise (uncover, when lively); the call to action grows into place. The choice names what it plays now, for example "Automatic (Rise)".
+- Or one chosen entrance: **none, fade, rise, zoom** (grow into place), **slide** (from the side the reading starts: right in Hebrew, left in English) or **uncover** (a wipe from the same side).
+- **Piece by piece:** the heading block first, then each card of a grid, each photo of a gallery, or the text and then the photo of a split.
+
+**Timings** (per style, as tokens in `site.css`):
+
+| | Studio | Magazine | Friendly |
+|---|---|---|---|
+| Duration | 0.7 s | 0.9 s | 0.65 s |
+| Easing | `cubic-bezier(.2,.7,.2,1)`, fast out | `cubic-bezier(.25,.6,.3,1)`, gentle | `cubic-bezier(.34,1.4,.64,1)`, a slight overshoot |
+| Rise, subtle / lively | 24 / 40 px | 0 / 16 px (the magazine fades) | 16 / 28 px |
+
+Pieces start 60 ms after each other (90 ms when lively), at most six steps, so the last piece of a section starts within 0.36 s (0.54 s when lively) and an entrance ends within 1.8 s. After 2.2 s the entrance's transitions are removed, so hover effects respond without its delays.
+
+**Triggers and rules** (D-045's, kept, and new ones):
+- An entrance runs once, when the section reaches 8% of the window's height above its bottom edge.
+- Nothing on the first screen waits; neither do the header, the openings, the page heading or the 3D story (which choreographs its own scroll).
+- **The page settles:** components load and fonts arrive after the page is built, which can push a section that was on the first screen below it. In the first 4 seconds, while the visitor has not scrolled, such a section waits too. It is out of sight then, so nothing flickers, and nothing already seen is hidden. Found while making the v0.17 screenshots: since v0.12, a section after the figures or the before/after could appear without its entrance.
+- **Never hidden:** with reduced motion, without JavaScript, or in print.
+- **Keyboard first:** when focus reaches a section that has not entered yet (Tab to a link, button or field inside it, or the skip link), it is shown at once, without moving.
+- **Drift** is CSS only (`animation-timeline: view()`), in browsers that support scroll-driven animations; elsewhere photos stay still. It moves a photo at most 3% of its height inside its frame, never with reduced motion.
+- **Hover lifts** use the `translate` and `scale` properties, so they never fight an entrance's `transform`, and run only on devices that hover and never with reduced motion. Only links and buttons lift, never the contact line shown as plain text.
+
+**In the composer:** the preview never moves while you edit.
+- Choosing an entrance, or "▶ Play the entrance", plays it on that section; "▶ Motion" above the preview plays the sections in view. They use the exported page's own rules and CSS, and leave the preview as it was.
+- When the device or the composer's "Reduce motion" asks for less motion, nothing plays, and the message says that visitors who ask for it see no motion either. With the site's motion off, it says that instead. The reason is written beside the buttons, not only in the status line at the end of the panel: under "▶ Play the entrance" before it is pressed (the button is described by it), and under the preview bar for a few seconds after "▶ Motion".
+- Look changes apply in place: nothing is rebuilt, and no 3D view restarts.
+
+**Considered and left out:**
+- **Splitting headings into words or letters:** screen readers may read them one by one. A heading enters as a whole.
+- **Scroll-linked motion in JavaScript:** a scroll listener on every page costs battery on phones; the drift is CSS, and only where the browser runs it.
+- **Entrances in the composer while editing:** they would move under the pointer. The preview plays them only on request.
+
+## D-057 — Look options for each section (v0.17)
+A page of sections in one background and one spacing reads as a list. Each section now has, in the same "Look and motion" group, the choices that suit its kind:
+- **Background:** automatic, page, tinted (a step from the page), accent or inverted (a light band on a dark page, a dark band on a light one). Not offered on the openings and the 3D sections, whose views take their colours from the page.
+- **Spacing:** automatic, compact (0.6 of the section's own padding) or roomy (1.45). Not offered on the header or the 3D story.
+- **Alignment:** automatic, start or centre, on text, quotes, the statement, features, figures, galleries, before/after, the call to action and the footer. Centring applies to the heading block and short texts, never to cards, lists, forms or the accessibility statement.
+
+**Keeping the text readable:**
+- A band redefines the page's colours inside it, so text, lines, cards and the accent as text follow it.
+- **Accent band:** the accent is moved until text on it reaches 4.5:1 (`bandVars()`), and the accent inside it becomes the band's text colour, so a button on it is dark with the accent's colour as text.
+- **Inverted band:** the other theme's colours of the same style, and the other theme for the components inside it; the accent as text is worked out against that background.
+- **Components** in a band (the figures, the ticker) take the band's colours; a form's error borders turn dark red on a light band, light red on a dark one, and the band's text colour on an accent band. Each error is also written out next to its field.
+- **The quality check** measures text contrast on every band as it does on the page. It also warns when a centred block runs longer than 200 characters (about three lines on a computer, five on a phone): centred lines each start in a different place, which makes a long text harder to read, especially with dyslexia or low vision.
+
+They are attributes on the section (`data-bg`, `data-space`, `data-align`), so the page without JavaScript shows them too, and only choices that differ from automatic are stored.
+
+**Found while testing:** the site-wide quality check walked only the first page's checks, so a check that runs only where it applies (an empty photo since v0.14, a long centred text now) was dropped when the page on screen did not have it. The merged result now keeps every check that any page ran.
+
+**Considered and left out:** a free colour per section (the accent and the two derived surfaces keep pages coherent and readable), and background photos behind text (contrast cannot be guaranteed over a photo).

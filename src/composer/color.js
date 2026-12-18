@@ -78,3 +78,14 @@ export function accentVars(accentHex, bgColor) {
   const surface = mix(bg, luminance(bg) > 0.18 ? [0, 0, 0] : [255, 255, 255], 0.06);
   return { '--fe-accent': hex(acc), '--accent': hex(acc), '--cx-accent-text': readable(acc, surface), '--fe-accent-ink': inkOn(acc) };
 }
+
+/**
+ * An accent-coloured band (D-057): its text colour (near-black or white, as on accent buttons) and its
+ * background, the accent itself, or moved just far enough from the text colour for body text to reach
+ * 4.5:1. For a mid-tone accent neither black nor white text gets there (at best about 4.3:1).
+ */
+export function bandVars(accentHex) {
+  const acc = parseColor(accentHex) || parseColor('#d8fc83');
+  const ink = inkOn(acc);
+  return { '--cx-a-band': readable(acc, parseColor(ink)), '--cx-a-ink': ink };
+}

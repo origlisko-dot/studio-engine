@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.16
+# FORM / Studio Engine v0.17
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -84,6 +84,20 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.17 adds motion and look options:
+- **The site's motion (D-056):** off, subtle (the default) or lively, in the Site block. Sections below the first screen enter once, piece by piece: the heading, then each card or photo. Lively also lifts cards further under the pointer and lets photos drift slowly while in view, where the browser supports scroll-driven animations (CSS, no script).
+- **Each section's entrance:** automatic, or one of none, fade, rise, grow, slide or uncover. Slides and uncovers start on the side the reading starts: the right in Hebrew, the left in English.
+- **Each section's look (D-057):** background (page, tinted, accent or inverted), spacing (compact or roomy) and alignment (start or centre). Text keeps its contrast on every background; the quality check measures it, and warns when a long text is centred.
+- **In the composer:** the preview never moves while you edit. "▶ Play the entrance" and "▶ Motion" show the entrances on request.
+- **Accessibility:** nothing is hidden or moves with reduced motion, without JavaScript or in print, and keyboard focus shows a section at once.
+
+בעברית: גרסה 0.17 מוסיפה תנועה ואפשרויות מראה:
+- תנועה לכל האתר: כבויה, עדינה (ברירת המחדל) או חיה. מקטעים שמתחת למסך הראשון נכנסים פעם אחת, חלק אחר חלק. ברמה "חיה" גם התמונות נעות לאט בזמן הגלילה.
+- כניסה לכל מקטע: אוטומטית, או אחת מ: בלי, הופעה הדרגתית, עלייה, גדילה, החלקה או חשיפה. החלקה וחשיפה מתחילות מהצד שבו מתחילים לקרוא: מימין בעברית.
+- מראה לכל מקטע: רקע (כמו העמוד, גוון עדין, צבע ההדגשה או הפוך), מרווחים (צפוף או מרווח) ויישור (תחילת השורה או מרכז). הטקסט נשאר קריא על כל רקע, ובדיקת האיכות מזהירה כשטקסט ארוך ממורכז.
+- בבונה העמודים התצוגה לא זזה בזמן העבודה. הכפתורים "▶ הצגת הכניסה" ו"▶ תנועה" מציגים את הכניסות כשמבקשים.
+- מי שמבקש פחות תנועה לא רואה תנועה בכלל, ופוקוס של המקלדת מציג מקטע מיד.
+
 v0.16 lets the work leave the browser (D-054):
 - **Save project file** (or Ctrl+S) puts the whole site in one ZIP: the pages, words and settings, the photos, the notes and the status marks.
 - **Open project…** (or a file dropped on the composer) opens it on any computer, with its photos. It also opens an exported site or a `site.json`. A dialog first shows what the file holds and warns when the open site has unsaved changes.
