@@ -3942,23 +3942,24 @@ GFX_PLAY_JS = """async ({ uid, value }) => {
 GFX_WHOLE = "(uid) => { const hd = document.querySelector('#cx-site [data-uid=' + uid + '] .cx-h'); return !!hd && !hd.dataset.split && !hd.children.length && !document.getElementById('cx-site').hasAttribute('data-reveal'); }"
 GFX_HEAD = "(uid) => { const hd = document.querySelector('#cx-site [data-uid=' + uid + '] .cx-h'); return [hd.dataset.split || '', hd.children.length, hd.textContent, document.getElementById('cx-site').hasAttribute('data-reveal')]; }"
 # Where an element is drawn as the page (or the composer's preview) scrolls past it: entering at the bottom, half way
-# up, near the top, mostly gone. scale/y: its transform; x: how far `translate` moves it sideways, in pixels.
+# up, near the top, mostly gone. scale/y: its transform; x: how far `translate` moves it sideways, in pixels. The element
+# is found again at each place, so a section the composer renders again meanwhile is measured as it is on screen.
 GFX_SCROLL_JS = """async ({ sel, what }) => {
-  const el = document.querySelector(sel); if (!el) return null;
+  const q = () => document.querySelector(sel); if (!q()) return null;
   const sc = document.getElementById('cx-preview'), frames = (n) => new Promise((r) => { const t = () => (n-- > 0 ? requestAnimationFrame(t) : r()); t(); });
   const go = async (y) => { y = Math.max(0, Math.round(y)); if (sc) sc.scrollTop = y; else window.scrollTo(0, y); await frames(3); };
-  const dx = () => { const l = el.getBoundingClientRect().left; el.style.animation = 'none'; const b = el.getBoundingClientRect().left; el.style.animation = ''; return Math.round(l - b); };
+  const dx = (el) => { const l = el.getBoundingClientRect().left; el.style.animation = 'none'; const b = el.getBoundingClientRect().left; el.style.animation = ''; return Math.round(l - b); };
   await go(0);
-  const ref = el.closest('.cx-pic, .cx-hero') || el, box = ref.getBoundingClientRect();
+  const ref = q().closest('.cx-pic, .cx-hero') || q(), box = ref.getBoundingClientRect();
   const top = box.top + (sc ? sc.scrollTop - sc.getBoundingClientRect().top : scrollY), vh = sc ? sc.clientHeight : innerHeight, at = [];
   for (const y of [top - vh + 20, top - vh / 2, top - 40, top + box.height * 0.75]) {
     await go(y);
-    const cs = getComputedStyle(el), m = new DOMMatrixReadOnly(cs.transform === 'none' ? undefined : cs.transform);
-    at.push(what === 'x' ? dx() : what === 'y' ? Math.round(m.f * 10) / 10 : Math.round(m.a * 1000) / 1000);
+    const el = q(), cs = getComputedStyle(el), m = new DOMMatrixReadOnly(cs.transform === 'none' ? undefined : cs.transform);
+    at.push(what === 'x' ? dx(el) : what === 'y' ? Math.round(m.f * 10) / 10 : Math.round(m.a * 1000) / 1000);
     await frames(1);
   }
   await go(0);
-  return { name: getComputedStyle(el).animationName, at };
+  return { name: getComputedStyle(q()).animationName, at };
 }"""
 # A section's top edge: its drawing, its colour against the sections around it, its place, and the editor's note.
 GFX_EDGE_JS = r"""async (uid) => {
@@ -4166,6 +4167,8 @@ def test_graphics(browser):
     page.wait_for_function("(() => { const i = document.querySelector('#cx-site .cx-sec--image img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
     page.locator('#cx-editor [data-copy=alt][data-lang=en]').fill('The team beside the delivery truck')
     img_uid = page.evaluate("studioComposer.site.sections.find((s) => s.type === 'image').uid")
+    # Typing renders the section again 260 ms later; on a fast computer that came during the measurements below (CI, v0.18).
+    page.wait_for_function(f"(document.querySelector('#cx-site [data-uid={img_uid}] img.cx-img') || {{}}).alt === 'The team beside the delivery truck'", timeout=5000)
     page.evaluate("studioComposer.select('s1')")
     page.evaluate("studioComposer.add('heroimage')")
     hero_uid = page.evaluate("studioComposer.site.sections.find((s) => s.type === 'heroimage').uid")
@@ -4214,16 +4217,18 @@ def test_graphics(browser):
           and still == ['none', 'none', 'none'] and still_msg.startswith('On scroll: Depth. Less motion is asked for'), str([hero_opts, grow, still, still_msg]))
 
     # After the 3D story, which has a background of its own, a shaped edge does not show, and the editor says so.
+    # The story's 3D view is drawn in software here and can hold the page for seconds on a busy computer, so the
+    # waits in this part are long (a 10 s wait once ran out locally with the processor at 100%, v0.18).
     page.evaluate("studioComposer.select('s5')")
     page.evaluate("studioComposer.add('story')")
     story_uid = page.evaluate("studioComposer.site.sections.find((s) => s.type === 'story').uid")
     page.evaluate("studioComposer.select('s6', true)")
-    page.wait_for_selector('#cx-editor [data-look-key=edge]', timeout=10000)
-    page.locator('#cx-editor [data-look-key=edge]').select_option('curve')
-    page.wait_for_function("!!document.querySelector('#cx-site [data-uid=s6] > .cx-edge--curve')", timeout=5000)
+    page.wait_for_selector('#cx-editor [data-look-key=edge]', timeout=30000)
+    page.locator('#cx-editor [data-look-key=edge]').select_option('curve', timeout=30000)
+    page.wait_for_function("!!document.querySelector('#cx-site [data-uid=s6] > .cx-edge--curve')", timeout=30000)
     e7 = page.evaluate(GFX_EDGE_JS, 's6')
     page.evaluate(f"studioComposer.remove('{story_uid}')")
-    page.wait_for_function("!document.querySelector('#cx-site .cx-sec--story')", timeout=10000)
+    page.wait_for_function("!document.querySelector('#cx-site .cx-sec--story')", timeout=30000)
     e8 = page.evaluate(GFX_EDGE_JS, 's6')
     check('graphics, editor: after the 3D story a shaped edge is not drawn and the note says why; once the story is gone it shows, in the colour of the section above',
           e7['display'] == 'none' and e7['note'] == [False, 'No edge after the 3D story: it has its own background.'] and e8['display'] == 'block' and e8['fromAbove'] == 0, str([e7, e8]))
