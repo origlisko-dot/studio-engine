@@ -16,6 +16,8 @@ Run on 19 Dec 2026, in the same environments as v0.17 (local: Windows, Playwrigh
 | CI, commit 7658bd8 (push run 50510556752 and pull-request run 50510569483, PR #20) | 700/701 each, the same check: the zoom in the preview. The photo did settle (1.173 to 1), but the animation's name read at the end was empty. The test had just typed the photo's description; the composer renders a section again 260 ms after typing, and on CI's faster computer that came during the measurement, so the test held a photo that was no longer on the page. A probe reproduced it (the same empty name), and the measurement was stable when the test waited for the description to reach the preview |
 | Local, `motion` and `graphics`, with that fix | The zoom, glide and grow checks passed. The run then stopped at a 10 s wait after the 3D story was added to the preview, with this computer's processor at 100% (other programs; the story's 3D view is drawn in software). The waits in that part are now 30 s |
 | Local, `graphics` | **33/33** |
+| CI on `main` after #20 was merged at 7658bd8 (d7d6048, run 50527347540) | 700/701: the same race, since the merge came before the fix |
+| CI, commit 0451e8c (the fix; push run 50527493547) | **success, 701/701**. No pull-request run: #20 had been merged a minute before the push |
 
 What was found and fixed:
 - **Photos that did not move with the scroll (since v0.17):** a frame that clips its photo is a scroll container, so the photo's own scroll timeline followed the frame, which never scrolls. The frame now names the timeline, and the photo follows the frame's place on the page. v0.17's check read the animation's name; the new step measures the photo at four scroll positions.
