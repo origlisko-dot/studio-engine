@@ -112,15 +112,18 @@ export function siteHtml(site, lang, staticHtml = '', page = {}) {
   const theme = site.theme === 'light' ? 'light' : 'dark';
   const look = Object.entries(siteVars(site, styleBg(site))).map(([k, v]) => `${k}:${v}`).join(';');
   const json = JSON.stringify({ ...site, lang }).replace(/</g, '\\u003c');
+  // Page transitions (D-059): only when the site moves, and only for visitors who have not asked for less motion.
+  const level = motionOf(site);
+  const pageMotion = level === 'off' ? '' : '\n<style>@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}</style>';
   return `<!doctype html>
-<html lang="${lang}" dir="${lang === 'he' ? 'rtl' : 'ltr'}">
+<html lang="${lang}" dir="${lang === 'he' ? 'rtl' : 'ltr'}" data-motion="${level}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>
 ${headMeta(site, lang, page)}
 <link rel="stylesheet" href="src/styles/components.css">
-<link rel="stylesheet" href="src/styles/site.css">
+<link rel="stylesheet" href="src/styles/site.css">${pageMotion}
 </head>
 <body>
 <div id="filebanner" class="cx-banner" role="alert" hidden>This site uses ES modules, which browsers block from file://. Serve this folder, e.g. <code>python3 -m http.server 8000</code>, then open http://localhost:8000/ · האתר משתמש במודולי ES: הפעילו שרת מקומי בתיקייה.</div>

@@ -893,12 +893,16 @@ def test_features(browser):
     unmount_h(page)
 
     # --- counter
+    # Every number the counter writes is recorded in the page as it is written. The test used to read one number
+    # 200 ms after mounting, and on a busy computer that reading once came after the whole 800 ms count (v0.18).
+    page.evaluate("""() => { window.__counted = []; const mo = new MutationObserver(() => { const n = document.querySelectorAll('#host-counter .fe-counter__num')[1]; if (n) window.__counted.push(n.textContent); });
+      mo.observe(document.body, { subtree: true, childList: true, characterData: true }); window.__countedStop = () => mo.disconnect(); }""")
     host = mount_h(page, 'counter', {'duration': 800})
-    page.wait_for_timeout(200)
-    mid = page.locator('#host-counter .fe-counter__num').nth(1).inner_text()
-    page.wait_for_function("document.querySelector('#host-counter').dataset.done==='true'", timeout=4000)
+    page.wait_for_function("document.querySelector('#host-counter').dataset.done==='true'", timeout=10000)
+    counted = page.evaluate("(() => { window.__countedStop(); return window.__counted; })()")
     nums = page.locator('#host-counter .fe-counter__num').all_inner_texts()
-    check('counter: counts up and lands on the exact values', nums == ['7', '11', '98.5%'] and mid != '11', f'{mid} {nums}')
+    between = [v for v in counted if v.isdigit() and 0 < int(v) < 11]
+    check('counter: counts up (shows numbers between 0 and the value) and lands on the exact values', nums == ['7', '11', '98.5%'] and bool(between), f'{sorted(set(counted), key=len)[:12]} {nums}')
     check('counter: screen readers get the final values from the start', page.locator('#host-counter .fe-sr').all_inner_texts() == ['7', '11', '98.5%'])
     unmount_h(page)
     host = mount_h(page, 'counter', {'items': [{'value': 1234567.891, 'label': 'x', 'decimals': 2, 'prefix': '₪'}], 'locale': 'he-IL', 'trigger': 'mount', 'duration': 200}, dir='rtl')
@@ -3600,7 +3604,7 @@ def test_motion(browser):
         look: [JSON.stringify(back.sections.find((s) => s.type === 'features').look), back.sections.find((s) => s.type === 'cta').look === undefined],
       }; })()""")
     check('motion: what each kind of section offers (no entrance for the first screen or the 3D story, no background for the openings and 3D views, alignment only where centring suits) and what "Automatic" plays at each level',
-          rules['fields'] == ['header:bg', 'hero3d:space', 'heroimage:space', 'story:', 'configurator:enter/space', 'features:enter/bg/space/align', 'text:enter/bg/space/align', 'form:enter/bg/space', 'footer:enter/bg/space/align']
+          rules['fields'] == ['header:bg', 'hero3d:space', 'heroimage:scroll/space', 'story:', 'configurator:enter/title/edge/space', 'features:enter/title/bg/edge/space/align', 'text:enter/title/scroll/bg/edge/space/align', 'form:enter/title/bg/edge/space', 'footer:enter/bg/edge/space/align']
           and rules['auto'] == ['features:rise/rise/none', 'image:rise/uncover/none', 'cta:zoom/zoom/none', 'text:fade/rise/none', 'story:none/none/none'] and rules['own'] == 'zoom/none/none', str(rules))
     check('motion: share links and project files keep the motion level and each section\'s look; unknown values are dropped, and a site without a level moves subtly',
           rules['motion'] == ['lively', 'absent', 'subtle'] and rules['look'] == ['{"enter":"slide","space":"roomy","align":"center"}', True], str(rules))
@@ -3619,7 +3623,7 @@ def test_motion(browser):
     page.evaluate("studioComposer.select('s1', true)")
     hd = page.evaluate("[...document.querySelectorAll('#cx-editor [data-look-key]')].map((s) => s.dataset.lookKey).join(',') + '|' + !!document.querySelector('#cx-editor [data-look-play]')")
     check('motion, editor: a section has a "Look and motion" group of labelled choices, "Automatic" naming what plays now (Rise), and a play button; the header offers only its background',
-          le == {'head': 'Look and motion', 'keys': ['enter:Entrance', 'bg:Background', 'space:Spacing', 'align:Alignment'], 'auto': 'Automatic (Rise)', 'bgs': 'auto,plain,tint,accent,invert', 'play': '▶ Play the entrance'}
+          le == {'head': 'Look and motion', 'keys': ['enter:Entrance', 'title:Heading', 'bg:Background', 'edge:Top edge', 'space:Spacing', 'align:Alignment'], 'auto': 'Automatic (Rise)', 'bgs': 'auto,plain,tint,accent,invert', 'play': '▶ Play the entrance'}
           and hd == 'bg|false', str([le, hd]))
 
     page.evaluate("studioComposer.select('s5', true)")
@@ -3777,7 +3781,7 @@ def test_motion(browser):
     page.wait_for_function("studioComposer.site.sections.findIndex((s) => s.uid === 's5') === 5 && [...document.querySelectorAll('#cx-site > .cx-sec')].findIndex((e) => e.dataset.uid === 's5') > 4", timeout=5000)
     check('motion, quality check: it says what the level does (entrances piece by piece, focus shows a section at once; at lively, photos drift where the browser supports it), and short centred texts pass',
           a_sub['reveal'][1].startswith('Sections below the first screen enter once, piece by piece') and a_sub['drift'] is None and a_sub['centred'] and a_sub['centred'][0] == 'pass'
-          and a_live['drift'] and a_live['drift'][0] == 'pass' and a_live['drift'][1].startswith('Photos drift only while they are in view'), str([a_sub, a_live]))
+          and a_live['drift'] and a_live['drift'][0] == 'pass' and a_live['drift'][1].startswith('Photos and headings that move with the scroll move only while they are in view'), str([a_sub, a_live]))
 
     with page.expect_download(timeout=300000) as dl:
         page.locator('#cx-export').click()
@@ -3911,6 +3915,456 @@ def test_motion(browser):
     ctx.close()
 
 
+# v0.18 (D-059). Choose how a section's heading enters, and watch the heading while it plays.
+GFX_PLAY_JS = """async ({ uid, value }) => {
+  const el = document.querySelector(`#cx-site [data-uid="${uid}"]`);
+  const sel = document.querySelector('#cx-editor [data-look-key=title]'); sel.value = value; sel.dispatchEvent(new Event('change', { bubbles: true }));
+  const seen = { split: '', units: 0, first: '', sr: '', aria: '', hidden: false, below: 0, clip: '' };
+  const t0 = performance.now();
+  await new Promise((res) => { const tick = () => {
+    const hd = el.querySelector('.cx-h');
+    if (hd && hd.dataset.split) {
+      const sp = hd.dataset.split, w = hd.querySelector(':scope > .cx-words');
+      const us = [...hd.querySelectorAll(sp === 'letters' ? '.cx-l' : sp === 'mask' ? '.cx-wi' : '.cx-w')];
+      seen.split = sp; seen.aria = w ? w.getAttribute('aria-hidden') : ''; seen.sr = (hd.querySelector(':scope > .cx-heading-sr') || {}).textContent || '';
+      if (us.length > seen.units) { seen.units = us.length; seen.first = us[0].textContent; }
+      const last = us[us.length - 1];
+      if (last) {
+        const cs = getComputedStyle(last);
+        if (+cs.opacity < 0.99) seen.hidden = true;
+        if (cs.transform !== 'none') seen.below = Math.max(seen.below, Math.round(new DOMMatrixReadOnly(cs.transform).f));
+        if (sp === 'mask') seen.clip = getComputedStyle(last.parentElement).overflow;
+      }
+    }
+    if (performance.now() - t0 < 450) requestAnimationFrame(tick); else res(); }; requestAnimationFrame(tick); });
+  return { ...seen, status: document.getElementById('status').textContent };
+}"""
+GFX_WHOLE = "(uid) => { const hd = document.querySelector('#cx-site [data-uid=' + uid + '] .cx-h'); return !!hd && !hd.dataset.split && !hd.children.length && !document.getElementById('cx-site').hasAttribute('data-reveal'); }"
+GFX_HEAD = "(uid) => { const hd = document.querySelector('#cx-site [data-uid=' + uid + '] .cx-h'); return [hd.dataset.split || '', hd.children.length, hd.textContent, document.getElementById('cx-site').hasAttribute('data-reveal')]; }"
+# Where an element is drawn as the page (or the composer's preview) scrolls past it: entering at the bottom, half way
+# up, near the top, mostly gone. scale/y: its transform; x: how far `translate` moves it sideways, in pixels.
+GFX_SCROLL_JS = """async ({ sel, what }) => {
+  const el = document.querySelector(sel); if (!el) return null;
+  const sc = document.getElementById('cx-preview'), frames = (n) => new Promise((r) => { const t = () => (n-- > 0 ? requestAnimationFrame(t) : r()); t(); });
+  const go = async (y) => { y = Math.max(0, Math.round(y)); if (sc) sc.scrollTop = y; else window.scrollTo(0, y); await frames(3); };
+  const dx = () => { const l = el.getBoundingClientRect().left; el.style.animation = 'none'; const b = el.getBoundingClientRect().left; el.style.animation = ''; return Math.round(l - b); };
+  await go(0);
+  const ref = el.closest('.cx-pic, .cx-hero') || el, box = ref.getBoundingClientRect();
+  const top = box.top + (sc ? sc.scrollTop - sc.getBoundingClientRect().top : scrollY), vh = sc ? sc.clientHeight : innerHeight, at = [];
+  for (const y of [top - vh + 20, top - vh / 2, top - 40, top + box.height * 0.75]) {
+    await go(y);
+    const cs = getComputedStyle(el), m = new DOMMatrixReadOnly(cs.transform === 'none' ? undefined : cs.transform);
+    at.push(what === 'x' ? dx() : what === 'y' ? Math.round(m.f * 10) / 10 : Math.round(m.a * 1000) / 1000);
+    await frames(1);
+  }
+  await go(0);
+  return { name: getComputedStyle(el).animationName, at };
+}"""
+# A section's top edge: its drawing, its colour against the sections around it, its place, and the editor's note.
+GFX_EDGE_JS = r"""async (uid) => {
+  const C = await import('/src/composer/color.js');
+  const root = document.getElementById('cx-site') || document.getElementById('site'), s = root.querySelector(`[data-uid="${uid}"]`), e = s.querySelector(':scope > .cx-edge');
+  const n = document.querySelector('#cx-editor [data-look-edge-note]');
+  let prev = s.previousElementSibling; while (prev && !prev.classList.contains('cx-sec')) prev = prev.previousElementSibling;
+  const bg = (x) => { const c = getComputedStyle(x).backgroundColor; return /^rgba\(0, 0, 0, 0\)$|^transparent$/.test(c) ? getComputedStyle(root).backgroundColor : c; };
+  const diff = (a, b) => { const p = C.parseColor(a), q = C.parseColor(b); return p && q ? Math.round(Math.max(...[0, 1, 2].map((i) => Math.abs(p[i] - q[i])))) : -1; };
+  const cs = e && getComputedStyle(e), r = e && e.getBoundingClientRect();
+  return { edge: s.dataset.edge || '', kind: e ? e.dataset.kind : '', aria: e ? e.getAttribute('aria-hidden') + '/' + e.getAttribute('focusable') : '',
+    display: cs ? cs.display : '', scale: cs ? cs.scale : '', stroke: cs ? cs.stroke : '', fill: cs ? cs.fill : '',
+    fromAbove: cs && cs.fill !== 'none' && prev ? diff(cs.fill, bg(prev)) : -1, fromOwn: cs && cs.fill !== 'none' ? diff(cs.fill, bg(s)) : -1,
+    fits: e ? [Math.round(r.top - s.getBoundingClientRect().top), Math.round(r.height), Math.round(parseFloat(getComputedStyle(s).paddingTop))] : null,
+    note: n ? [n.hidden, n.textContent] : null, status: (document.getElementById('status') || {}).textContent || '' };
+}"""
+# The reading progress line: how full it is (0-1) and where it is drawn, at the top, half way and at the end.
+GFX_PROGRESS_JS = """async () => {
+  const root = document.getElementById('cx-site') || document.getElementById('site'), bar = root.querySelector(':scope > .cx-progress'); if (!bar) return null;
+  const sc = document.getElementById('cx-preview'), frames = (n) => new Promise((r) => { const t = () => (n-- > 0 ? requestAnimationFrame(t) : r()); t(); });
+  const max = sc ? sc.scrollHeight - sc.clientHeight : document.documentElement.scrollHeight - innerHeight;
+  const at = async (y) => { if (sc) sc.scrollTop = y; else window.scrollTo(0, y); await frames(3);
+    const s = getComputedStyle(bar).scale.split(' ')[0], r = bar.getBoundingClientRect();
+    return [s === 'none' ? 1 : Math.round(parseFloat(s) * 100) / 100, Math.round(r.top - (sc ? sc.getBoundingClientRect().top : 0))]; };
+  const out = { aria: bar.getAttribute('aria-hidden'), name: getComputedStyle(bar).animationName, top: await at(0), mid: await at(max / 2), end: await at(max) };
+  await at(0); return out;
+}"""
+# Half way through a waiting section's entrance: how a clipped piece (an uncovering photo, a line edge) is drawn then.
+# A clip that is not animated (to `none`) would show it whole at once.
+GFX_MID_JS = """async ({ uid, sel }) => {
+  const s = document.querySelector(`[data-uid="${uid}"]`), el = s && s.querySelector(sel); if (!el) return null;
+  const out = { before: getComputedStyle(el).clipPath, moving: false, mid: '' };
+  s.scrollIntoView({ block: 'center', behavior: 'instant' });
+  for (let i = 0; i < 600 && !s.classList.contains('is-in'); i++) await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  const a = el.getAnimations().find((x) => x.transitionProperty === 'clip-path');
+  if (a) { const t = a.effect.getComputedTiming(); a.pause(); a.currentTime = t.delay + t.duration / 2; out.moving = true; out.mid = getComputedStyle(el).clipPath; a.play(); }
+  return out;
+}"""
+GFX_AUDIT = """async () => { const r = await studioComposer.audit(); const g = (id) => { const i = r.items.find((x) => x.id === id); return i ? [i.status, i.title.en] : null; };
+  return { reveal: g('engine-reveal'), drift: g('engine-drift'), pages: g('engine-pages'), progress: g('engine-progress') }; }"""
+# Whether the page was revealed with a view transition (a page transition from the page before).
+VT_INIT = "window.__vt = 'none'; addEventListener('pagereveal', (e) => { window.__vt = e.viewTransition ? 'yes' : 'no'; });"
+VT_CSS = '<style>@media (prefers-reduced-motion:no-preference){@view-transition{navigation:auto}}</style>'
+
+
+def test_graphics(browser):
+    """v0.18: motion graphics without libraries (D-058, D-059): headings that enter word by word, letter by letter or from
+    behind a line; photos and headings that move with the scroll; shaped top edges; the reading progress line; page transitions."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); })()")  # no 3D views: quicker on software GL
+
+    rules = page.evaluate("""(async () => {
+      const L = await import('/src/composer/look.js'), S = await import('/src/composer/share.js');
+      const NEW = ['title', 'scroll', 'edge'], T = ['header', 'hero3d', 'heroimage', 'story', 'statement', 'text', 'quote', 'image', 'gallery', 'features', 'cta', 'access', 'footer'];
+      const site = structuredClone(studioComposer.site), by = (s, t) => s.sections.find((x) => x.type === t);
+      site.progress = true;
+      by(site, 'features').look = { title: 'letters', edge: 'wave', extra: 1 };
+      by(site, 'cta').look = { title: 'explode', edge: 'zigzag', scroll: 'glide' };
+      const back = await S.decodeSite('#' + await S.encodeSite(site)), file = S.validateSite(JSON.parse(JSON.stringify({ ...site, progress: 'yes' })));
+      return {
+        fields: T.map((t) => t + ':' + L.lookFields(t).filter((k) => NEW.includes(k)).join('/')),
+        scroll: ['image', 'heroimage', 'gallery', 'statement', 'text', 'quote', 'cta', 'features'].map((t) => t + ':' + L.lookOptions(t, 'scroll').join('/')),
+        auto: ['features', 'image', 'heroimage', 'statement'].map((t) => t + ':' + ['off', 'subtle', 'lively'].map((l) => L.autoTitle(t, l) + '+' + L.autoScroll(t, l)).join('/')),
+        own: [L.titleOf({ type: 'text', look: { title: 'letters' } }, 'subtle'), L.titleOf({ type: 'text', look: { title: 'letters' } }, 'off'), L.titleOf({ type: 'statement', look: { title: 'letters' } }, 'lively'),
+          L.scrollOf({ type: 'gallery', look: { scroll: 'depth' } }, 'lively'), L.scrollOf({ type: 'heroimage', look: { scroll: 'zoom' } }, 'subtle'), L.scrollOf({ type: 'heroimage', look: { scroll: 'grow' } }, 'subtle')].join(','),
+        progress: [L.progressOf({ progress: true }), L.progressOf({ progress: 'yes' }), back.progress === true, 'progress' in file],
+        look: [JSON.stringify(by(back, 'features').look), JSON.stringify(by(back, 'cta').look)],
+      }; })()""")
+    check('graphics: what each kind of section offers: a heading that enters (headings at the top of a section), what moves with the scroll (photos, big headings; the opening photo grows) and a top edge (all but the first screen and the 3D story), and what "Automatic" does at each level',
+          rules['fields'] == ['header:', 'hero3d:', 'heroimage:scroll', 'story:', 'statement:scroll/edge', 'text:title/scroll/edge', 'quote:scroll/edge', 'image:title/scroll/edge', 'gallery:title/scroll/edge', 'features:title/edge', 'cta:title/scroll/edge', 'access:edge', 'footer:edge']
+          and rules['scroll'] == ['image:none/depth/zoom', 'heroimage:none/depth/grow', 'gallery:none/zoom', 'statement:none/glide', 'text:none/glide', 'quote:none/glide', 'cta:none/glide', 'features:']
+          and rules['auto'] == ['features:none+none/none+none/words+none', 'image:none+none/none+none/words+depth', 'heroimage:none+none/none+none/none+depth', 'statement:none+none/none+none/none+none']
+          and rules['own'] == 'letters,none,none,none,none,grow', str(rules))
+    check('graphics: share links and project files keep the heading, scroll and edge choices and the reading progress line; unknown values are dropped',
+          rules['progress'] == [True, False, True, False] and rules['look'] == ['{"title":"letters","edge":"wave"}', '{"scroll":"glide"}'], str(rules))
+
+    group_js = """(() => { const g = document.querySelector('#cx-editor [data-look]'), o = (k) => { const s = g.querySelector(`[data-look-key=${k}]`); return s ? [...s.options].map((x) => x.textContent) : null; };
+      const n = g.querySelector('[data-look-edge-note]'), e = g.querySelector('[data-look-key=edge]'), hn = g.querySelector('[data-look-hint]'), sc = g.querySelector('[data-look-key=scroll]');
+      return { keys: [...g.querySelectorAll('[data-look-key]')].map((s) => s.dataset.lookKey + ':' + (document.querySelector(`label[for="${s.id}"]`) || {}).textContent),
+        title: o('title'), scroll: o('scroll'), edge: o('edge'), note: n && e ? [n.hidden, e.getAttribute('aria-describedby') === n.id] : null,
+        hint: hn && sc ? [hn.hidden, hn.textContent, sc.getAttribute('aria-describedby') === hn.id] : null,
+        oneColumn: getComputedStyle(g).gridTemplateColumns.split(' ').length === 1 && (() => { const c = document.createElement('canvas').getContext('2d');
+          return [...g.querySelectorAll('select')].every((s) => { const cs = getComputedStyle(s); c.font = cs.font; const room = s.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 20;
+            return [...s.options].every((o) => c.measureText(o.textContent).width <= room); }); })() }; })()"""
+    page.evaluate("studioComposer.select('s5', true)")
+    page.wait_for_selector('#cx-editor [data-look-key=title]', timeout=10000)
+    f_sub = page.evaluate(group_js)
+    page.evaluate("studioComposer.select('s3', true)")
+    page.wait_for_selector('#cx-editor [data-look-key=scroll]', timeout=10000)
+    s_sub = page.evaluate(group_js)
+    pr_box = page.evaluate("(() => { const c = document.getElementById('cx-progress'); return [c.type, c.checked, c.labels[0].textContent]; })()")
+    check('graphics, editor: the group offers Heading, On scroll and Top edge where they apply, one per row, in order; "Automatic" names what it does now, the straight edge is named, a line under the scroll choice says what it does, and the edge choice is described by a note; the site has a "Reading progress line" checkbox, off',
+          f_sub['keys'] == ['enter:Entrance', 'title:Heading', 'bg:Background', 'edge:Top edge', 'space:Spacing', 'align:Alignment']
+          and f_sub['title'] == ['Automatic (With the section)', 'With the section', 'Word by word', 'Letter by letter', 'Rising from behind a line']
+          and f_sub['edge'] == ['Straight', 'Wave', 'Curve', 'Slant', 'A line that draws itself'] and f_sub['note'] == [True, True] and f_sub['hint'] is None and f_sub['oneColumn']
+          and s_sub['keys'] == ['enter:Entrance', 'scroll:On scroll', 'bg:Background', 'edge:Top edge', 'space:Spacing', 'align:Alignment'] and s_sub['scroll'] == ['Automatic (Still)', 'Still', 'Glide']
+          and s_sub['hint'] == [False, 'Nothing moves with the scroll.', True] and pr_box == ['checkbox', False, 'Reading progress line at the top of the page'], str([f_sub, s_sub, pr_box]))
+
+    def whole(uid):
+        try:
+            page.wait_for_function(GFX_WHOLE, arg=uid, timeout=8000)
+        except Exception:
+            pass
+        return page.evaluate(GFX_HEAD, uid)
+    page.evaluate("studioComposer.select('s5', true)")
+    page.wait_for_selector('#cx-editor [data-look-key=title]', timeout=10000)
+    w = page.evaluate(GFX_PLAY_JS, {'uid': 's5', 'value': 'words'})
+    w_after = whole('s5')
+    check('graphics, preview: choosing "Word by word" plays the heading once, each word rising after the one before; screen readers keep the whole heading (the words are a copy they skip), and the heading is whole again when it ends',
+          w['split'] == 'words' and w['units'] == 3 and w['first'] == 'Sample' and w['aria'] == 'true' and w['sr'] == 'Sample feature grid' and w['hidden'] and w['below'] > 0
+          and w['status'] == 'Heading: Word by word' and w_after == ['', 0, 'Sample feature grid', False], str([w, w_after]))
+    page.evaluate("studioComposer.flushHistory()")
+    m = page.evaluate(GFX_PLAY_JS, {'uid': 's5', 'value': 'mask'})
+    m_after = whole('s5')
+    check('graphics, preview: "Rising from behind a line": each word waits under a line (its box clips it) and rises into place without fading',
+          m['split'] == 'mask' and m['units'] == 3 and m['clip'] == 'hidden' and m['below'] > 20 and not m['hidden'] and m_after == ['', 0, 'Sample feature grid', False], str([m, m_after]))
+    he_heading = '\u05e9\u05c1\u05b8\u05dc\u05d5\u05b9\u05dd \u05dc\u05b8\u05db\u05b6\u05dd'  # with vowel points: 7 letters, 12 characters
+    page.evaluate("(t) => { const s = studioComposer.site.sections.find((x) => x.uid === 's5'); s.copy.he = { ...(s.copy.he || {}), heading: t }; }", he_heading)
+    page.locator('#cx-lang').select_option('he')
+    page.wait_for_function("document.getElementById('cx-site').dir === 'rtl' && !!document.querySelector('#cx-editor [data-look-key=title]')", timeout=10000)
+    page.evaluate("studioComposer.flushHistory()")
+    lt = page.evaluate(GFX_PLAY_JS, {'uid': 's5', 'value': 'letters'})
+    lt_after = whole('s5')
+    check('graphics, preview: "Letter by letter" on a Hebrew page splits into whole letters (each keeps its vowel points: 7 letters, not 12 characters), and screen readers keep the whole heading',
+          lt['split'] == 'letters' and lt['units'] == 7 and lt['first'] == he_heading[:3] and lt['sr'] == he_heading and lt['hidden'] and lt_after == ['', 0, he_heading, False], str([lt, lt_after]))
+    title_js = "[(studioComposer.site.sections.find((s) => s.uid === 's5').look || {}).title, (document.querySelector('#cx-editor [data-look-key=title]') || {}).value, document.querySelector('#cx-site [data-uid=s5]').dataset.title]"
+    page.evaluate("studioComposer.flushHistory()")
+    page.evaluate("studioComposer.undo()")
+    t_undo = page.evaluate(title_js)
+    page.evaluate("studioComposer.redo()")
+    t_redo = page.evaluate(title_js)
+    check('graphics, editor: Undo takes back a heading choice and Redo puts it back, in the site, the editor and the preview', t_undo == ['mask'] * 3 and t_redo == ['letters'] * 3, str([t_undo, t_redo]))
+
+    page.locator('#cx-lang').select_option('en')
+    page.wait_for_function("document.getElementById('cx-site').dir === 'ltr' && !!document.querySelector('#cx-editor [data-look-key=edge]')", timeout=10000)
+    pad0 = page.evaluate("Math.round(parseFloat(getComputedStyle(document.querySelector('#cx-site [data-uid=s5]')).paddingTop))")
+    page.locator('#cx-editor [data-look-key=edge]').select_option('wave')
+    page.wait_for_function("!!document.querySelector('#cx-site [data-uid=s5] > .cx-edge--wave')", timeout=5000)
+    e1 = page.evaluate(GFX_EDGE_JS, 's5')
+    page.locator('#cx-editor [data-look-key=bg]').select_option('accent')
+    page.wait_for_function("document.querySelector('#cx-site [data-uid=s5]').dataset.bg === 'accent'", timeout=5000)
+    e2 = page.evaluate(GFX_EDGE_JS, 's5')
+    check('graphics, editor: a wave edge is drawn in place, in the section\'s own top padding (and one pixel over the section above, so no hairline shows) in the colour of the section above; while both have the same background a note says it cannot show, and the note goes when this section takes another',
+          e1['edge'] == 'wave' and e1['kind'] == 'wave' and e1['aria'] == 'true/false' and e1['fits'][0] == -1 and e1['fits'][1] == e1['fits'][2] + 1 and e1['fits'][2] > 20 and e1['fromAbove'] == 0
+          and e1['note'] == [False, 'An edge shows where the background changes: give this section or the one above it another background.'] and e1['status'] == 'Top edge: Wave'
+          and e2['note'][0] is True and e2['fromAbove'] == 0 and e2['fromOwn'] > 30, str([e1, e2]))
+    page.locator('#cx-editor [data-look-key=edge]').select_option('line')
+    page.wait_for_function("!!document.querySelector('#cx-site [data-uid=s5] > .cx-edge--line')", timeout=5000)
+    e3 = page.evaluate(GFX_EDGE_JS, 's5')
+    page.locator('#cx-editor [data-look-key=edge]').select_option('slant')
+    page.wait_for_function("!!document.querySelector('#cx-site [data-uid=s5] > .cx-edge--slant')", timeout=5000)
+    e4 = page.evaluate(GFX_EDGE_JS, 's5')
+    page.locator('#cx-lang').select_option('he')
+    page.wait_for_function("document.getElementById('cx-site').dir === 'rtl' && !!document.querySelector('#cx-site [data-uid=s5] > .cx-edge--slant')", timeout=10000)
+    e5 = page.evaluate(GFX_EDGE_JS, 's5')
+    page.locator('#cx-lang').select_option('en')
+    page.wait_for_function("document.getElementById('cx-site').dir === 'ltr' && !!document.querySelector('#cx-editor [data-look-key=edge]')", timeout=10000)
+    page.locator('#cx-editor [data-look-key=edge]').select_option(index=0)
+    page.wait_for_function("!document.querySelector('#cx-site [data-uid=s5]').dataset.edge", timeout=5000)
+    e6 = page.evaluate("[!document.querySelector('#cx-site [data-uid=s5] > .cx-edge'), Math.round(parseFloat(getComputedStyle(document.querySelector('#cx-site [data-uid=s5]')).paddingTop)), document.getElementById('status').textContent]")
+    check('graphics, editor: the line is drawn across in the accent (no fill, so no note); a shape is mirrored on a Hebrew page; "Straight" takes the edge and its space away',
+          e3['kind'] == 'line' and e3['fill'] == 'none' and e3['stroke'] not in ('', 'none') and e3['note'][0] is True and e4['scale'] == 'none' and e5['scale'] == '-1 1'
+          and e6 == [True, pad0, 'Top edge: Straight'], str([e3, e4, e5, e6, pad0]))
+
+    page.locator('#cx-progress').check()
+    page.wait_for_function("!!document.querySelector('#cx-site > .cx-progress')", timeout=5000)
+    p_on = [page.locator('#status').text_content(), page.evaluate("studioComposer.site.progress")]
+    p1 = page.evaluate(GFX_PROGRESS_JS)
+    page.evaluate("studioComposer.flushHistory()")
+    page.evaluate("studioComposer.undo()")
+    p_undo = page.evaluate("[document.getElementById('cx-progress').checked, !!document.querySelector('#cx-site > .cx-progress'), 'progress' in studioComposer.site]")
+    page.evaluate("studioComposer.redo()")
+    p_redo = page.evaluate("[document.getElementById('cx-progress').checked, !!document.querySelector('#cx-site > .cx-progress'), studioComposer.site.progress]")
+    check('graphics, preview: the reading progress line is added in place, hidden from screen readers, and fills as the preview scrolls (empty at the top, half way, full at the end) while staying at the top; Undo and Redo take it off and put it back',
+          p_on == ['Reading progress line: on. It fills as the page scrolls.', True] and bool(p1) and p1['aria'] == 'true' and p1['name'] == 'cx-progress'
+          and p1['top'][0] == 0 and 0.4 <= p1['mid'][0] <= 0.6 and p1['end'][0] == 1 and p1['top'][1] == p1['mid'][1] == p1['end'][1]
+          and p_undo == [False, False, False] and p_redo == [True, True, True], str([p_on, p1, p_undo, p_redo]))
+    page.locator('#cx-motion').select_option('off')
+    page.wait_for_function("document.getElementById('cx-site').dataset.motion === 'off'", timeout=5000)
+    p_off = page.evaluate("[!!document.querySelector('#cx-site > .cx-progress'), document.getElementById('cx-progress').checked]")
+    page.locator('#cx-progress').uncheck(); page.locator('#cx-progress').check()
+    off_msg = page.locator('#status').text_content()
+    page.locator('#cx-motion').select_option('subtle')
+    page.wait_for_function("document.getElementById('cx-site').dataset.motion === 'subtle' && !!document.querySelector('#cx-site > .cx-progress')", timeout=5000)
+    page.locator('#reduce').click()
+    page.locator('#cx-progress').uncheck(); page.locator('#cx-progress').check()
+    red_msg = page.locator('#status').text_content()
+    p_red = page.evaluate(GFX_PROGRESS_JS)
+    page.locator('#reduce').click()
+    check('graphics, preview: with the motion off there is no progress line (the choice is kept) and turning it on says why it would not move; with less motion asked for it stays empty and says so',
+          p_off == [False, True] and off_msg.startswith("Reading progress line: on. The site's motion is off") and red_msg.startswith('Reading progress line: on. Less motion is asked for')
+          and bool(p_red) and p_red['name'] == 'none' and p_red['end'][0] == 0, str([p_off, off_msg, red_msg, p_red]))
+
+    # A photo, and an opening photo using it; then what each moves with the scroll.
+    page.evaluate("studioComposer.select('s3')")
+    page.locator('#cx-add-type').select_option('image'); page.locator('#cx-add').click()
+    page.wait_for_function("!!document.querySelector('#cx-site .cx-sec--image .cx-img-empty')", timeout=10000)
+    page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'team.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 900)}])
+    page.wait_for_function("(() => { const i = document.querySelector('#cx-site .cx-sec--image img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+    page.locator('#cx-editor [data-copy=alt][data-lang=en]').fill('The team beside the delivery truck')
+    img_uid = page.evaluate("studioComposer.site.sections.find((s) => s.type === 'image').uid")
+    page.evaluate("studioComposer.select('s1')")
+    page.evaluate("studioComposer.add('heroimage')")
+    hero_uid = page.evaluate("studioComposer.site.sections.find((s) => s.type === 'heroimage').uid")
+    page.evaluate("""(() => { const s = studioComposer.site.sections, img = s.find((x) => x.type === 'image'), hero = s.find((x) => x.type === 'heroimage');
+      hero.copy.en = { ...hero.copy.en, image: img.copy.en.image, alt: 'The delivery truck at the depot', layout: 'cover' }; studioComposer.rebuildPreview(); })()""")
+    page.wait_for_function(f"(() => {{ const i = document.querySelector('#cx-site [data-uid={hero_uid}] img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; }})()", timeout=30000)
+    page.evaluate(f"studioComposer.select('{img_uid}', true)")
+    page.wait_for_selector('#cx-editor [data-look-key=scroll]', timeout=10000)
+    page.locator('#cx-editor [data-look-key=scroll]').select_option('zoom')
+    page.wait_for_function(f"document.querySelector('#cx-site [data-uid={img_uid}]').dataset.scroll === 'zoom'", timeout=5000)
+    z_msg = [page.locator('#status').text_content(), page.locator('#cx-editor [data-look-hint]').text_content()]
+    zoom = page.evaluate(GFX_SCROLL_JS, {'sel': f'#cx-site [data-uid={img_uid}] .cx-img', 'what': 'scale'})
+    page.locator('#cx-editor [data-look-key=scroll]').select_option('depth')
+    page.wait_for_function(f"document.querySelector('#cx-site [data-uid={img_uid}]').dataset.scroll === 'depth'", timeout=5000)
+    depth = page.evaluate(GFX_SCROLL_JS, {'sel': f'#cx-site [data-uid={img_uid}] .cx-img', 'what': 'y'})
+    check('graphics, preview: a photo set to "Zoom" settles from 118% to its place as it comes into view, and one in "Depth" moves slower than the page, both following the preview\'s scroll; the message says to scroll to see it, and the line under the choice says what it does',
+          bool(zoom) and zoom['name'] == 'cx-zoom' and zoom['at'][0] > 1.12 and zoom['at'][2] == 1 and bool(depth) and depth['name'] == 'cx-drift' and depth['at'][0] < -2 and depth['at'][3] > 2
+          and z_msg == ['On scroll: Zoom. It moves as the page scrolls: scroll the preview to see it.', 'The photo settles to its size as it comes into view.'], str([zoom, depth, z_msg]))
+    page.evaluate("studioComposer.select('s3', true)")
+    page.wait_for_selector('#cx-editor [data-look-key=scroll]', timeout=10000)
+    page.locator('#cx-editor [data-look-key=scroll]').select_option('glide')
+    page.wait_for_function("document.querySelector('#cx-site [data-uid=s3]').dataset.scroll === 'glide'", timeout=5000)
+    g_ltr = page.evaluate(GFX_SCROLL_JS, {'sel': '#cx-site [data-uid=s3] .cx-slot', 'what': 'x'})
+    page.locator('#cx-lang').select_option('he')
+    page.wait_for_function("document.getElementById('cx-site').dir === 'rtl' && !!document.querySelector('#cx-site [data-uid=s3] .cx-slot')", timeout=10000)
+    g_rtl = page.evaluate(GFX_SCROLL_JS, {'sel': '#cx-site [data-uid=s3] .cx-slot', 'what': 'x'})
+    page.locator('#cx-lang').select_option('en')
+    page.wait_for_function("document.getElementById('cx-site').dir === 'ltr' && !!document.querySelector('#cx-editor [data-look-key=scroll]')", timeout=10000)
+    check('graphics, preview: a big heading set to "Glide" moves sideways with the scroll toward where reading starts (to the left in English, to the right in Hebrew), at most 32 px each way',
+          bool(g_ltr) and g_ltr['name'] == 'cx-glide' and g_ltr['at'][0] > 15 and g_ltr['at'][3] < -15 and bool(g_rtl) and g_rtl['at'][0] < -15 and g_rtl['at'][3] > 15
+          and max(abs(x) for x in g_ltr['at'] + g_rtl['at']) <= 32, str([g_ltr, g_rtl]))
+    page.evaluate(f"studioComposer.select('{hero_uid}', true)")
+    page.wait_for_selector('#cx-editor [data-look-key=scroll]', timeout=10000)
+    hero_opts = page.evaluate("[...document.querySelector('#cx-editor [data-look-key=scroll]').options].map((o) => o.value || o.textContent)")
+    page.locator('#cx-editor [data-look-key=scroll]').select_option('grow')
+    page.wait_for_function(f"document.querySelector('#cx-site [data-uid={hero_uid}]').dataset.scroll === 'grow'", timeout=5000)
+    grow = page.evaluate(GFX_SCROLL_JS, {'sel': f'#cx-site [data-uid={hero_uid}] .cx-img', 'what': 'scale'})
+    page.locator('#reduce').click()
+    still = page.evaluate(f"['{hero_uid}', '{img_uid}'].map((u) => getComputedStyle(document.querySelector('#cx-site [data-uid=' + u + '] .cx-img')).animationName).concat(getComputedStyle(document.querySelector('#cx-site [data-uid=s3] .cx-slot')).animationName)")
+    page.locator('#cx-editor [data-look-key=scroll]').select_option('depth')
+    still_msg = page.locator('#status').text_content()
+    page.locator('#cx-editor [data-look-key=scroll]').select_option('grow')
+    page.locator('#reduce').click()
+    check('graphics, preview: the opening photo offers "Grow" instead of zoom, and grows as the page scrolls on; with less motion asked for nothing moves with the scroll, and choosing an effect says why',
+          hero_opts == ['Automatic (Still)', 'none', 'depth', 'grow'] and bool(grow) and grow['name'] == 'cx-grow' and grow['at'][0] == 1 and grow['at'][3] > 1.06
+          and still == ['none', 'none', 'none'] and still_msg.startswith('On scroll: Depth. Less motion is asked for'), str([hero_opts, grow, still, still_msg]))
+
+    # After the 3D story, which has a background of its own, a shaped edge does not show, and the editor says so.
+    page.evaluate("studioComposer.select('s5')")
+    page.evaluate("studioComposer.add('story')")
+    story_uid = page.evaluate("studioComposer.site.sections.find((s) => s.type === 'story').uid")
+    page.evaluate("studioComposer.select('s6', true)")
+    page.wait_for_selector('#cx-editor [data-look-key=edge]', timeout=10000)
+    page.locator('#cx-editor [data-look-key=edge]').select_option('curve')
+    page.wait_for_function("!!document.querySelector('#cx-site [data-uid=s6] > .cx-edge--curve')", timeout=5000)
+    e7 = page.evaluate(GFX_EDGE_JS, 's6')
+    page.evaluate(f"studioComposer.remove('{story_uid}')")
+    page.wait_for_function("!document.querySelector('#cx-site .cx-sec--story')", timeout=10000)
+    e8 = page.evaluate(GFX_EDGE_JS, 's6')
+    check('graphics, editor: after the 3D story a shaped edge is not drawn and the note says why; once the story is gone it shows, in the colour of the section above',
+          e7['display'] == 'none' and e7['note'] == [False, 'No edge after the 3D story: it has its own background.'] and e8['display'] == 'block' and e8['fromAbove'] == 0, str([e7, e8]))
+
+    a_one = page.evaluate(GFX_AUDIT)
+    page.evaluate("studioComposer.addPage('about')")
+    page.wait_for_function("studioComposer.page !== 'home' && !!document.querySelector('#cx-site .cx-sec--text')", timeout=10000)
+    page.evaluate("studioComposer.showPage('home')")
+    page.wait_for_function("studioComposer.page === 'home' && !!document.querySelector('#cx-site [data-uid=s5]')", timeout=10000)
+    a_two = page.evaluate(GFX_AUDIT)
+    check('graphics, quality check: it says what moves with the scroll, that the progress line is hidden from screen readers and still under reduced motion, that page transitions run only with two pages, and that a heading entering word by word stays whole for screen readers',
+          a_one['drift'] and a_one['drift'][0] == 'pass' and a_one['drift'][1].startswith('Photos and headings that move with the scroll move only while they are in view')
+          and a_one['progress'] and a_one['progress'][1].startswith('The reading progress line fills with the scroll') and a_one['pages'] is None
+          and a_two['pages'] and a_two['pages'][1].startswith('Moving between pages fades') and 'A heading that enters word by word stays whole for screen readers' in a_two['reveal'][1], str([a_one, a_two]))
+
+    # The exported page, lively: two pages, the progress line, headings that enter, edges and scroll effects.
+    page.locator('#cx-motion').select_option('lively')
+    page.wait_for_function("document.getElementById('cx-site').dataset.motion === 'lively'", timeout=5000)
+    page.evaluate("""(() => { const s = studioComposer.site.sections, by = (t) => s.find((x) => x.type === t);
+      by('features').look = { title: 'mask', edge: 'wave', bg: 'tint' }; by('compare').look = { edge: 'curve' }; by('counter').look = { title: 'letters', edge: 'line' };
+      by('cta').look = { bg: 'accent', edge: 'slant' }; by('statement').look = { scroll: 'glide' }; by('image').look = { scroll: 'zoom' }; by('heroimage').look = { scroll: 'grow' };
+      studioComposer.rebuildPreview(); studioComposer.flushHistory(); })()""")
+    try:
+        page.wait_for_function(PREVIEW_CLEAN, timeout=8000)
+    except Exception:
+        pass
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    idx, about = z.read('studio-site/index.html').decode(), z.read('studio-site/about.html').decode()
+    tag = lambda html, uid: (re.search(r'<[a-z]+ [^>]*data-uid="' + uid + r'"[^>]*>', html) or [''])[0]
+    edges = re.findall(r'<svg class="cx-edge cx-edge--(\w+)" data-kind="\1"[^>]*aria-hidden="true" focusable="false">', idx)
+    st = {'html': (re.search(r'<html[^>]*>', idx) or [''])[0], 'about': (re.search(r'<html[^>]*>', about) or [''])[0], 'edges': edges, 's5': tag(idx, 's5'), 'hero': tag(idx, hero_uid), 'img': tag(idx, img_uid), 's3': tag(idx, 's3')}
+    check('graphics, export: the page without JavaScript has the edges (hidden from screen readers), the progress line and the choices as attributes, with nothing split; both pages say their motion level and opt in to page transitions, only for visitors who have not asked for less motion',
+          'data-motion="lively"' in st['html'] and 'data-motion="lively"' in st['about'] and VT_CSS in idx and VT_CSS in about
+          and sorted(edges) == ['curve', 'line', 'slant', 'wave'] and idx.count('<div class="cx-progress" aria-hidden="true"></div>') == 1
+          and 'data-title="mask"' in st['s5'] and 'data-edge="wave"' in st['s5'] and 'data-scroll="grow"' in st['hero'] and 'data-scroll="zoom"' in st['img'] and 'data-scroll="glide"' in st['s3']
+          and not any(x in idx for x in ('cx-words', 'data-split', 'cx-heading-sr')), str(st))
+    tmp = tempfile.mkdtemp(prefix='studio-graphics-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+
+    def to_about(p):
+        try:
+            p.locator('a[href="about.html"]').first.click()
+            p.wait_for_url('**/about.html', timeout=15000)
+            p.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+            return p.evaluate('window.__vt')
+        except Exception as e:
+            return f'error: {e}'.splitlines()[0]
+    serrors = []
+    sctx, sp = new_page(browser, 1280, 720, serrors)
+    sctx.add_init_script(VT_INIT)
+    sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    ex = sp.evaluate("""(async () => { await document.fonts.ready;
+      const f = document.querySelector('[data-uid=s5]'), hd = f.querySelector('.cx-h'), c = document.querySelector('[data-uid=s7]'), hc = c.querySelector('.cx-h'), wi = hd.querySelector('.cx-wi');
+      return { waiting: [f.getBoundingClientRect().top > innerHeight, 'revealItem' in f.dataset, 'revealItem' in c.dataset],
+        mask: [hd.dataset.split || '', hd.querySelectorAll('.cx-wi').length, (hd.querySelector(':scope > .cx-heading-sr') || {}).textContent, wi ? Math.round(new DOMMatrixReadOnly(getComputedStyle(wi).transform).f) : 0],
+        letters: [hc.dataset.split || '', hc.querySelectorAll('.cx-l').length, (hc.querySelector(':scope > .cx-heading-sr') || {}).textContent],
+        line: getComputedStyle(c.querySelector(':scope > .cx-edge')).clipPath }; })()""")
+    snap = sp.locator('[data-uid=s5] .cx-head').aria_snapshot()
+    check('exported site, lively: a heading below the first screen waits split (under a line, or letter by letter), and the page reads it as one heading with its whole text; a line edge waits undrawn',
+          ex['waiting'] == [True, True, True] and ex['mask'][:3] == ['mask', 3, 'Sample feature grid'] and ex['mask'][3] > 20 and ex['letters'] == ['letters', 13, 'Sample figures']
+          and ex['line'] == 'inset(0px 100% 0px 0px)' and snap.strip() == '- heading "Sample feature grid" [level=2]', str([ex, snap]))
+    mid = {k: sp.evaluate(GFX_MID_JS, {'uid': u, 'sel': sel}) for k, u, sel in (('photo', img_uid, '.cx-figure'), ('line', 's7', ':scope > .cx-edge'))}
+    half = lambda m: bool(m) and m['moving'] and bool(re.fullmatch(r'inset\(0px ([\d.]+)% 0px 0px\)', m['mid'])) and 25 < float(re.fullmatch(r'inset\(0px ([\d.]+)% 0px 0px\)', m['mid'])[1]) < 75
+    check('exported site, lively: half way through its entrance an uncovering photo and a line edge are half drawn, from the side where reading starts (the clip moves; v0.17\'s uncover appeared at once)',
+          mid['photo'] and mid['photo']['before'] == 'inset(0px 100% 0px 0px)' and half(mid['photo']) and mid['line'] and mid['line']['before'] == 'inset(0px 100% 0px 0px)' and half(mid['line']), str(mid))
+    fills = {u: sp.evaluate(GFX_EDGE_JS, u) for u in ('s5', 's6', 's7', 's9')}
+    check('exported site: each shaped edge takes exactly the colour of the section above it (the page, or a tinted band) in the section\'s top padding; the line is drawn in the accent',
+          all(fills[u]['fromAbove'] == 0 and fills[u]['display'] == 'block' and fills[u]['fits'][0] == -1 and fills[u]['fits'][1] == fills[u]['fits'][2] + 1 for u in ('s5', 's6', 's9'))
+          and fills['s9']['fromOwn'] > 30 and fills['s7']['fill'] == 'none' and fills['s7']['stroke'] not in ('', 'none'), str(fills))
+    pr = sp.evaluate(GFX_PROGRESS_JS)
+    check('exported site: the reading progress line fills with the page\'s scroll (empty, half, full) and stays at the top',
+          bool(pr) and pr['name'] == 'cx-progress' and pr['top'][0] == 0 and 0.4 <= pr['mid'][0] <= 0.6 and pr['end'][0] == 1 and pr['mid'][1] == 0 and pr['end'][1] == 0, str(pr))
+    sx = {k: sp.evaluate(GFX_SCROLL_JS, {'sel': sel, 'what': wh}) for k, sel, wh in (('grow', f'[data-uid={hero_uid}] .cx-img', 'scale'), ('zoom', f'[data-uid={img_uid}] .cx-img', 'scale'), ('glide', '[data-uid=s3] .cx-slot', 'x'))}
+    check('exported site, lively: the opening photo grows as the page scrolls on, a photo settles as it comes into view and the statement glides toward where reading starts, all following the page\'s scroll',
+          all(sx.values()) and sx['grow']['at'][0] == 1 and sx['grow']['at'][3] > 1.06 and sx['zoom']['at'][0] > 1.12 and sx['zoom']['at'][2] == 1
+          and sx['glide']['at'][0] > 15 and sx['glide']['at'][3] < -15, str(sx))
+    entered = []
+    for u in ('s5', 's7'):
+        sp.locator(f'[data-uid={u}]').scroll_into_view_if_needed()
+        try:
+            sp.wait_for_function(f"document.querySelector('[data-uid={u}]').classList.contains('is-entered')", timeout=10000)
+        except Exception:
+            pass
+        entered.append(sp.evaluate(f"(() => {{ const s = document.querySelector('[data-uid={u}]'), hd = s.querySelector('.cx-h'), e = s.querySelector(':scope > .cx-edge'); return [s.classList.contains('is-entered'), hd.dataset.split || '', hd.children.length, hd.textContent, e && e.dataset.kind === 'line' ? getComputedStyle(e).clipPath : '']; }})()"))
+    check('exported site: once a section has entered its heading is whole again, and the line edge is drawn',
+          entered == [[True, '', 0, 'Sample feature grid', ''], [True, '', 0, 'Sample figures', 'none']], str(entered))
+    sp.evaluate("window.scrollTo(0, 0)")
+    vt = to_about(sp)
+    check('exported site, lively: moving to the other page runs a page transition, with no console errors or failed requests', vt == 'yes' and not serrors, str([vt, serrors[:4]]))
+    sctx.close()
+    rerrors = []
+    rctx, rp = new_page(browser, 1280, 720, rerrors, reduced_motion='reduce')
+    rctx.add_init_script(VT_INIT)
+    rp.goto(url); rp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    rm = rp.evaluate(f"""(() => {{ const an = (s) => getComputedStyle(document.querySelector(s)).animationName;
+      return [document.querySelectorAll('.cx-words, [data-split]').length, getComputedStyle(document.querySelector('[data-uid=s7] > .cx-edge')).clipPath,
+        an('#site > .cx-progress'), an('[data-uid={hero_uid}] .cx-img'), an('[data-uid={img_uid}] .cx-img'), an('[data-uid=s3] .cx-slot')]; }})()""")
+    rpr = rp.evaluate(GFX_PROGRESS_JS)
+    rvt = to_about(rp)
+    check('exported site, reduced motion: headings are never split, the line is drawn, the progress line stays empty, nothing moves with the scroll and moving between pages has no transition',
+          rm == [0, 'none', 'none', 'none', 'none', 'none'] and bool(rpr) and rpr['end'][0] == 0 and rvt == 'no' and not rerrors, str([rm, rpr, rvt, rerrors[:3]]))
+    rctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+    page.locator('#cx-motion').select_option('off')
+    page.wait_for_function("document.getElementById('cx-site').dataset.motion === 'off'", timeout=5000)
+    a_off = page.evaluate(GFX_AUDIT)
+    with page.expect_download(timeout=300000) as dl2:
+        page.locator('#cx-export').click()
+    z2 = zipfile.ZipFile(io.BytesIO(Path(dl2.value.path()).read_bytes()))
+    idx2 = z2.read('studio-site/index.html').decode()
+    tmp2 = tempfile.mkdtemp(prefix='studio-graphics-off-'); z2.extractall(tmp2)
+    root = Path(tmp2) / 'studio-site'
+    srv2 = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv2.serve_forever, daemon=True).start()
+    oerrors = []
+    octx, op = new_page(browser, 1280, 720, oerrors)
+    octx.add_init_script(VT_INIT)
+    op.goto(f'http://127.0.0.1:{srv2.server_address[1]}/'); op.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+    of = op.evaluate("[document.documentElement.dataset.motion, document.querySelectorAll('.cx-progress, .cx-words, [data-title], [data-scroll]').length, document.querySelectorAll('.cx-sec > .cx-edge').length]")
+    ovt = to_about(op)
+    check('exported site, motion off: no page transitions, no progress line, no heading or scroll motion, while the edges stay; the quality check no longer lists them',
+          of == ['off', 0, 4] and '@view-transition' not in idx2 and 'cx-progress' not in idx2 and ovt == 'no' and not oerrors
+          and a_off['drift'] is None and a_off['pages'] is None and a_off['progress'] is None, str([of, ovt, a_off, oerrors[:3]]))
+    octx.close(); srv2.shutdown(); shutil.rmtree(tmp2, ignore_errors=True)
+    check('graphics: no console errors or failed requests in the composer', not errors, str(errors[:4]))
+    ctx.close()
+
+
 CFG_STATE = """(() => { const s = document.querySelector('#configure'), fe = s && s.querySelector('[data-fe=studio3d]');
   const radios = s ? [...s.querySelectorAll('input[type=radio]')] : [], view = fe && fe.querySelector('canvas[aria-label], [role="img"][aria-label]');
   const ask = s && s.querySelector('a[href^="https://wa.me"]');
@@ -4038,7 +4492,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

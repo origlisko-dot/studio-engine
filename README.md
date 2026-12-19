@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.17
+# FORM / Studio Engine v0.18
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -84,6 +84,24 @@ blender -b -P tools/blender/build_product.py -- --product bottle --out renders -
 This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
 
 ## Status / limitations
+v0.18 adds motion graphics, built without animation libraries (D-058, D-059):
+- **Headings that enter:** word by word, letter by letter (a Hebrew letter keeps its vowel points) or rising from behind a line. Word by word is automatic when the site's motion is lively. Screen readers always get the whole heading.
+- **On scroll:** photos in depth or settling into place, the opening photo growing, big headings gliding toward where reading starts. CSS scroll-driven animations, no script; where the browser does not run them, nothing moves.
+- **Top edges:** a wave, a curve, a slant or a line that draws itself, in the colour of the section above.
+- **A reading progress line** at the top of the page, and **page transitions** between the pages of a site, where the browser supports them.
+- **Not GSAP:** its free licence excludes tools that build animations without code, as this one does (D-058). Remotion, for promotional videos, is planned as a separate tool.
+- **Accessibility:** nothing splits or moves with reduced motion, without JavaScript or in print; the progress line and the edges are hidden from screen readers.
+- **Two fixes to v0.17's motion:** the photo drift did not move, and the uncover entrance appeared at once instead of wiping in. Both move now, and the tests measure the movement itself.
+
+בעברית: גרסה 0.18 מוסיפה מושן גרפיקס, שנבנו בלי ספריות אנימציה:
+- כותרות שנכנסות מילה אחר מילה, אות אחר אות (אות בעברית שומרת על הניקוד) או עולות מאחורי קו. כשהתנועה "חיה", כותרות נכנסות מילה אחר מילה מעצמן. קוראי מסך תמיד מקבלים את הכותרת השלמה.
+- תנועה בגלילה: תמונות בעומק או בהתקרבות, תמונת הפתיחה שגדלה, וכותרות גדולות שגולשות לצד שבו מתחילים לקרוא. רק CSS, בלי סקריפט; בדפדפן שלא תומך בזה שום דבר לא זז.
+- קצה עליון למקטע: גל, קשת, אלכסון או קו שמצייר את עצמו, בצבע המקטע שמעליו.
+- קו התקדמות קריאה בראש העמוד, ומעברים בין עמודי האתר בדפדפנים שתומכים בזה.
+- בלי GSAP: הרישיון החינמי שלו לא מתיר שימוש בכלים שבונים אנימציות בלי קוד, כמו הכלי הזה (D-058).
+- מי שמבקש פחות תנועה לא רואה פיצול או תנועה; קו ההתקדמות והקצוות מוסתרים מקוראי מסך.
+- שני תיקונים לתנועה של גרסה 0.17: התמונות שאמורות לנוע בגלילה לא זזו, והכניסה "חשיפה" הופיעה בבת אחת במקום להיחשף מהצד. עכשיו שתיהן זזות, והבדיקות מודדות את התנועה עצמה.
+
 v0.17 adds motion and look options:
 - **The site's motion (D-056):** off, subtle (the default) or lively, in the Site block. Sections below the first screen enter once, piece by piece: the heading, then each card or photo. Lively also lifts cards further under the pointer and lets photos drift slowly while in view, where the browser supports scroll-driven animations (CSS, no script).
 - **Each section's entrance:** automatic, or one of none, fade, rise, grow, slide or uncover. Slides and uncovers start on the side the reading starts: the right in Hebrew, the left in English.

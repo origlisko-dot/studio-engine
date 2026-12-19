@@ -561,3 +561,59 @@ They are attributes on the section (`data-bg`, `data-space`, `data-align`), so t
 **Found while testing:** the site-wide quality check walked only the first page's checks, so a check that runs only where it applies (an empty photo since v0.14, a long centred text now) was dropped when the page on screen did not have it. The merged result now keeps every check that any page ran.
 
 **Considered and left out:** a free colour per section (the accent and the two derived surfaces keep pages coherent and readable), and background photos behind text (contrast cannot be guaranteed over a photo).
+
+## D-058 - Motion without GSAP; Remotion later, as a separate tool (v0.18)
+The owner asked for GSAP animations, and for Remotion to make promotional videos of a finished site.
+
+**GSAP: not used.** GSAP is free since Webflow's support, plugins included, under the Standard "No Charge" GSAP License (effective 30 April 2025, last modified 30 May 2025, read on 19 Dec 2026 at https://gsap.com/standard-license/). The licence's "Prohibited Uses" are "any implementation and/or use of GSAP Products in tools that allow users to build visual animations without code that encourages, induces, or materially assists in creating a solution that competes with Webflow's visual animation building capabilities". The composer is such a tool: its users choose and preview animations without code. GSAP inside the pages it exports would be that use.
+- On 19 Dec 2026 the owner chose to build the motion ourselves. The engine is CSS (transitions, scroll-driven animations, view transitions) with a few functions of our own JavaScript (D-059). No GSAP code is copied, and none of its plugins (SplitText, ScrollTrigger, DrawSVG) is reproduced from its source.
+- The licence's FAQ invites asking Webflow when unsure. We did not ask, since nothing depends on the answer now.
+
+**Remotion: later, as a separate tool.** Its Free License covers "individuals and companies of up to 3 people", with all features and unlimited commercial use (read on 19 Dec 2026 at https://www.remotion.dev/docs/license/pricing.md). From Remotion 5.0, contractors, freelancers and founders count toward that number, and 4 or more need a Company License (https://www.remotion.dev/docs/license/5-0-changes.md).
+- The owner confirmed that the studio is up to 3 people.
+- It will be a Node tool beside the site, not part of the no-build composer or the exported pages, added in a version of its own; its licence is checked again then.
+
+## D-059 - Motion graphics without libraries (v0.18)
+v0.17 gave each section an entrance. v0.18 adds headings that enter on their own, motion tied to the scroll, shaped section edges, a reading progress line and page transitions. Each is a choice in the section's "Look and motion" group or the Site block, stored only when it differs from automatic.
+
+**Headings that enter** (`sec.look.title`, on sections that start with a heading: text, features, specs, photos, galleries, before/after, figures, the ticker, the call to action, contact, forms and the configurator):
+- **With the section** (none): the heading enters with its section, as in v0.17.
+- **Word by word:** each word rises and fades in after the one before. Automatic when the site's motion is lively.
+- **Letter by letter:** the same, by letter. A letter is a grapheme (`Intl.Segmenter`), so a Hebrew letter keeps its vowel points.
+- **Rising from behind a line:** each word waits under a line (its box clips it) and rises into place, without fading.
+- **Timing:** the words start at the heading's place in its section, 70 ms apart (letters 28 ms, rising words 80 ms), shortened so that the last starts within 0.8 s of the first (0.7 s when rising from behind a line); each takes the style's duration.
+- **Screen readers:** this revisits D-056, which left split headings out because screen readers may read the pieces one by one. A heading is split only while its section waits and enters. Its whole text stays in the heading, visually hidden, and the split copy is hidden from screen readers (`aria-hidden`); when the entrance ends the plain heading is back. Never split under reduced motion, without JavaScript or with the motion off; printed while waiting, every word shows. The test reads the page's accessibility tree: one heading, with its whole text.
+
+**On scroll** (`sec.look.scroll`), CSS scroll-driven animations only, so nothing runs a script while scrolling:
+- **Depth** (photos and the photo opening): the photo moves up to 3% of its height inside its frame, slower than the page. Automatic when lively, for the photo section and the photo opening (v0.17's drift).
+- **Zoom** (photos and galleries): the photo settles from 118% to its place as it comes into view, between entering at the bottom of the window and reaching its middle.
+- **Grow** (the photo opening, which is in view from the start, so it cannot settle into view): the photo grows to 115% as the page scrolls on.
+- **Glide** (text, quotes, the statement and the call to action's heading): the block moves sideways toward where reading starts, 5% of its width and at most 32 px each way, inside the page's side padding. Buttons never move.
+- **v0.17's drift did not move:** a frame that clips its photo (`overflow: hidden`) is a scroll container, so the photo's own `view()` timeline followed the frame, which never scrolls. The frame now names the timeline (`view-timeline: --cx-frame`), and the photo follows the frame's place on the page. v0.17's test checked the animation's name only; v0.18's measures the movement at four scroll positions.
+
+**Top edges** (`sec.look.edge`, every section but the header, the openings and the 3D story): straight (the default), a wave, a curve, a slant, or a line that draws itself.
+- A shape is drawn in the section's own top padding, in the colour of the section above: the page, a tinted, accent or inverted band, or the friendly style's alternating band. The section above seems to reach down into this one.
+- It is an SVG hidden from screen readers, mirrored on Hebrew pages, and laid one pixel over the section above, so no hairline shows at fractional zoom levels.
+- It shows only where the background changes. The editor says so under the choice, and says that no shape follows the 3D story (it has its own background).
+- The line is drawn across in the accent. It draws itself from the side where reading starts as the section enters, and is drawn at once with reduced motion, in print and without JavaScript.
+- **A wipe needs a shape at both ends:** a clip is animated only between two shapes of one kind (`inset()` to `inset()`), never to `none`. So the line, and v0.17's uncover entrance, appeared at once. While the section enters they now open to `inset(0)`, and the clip goes once it has entered. v0.17's test checked before and after the entrance; v0.18's measures its middle.
+
+**The reading progress line** (`site.progress`, a checkbox under the site's motion): a 3 px line in the accent at the top of the window, filled by the page's scroll (CSS `scroll()`). It is decorative and hidden from screen readers. It stays empty under reduced motion, and is absent with the motion off and in print.
+
+**Page transitions:** on a site with two or more pages, moving between pages fades, and rises 18 px when lively (cross-document view transitions). The header stays in place (`view-transition-name`). The exported page opts in only when the site's motion is on, and only inside `@media (prefers-reduced-motion: no-preference)`. Browsers without view transitions load the next page as before.
+
+**In the composer:**
+- The group's order: entrance, heading, on scroll, background, edge, spacing, alignment.
+- One choice per row: in two columns, "Automatic (…)" and the longer names were cut short. The scroll effects have short names, and a line under the choice says what the effect does.
+- Choosing a heading plays it on its section, like an entrance.
+- Choosing a scroll effect says to scroll the preview to see it, or why nothing moves.
+- Edges and the progress line apply in place.
+- Undo and Redo, share links and project files keep every choice.
+
+**Where it runs:** tested in Chromium 151. Safari and Firefox were not tested. Where a browser lacks scroll-driven animations or view transitions, nothing moves with the scroll and pages load without a transition; headings, edges and the progress line's place still work.
+
+**Considered and left out:**
+- **GSAP, ScrollTrigger and SplitText** (D-058).
+- **Scroll listeners in JavaScript:** they cost battery on phones; CSS does it where the browser can.
+- **Smooth scrolling that takes over the page's scroll:** it changes how the page answers the wheel, keys and assistive technology.
+- **3D that moves with the scroll, made in Blender:** next, in v0.19.
