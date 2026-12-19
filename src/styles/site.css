@@ -274,11 +274,14 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
    with the motion off, and the composer's preview only while it plays one; without JavaScript nothing is
    hidden. A section enters piece by piece ([data-piece], --cx-i its place, up to 6). Only the way in
    moves, and the entrance's transition is dropped when it ends (.is-entered), so hover effects run without its delays. */
-.cx-site[data-reveal] [data-reveal-item]:not(.is-in) [data-piece]{opacity:0}
+.cx-site[data-reveal] [data-reveal-item][data-enter]:not(.is-in) [data-piece]{opacity:0}
 .cx-site[data-reveal] [data-reveal-item][data-enter=rise]:not(.is-in) [data-piece]{transform:translateY(var(--cx-rise))}
 .cx-site[data-reveal] [data-reveal-item][data-enter=zoom]:not(.is-in) [data-piece]{transform:scale(.94)}
 .cx-site[data-reveal] [data-reveal-item][data-enter=slide]:not(.is-in) [data-piece]{transform:translateX(calc(var(--cx-from) * 48px))}
 .cx-site[data-reveal] [data-reveal-item][data-enter=uncover]:not(.is-in) [data-piece]{opacity:1;clip-path:var(--cx-clip)}
+/* A clip moves only between two shapes of one kind, never to `none`: an uncovering piece opens to inset(0) while
+   it enters, and its clip goes when the entrance ends (v0.18 fixes v0.17's uncover, which appeared at once). */
+.cx-site[data-reveal] [data-reveal-item][data-enter=uncover].is-in:not(.is-entered) [data-piece]:not([data-split]){clip-path:inset(0)}
 .cx-site[data-reveal] [data-reveal-item].is-in:not(.is-entered) [data-piece]{transition:opacity var(--cx-dur) ease,transform var(--cx-dur) var(--cx-ease),clip-path calc(var(--cx-dur) * 1.3) cubic-bezier(.65,0,.35,1);transition-delay:calc(var(--cx-i,0) * var(--cx-step))}
 @media (prefers-reduced-motion:reduce){.cx-site [data-piece]{opacity:1!important;transform:none!important;clip-path:none!important;transition:none!important}}
 .reduced .cx-site [data-piece]{opacity:1!important;transform:none!important;clip-path:none!important;transition:none!important}
@@ -287,12 +290,15 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 .cx-pic{overflow:hidden;border-radius:var(--cx-radius)}
 .cx-pic>.cx-img{border-radius:0}
 .cx-hero--split>.cx-hero__media{overflow:hidden;border-radius:var(--cx-radius-lg)}
-/* Lively photos (the photo section's and the opening's) drift while in view: CSS only, where the browser
-   runs scroll-driven animations; elsewhere they stay still. At most 3% of their height, never with reduced
-   motion, and nothing runs off screen. */
+/* Photos in depth (data-scroll=depth: automatic at lively, D-059) drift while in view: CSS only, where the
+   browser runs scroll-driven animations; elsewhere they stay still. At most 3% of their height, never with
+   reduced motion, and nothing runs off screen. A frame that clips its photo is a scroll container, so a photo's
+   own view() would follow the frame, which never scrolls: the photos follow their frame's place on the page
+   (--cx-frame, named on the frame; v0.18 fixes v0.17's drift, which stood still). */
 @keyframes cx-drift{from{transform:translateY(-3%) scale(1.08)}to{transform:translateY(3%) scale(1.08)}}
+.cx-sec[data-scroll] :is(.cx-pic,.cx-hero){view-timeline:--cx-frame block}
 @supports (animation-timeline:view()){@media (prefers-reduced-motion:no-preference){
-  .cx-site[data-motion=lively] :is(.cx-sec--image .cx-pic,.cx-hero__media)>.cx-img{animation:cx-drift linear both;animation-timeline:view();animation-range:cover}
+  .cx-site:not([data-motion=off]) .cx-sec[data-scroll=depth] :is(.cx-pic,.cx-hero__media)>.cx-img{animation:cx-drift linear both;animation-timeline:--cx-frame;animation-range:cover}
 }}
 .reduced .cx-site .cx-img{animation:none!important}
 @media print{.cx-site .cx-img{animation:none!important}}
@@ -343,3 +349,77 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 @media (min-width:860px){.cx-sec--cta[data-align=center] .cx-inner:where(:not([data-narrow] *)){grid-template-columns:minmax(0,46rem);justify-content:center}}
 .cx-sec--footer[data-align=center] .cx-inner{text-align:center}
 .cx-sec[data-align=start] :is(.cx-inner,.cx-head,.cx-prose,.cx-quote){text-align:start}
+
+/* v0.18 (D-059): motion graphics, without libraries.
+   Headings that enter (data-title): while the section waits, the heading's words (.cx-w) or letters (.cx-l)
+   wait below their place, or, with "mask", each word waits under a line (.cx-wi inside a clipped .cx-w). The
+   heading itself does not fade: its words do, after the heading's place in the section (--cx-i), one by one
+   (--cx-k, --cx-ks). render.js puts the whole heading back when the entrance ends; screen readers read
+   .cx-heading-sr, the whole heading, and skip the split copy. */
+.cx-heading-sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cx-words .cx-w,.cx-words .cx-l,.cx-words .cx-wi{display:inline-block}
+.cx-h[data-split=letters] .cx-w{white-space:nowrap}
+.cx-h[data-split=mask] .cx-w{overflow:hidden;vertical-align:top;padding-block:.1em .16em;margin-block:-.1em -.16em}
+.cx-site[data-reveal] [data-reveal-item]:not(.is-in) .cx-h[data-split][data-piece]{opacity:1;transform:none;clip-path:none}
+.cx-site[data-reveal] [data-reveal-item]:not(.is-in) .cx-h[data-split=words] .cx-w,.cx-site[data-reveal] [data-reveal-item]:not(.is-in) .cx-h[data-split=letters] .cx-l{opacity:0;transform:translateY(.5em)}
+.cx-site[data-reveal] [data-reveal-item]:not(.is-in) .cx-h[data-split=mask] .cx-wi{transform:translateY(110%)}
+.cx-site[data-reveal] [data-reveal-item].is-in:not(.is-entered) .cx-h[data-split] :is(.cx-w,.cx-l,.cx-wi){transition:opacity calc(var(--cx-dur) * .8) ease,transform var(--cx-dur) var(--cx-ease);transition-delay:calc(var(--cx-i,0) * var(--cx-step) + var(--cx-k,0) * var(--cx-ks,60ms))}
+
+/* On scroll (data-scroll): CSS scroll-driven animations only, where the browser runs them; elsewhere nothing
+   moves. Photos zoom out to their place as they come into view, in a frame that clips them; the opening photo,
+   in view from the start, grows as the page scrolls on. Big headings glide toward the side where reading starts,
+   at most 32 px each way (inside the page's side padding), with `translate`, which leaves the entrance's
+   `transform` alone. Buttons never glide (a call to action's heading does, its button stays). */
+@keyframes cx-zoom{from{transform:scale(1.18)}to{transform:scale(1)}}
+@keyframes cx-grow{from{transform:scale(1)}to{transform:scale(1.15)}}
+@keyframes cx-glide{from{translate:calc(var(--cx-from) * -1 * min(5%,32px)) 0}to{translate:calc(var(--cx-from) * min(5%,32px)) 0}}
+@supports (animation-timeline:view()){@media (prefers-reduced-motion:no-preference){
+  .cx-site:not([data-motion=off]) .cx-sec[data-scroll=zoom] .cx-pic>.cx-img{animation:cx-zoom linear both;animation-timeline:--cx-frame;animation-range:entry 0% cover 50%}
+  .cx-site:not([data-motion=off]) .cx-sec[data-scroll=grow] .cx-hero__media>.cx-img{animation:cx-grow linear both;animation-timeline:--cx-frame;animation-range:exit}
+  .cx-site:not([data-motion=off]) .cx-sec[data-scroll=glide] :is(.cx-inner>.cx-head,.cx-quote,.cx-sec--statement .cx-slot){animation:cx-glide linear both;animation-timeline:view();animation-range:cover}
+}}
+
+/* Top edges (data-edge): drawn in the section's own top padding, in the colour of the section above, so the
+   section above seems to reach down in a wave, a curve or a slant. The line draws itself from the side where
+   reading starts as the section enters. After the 3D story, which has a background of its own, no shape. */
+.cx-site{--cx-page-bg:var(--cx-bg);--cx-page-ink:var(--cx-ink);--cx-edge-h:clamp(28px,calc(5 * var(--fe-vw,1vw)),64px)}
+.cx-sec[data-edge]{position:relative;padding-top:var(--cx-edge-h)}
+.cx-sec[data-edge]:not([data-edge=line]){border-top:0}
+/* One pixel over the section above, in its colour: no hairline between them at fractional zoom levels. */
+.cx-edge{position:absolute;inset-inline:0;top:-1px;display:block;width:100%;height:calc(var(--cx-edge-h) + 1px);fill:var(--cx-page-bg);pointer-events:none}
+.cx-site[dir=rtl] .cx-edge:not(.cx-edge--line){scale:-1 1}
+.cx-sec[data-bg=tint]+.cx-sec>.cx-edge{fill:color-mix(in srgb,var(--cx-page-ink) 6%,var(--cx-page-bg))}
+.cx-sec[data-bg=accent]+.cx-sec>.cx-edge{fill:var(--cx-a-band)}
+.cx-sec[data-bg=invert]+.cx-sec>.cx-edge{fill:var(--cx-inv-bg)}
+.cx-site[data-style=friendly] .cx-sec:nth-child(even of .cx-sec:not(.cx-sec--header)):not([data-bg])+.cx-sec>.cx-edge{fill:color-mix(in srgb,var(--cx-page-ink) 6%,var(--cx-page-bg))}
+.cx-sec--story+.cx-sec>.cx-edge:not(.cx-edge--line){display:none}
+.cx-edge--line{fill:none;stroke:var(--cx-accent-text,var(--fe-accent));stroke-width:2}
+.cx-edge--line path{vector-effect:non-scaling-stroke}
+.cx-site[data-reveal] [data-reveal-item]:not(.is-in)>.cx-edge--line{clip-path:var(--cx-clip)}
+.cx-site[data-reveal] [data-reveal-item].is-in:not(.is-entered)>.cx-edge--line{clip-path:inset(0);transition:clip-path calc(var(--cx-dur) * 1.6) cubic-bezier(.65,0,.35,1)}
+
+/* The reading progress line (site.progress): under the header's top edge, filled by the scroll only. */
+.cx-progress{position:sticky;top:0;z-index:25;height:3px;margin-bottom:-3px;background:var(--cx-accent-text,var(--fe-accent));transform-origin:0 50%;scale:0 1;pointer-events:none}
+.cx-site[dir=rtl] .cx-progress{transform-origin:100% 50%}
+@keyframes cx-progress{to{scale:1 1}}
+@supports (animation-timeline:scroll()){@media (prefers-reduced-motion:no-preference){
+  .cx-site:not([data-motion=off]) .cx-progress{animation:cx-progress linear both;animation-timeline:scroll(nearest block)}
+}}
+
+/* Page transitions: an exported page opts in (@view-transition, in its head) when the site's motion is on and
+   the visitor has not asked for less motion. The header stays in place; the page fades, and rises a little
+   when lively. */
+.cx-sec--header{view-transition-name:cx-header}
+@keyframes cx-page-out{to{opacity:0}}
+@keyframes cx-page-in{from{opacity:0;translate:0 18px}}
+:root[data-motion=subtle]::view-transition-old(root),:root[data-motion=subtle]::view-transition-new(root){animation-duration:.3s}
+:root[data-motion=lively]::view-transition-old(root){animation:.22s ease both cx-page-out}
+:root[data-motion=lively]::view-transition-new(root){animation:.5s cubic-bezier(.2,.7,.2,1) .08s both cx-page-in}
+
+/* Less motion asked for, and print: headings whole, lines drawn, nothing moving with the scroll. */
+@media (prefers-reduced-motion:reduce){.cx-site .cx-words :is(.cx-w,.cx-l,.cx-wi){opacity:1!important;transform:none!important;transition:none!important}.cx-site .cx-edge--line{clip-path:none!important}}
+.reduced .cx-site .cx-words :is(.cx-w,.cx-l,.cx-wi){opacity:1!important;transform:none!important;transition:none!important}
+.reduced .cx-site .cx-edge--line{clip-path:none!important}
+.reduced .cx-site :is(.cx-head,.cx-quote,.cx-slot,.cx-progress){animation:none!important}
+.reduced .cx-site .cx-progress{scale:0 1}
+@media print{.cx-site .cx-words :is(.cx-w,.cx-l,.cx-wi){opacity:1!important;transform:none!important}.cx-site .cx-edge--line{clip-path:none!important}.cx-site :is(.cx-head,.cx-quote,.cx-slot){animation:none!important}.cx-progress{display:none}}

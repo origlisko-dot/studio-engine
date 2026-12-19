@@ -3,7 +3,7 @@
 import { SECTION_TYPES, configOptions, LINK_RE, HERO_TYPES } from './sections.js';
 import { accentVars, bandVars } from './color.js';
 import { styleOf, STYLE_BG } from './styles.js';
-import { enterOf, lookValue, motionOf } from './look.js';
+import { enterOf, lookValue, motionOf, progressOf, scrollOf, titleOf } from './look.js';
 import { imageRef, imageFiles } from './imageref.js';
 import { h } from '../core.js';
 
@@ -159,19 +159,43 @@ const cancelIdle = (t) => { if (!t) return; if (t.idle) cancelIdleCallback(t.id)
 const prefersStill = () => (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) || !!(navigator.connection && navigator.connection.saveData);
 
 /**
- * A section's look and motion (D-056, D-057) as attributes on its element: data-bg, data-space, data-align
- * and data-enter (the entrance it plays). Attributes, so the page without JavaScript has the look too, and
- * the composer can change them in place. An inverted band takes the other theme, which the components
+ * A section's look and motion (D-056, D-057, D-059) as attributes on its element: data-bg, data-space, data-align,
+ * data-edge (with its drawing, the first child), data-enter (the entrance it plays), data-title (how its heading
+ * enters) and data-scroll (what moves with the scroll). Attributes, so the page without JavaScript has the look
+ * too, and the composer can change them in place. An inverted band takes the other theme, which the components
  * inside it follow.
  * @param {HTMLElement} el
  * @param {Object} sec
  * @param {{motion?:string, theme?:string}} opts  the site's motion level and theme
  */
 export function sectionLook(el, sec, { motion = 'subtle', theme = 'dark' } = {}) {
-  for (const k of ['bg', 'space', 'align']) { const v = lookValue(sec, k); if (v) el.dataset[k] = v; else delete el.dataset[k]; }
+  for (const k of ['bg', 'space', 'align', 'edge']) { const v = lookValue(sec, k); if (v) el.dataset[k] = v; else delete el.dataset[k]; }
   if (el.dataset.bg === 'invert') el.dataset.theme = theme === 'light' ? 'dark' : 'light'; else delete el.dataset.theme;
-  const enter = enterOf(sec, motion);
+  const enter = enterOf(sec, motion), title = titleOf(sec, motion), scroll = scrollOf(sec, motion);
   if (enter !== 'none') el.dataset.enter = enter; else delete el.dataset.enter;
+  if (title !== 'none') el.dataset.title = title; else delete el.dataset.title;
+  if (scroll !== 'none') el.dataset.scroll = scroll; else delete el.dataset.scroll;
+  // The edge is drawn in the section's own top padding, in the colour of the section above (site.css, D-059).
+  const old = el.querySelector(':scope > .cx-edge'), kind = el.dataset.edge;
+  if (!kind) { if (old) old.remove(); }
+  else if (!old || old.dataset.kind !== kind) { const svg = edgeSvg(kind); if (old) old.replaceWith(svg); else el.prepend(svg); }
+}
+
+// The top edges (D-059), on a 1440 × 80 box stretched to the section's width. A shape is the section above
+// reaching down into this one; the line is drawn across, and draws itself as the section enters.
+const EDGE_D = {
+  wave: 'M0 0H1440V40C1290 80 1110 80 960 48C810 16 630 8 480 32C330 56 150 72 0 40Z',
+  curve: 'M0 0H1440V16Q720 112 0 16Z',
+  slant: 'M0 0H1440V8L0 72Z',
+  line: 'M0 40C240 14 480 66 720 40S1200 14 1440 40',
+};
+function edgeSvg(kind) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+  for (const [k, v] of [['class', `cx-edge cx-edge--${kind}`], ['data-kind', kind], ['viewBox', '0 0 1440 80'], ['preserveAspectRatio', 'none'], ['aria-hidden', 'true'], ['focusable', 'false']]) svg.setAttribute(k, v);
+  path.setAttribute('d', EDGE_D[kind]);
+  svg.append(path);
+  return svg;
 }
 
 /**
@@ -640,6 +664,7 @@ export function renderSite(root, site, opts = {}) {
       parts.push(part); root.append(part.el);
       if (ph && sec.type === 'header' && !parts.includes(ph)) { parts.push(ph); root.append(ph.el); }
     }
+    syncProgress(root, site);
     if (opts.skipLink) {
       // WCAG 2.4.1: the first focusable element jumps past the header to the first content section.
       const first = parts.find((p) => p.el.dataset.type !== 'header');
@@ -657,7 +682,7 @@ export function renderSite(root, site, opts = {}) {
     // the header, the openings, the page heading and the 3D story (which choreographs its own scroll) never.
     const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (opts.posterFirst && !opts.static && !still && motionOf(site) !== 'off' && typeof IntersectionObserver === 'function') {
-      const below = (p) => p.el.dataset.enter && !('revealItem' in p.el.dataset) && p.el.getBoundingClientRect().top > (window.innerHeight || 800);
+      const below = (p) => (p.el.dataset.enter || p.el.dataset.title) && !('revealItem' in p.el.dataset) && p.el.getBoundingClientRect().top > (window.innerHeight || 800);
       const wait = (p) => {
         if (!revealIo) {
           revealIo = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { revealIo.unobserve(e.target); enterNow(e.target); } }, { rootMargin: '0px 0px -8% 0px' });
@@ -665,7 +690,7 @@ export function renderSite(root, site, opts = {}) {
           root.addEventListener('focusin', onFocusIn);
         }
         root.dataset.reveal = '';
-        markPieces(p.el); p.el.dataset.revealItem = ''; revealIo.observe(p.el);
+        splitTitle(p.el); markPieces(p.el); p.el.dataset.revealItem = ''; revealIo.observe(p.el);
       };
       parts.filter(below).forEach(wait);
       // The page settles as components load and fonts arrive: a section that was on the first screen when the
@@ -702,11 +727,15 @@ export function renderSite(root, site, opts = {}) {
 // A section enters piece by piece: its heading block, then each card of a grid, each photo of a gallery,
 // or the text and then the photo of a split. Containers whose children enter one after another:
 const PIECE_GROUPS = '.cx-features, .cx-gallery, .cx-split';
-/** Mark the pieces of a section, in order; the sixth and later share the sixth's delay. */
+/**
+ * Mark the pieces of a section, in order; the sixth and later share the sixth's delay. When the heading enters
+ * on its own (data-title), the heading block's eyebrow, heading and text are pieces of their own.
+ */
 export function markPieces(el) {
   const inner = el.querySelector(':scope > .cx-inner') || el;
+  const groups = el.dataset.title ? `${PIECE_GROUPS}, .cx-head` : PIECE_GROUPS;
   const pieces = [];
-  for (const c of inner.children) { if (c.matches(PIECE_GROUPS)) pieces.push(...c.children); else pieces.push(c); }
+  for (const c of inner.children) { if (c.matches(groups)) pieces.push(...c.children); else pieces.push(c); }
   pieces.slice(0, 24).forEach((p, i) => { p.dataset.piece = ''; p.style.setProperty('--cx-i', String(Math.min(i, 6))); });
   return pieces;
 }
@@ -714,14 +743,63 @@ export function markPieces(el) {
 const ENTER_MS = 2200;
 /** How long after the page is built a section pushed below the first screen (components, fonts) still starts waiting. */
 const SETTLE_MS = 4000;
+const enterTimers = new WeakMap();
 /**
- * Play a section's entrance now (it must have data-enter and be marked with data-reveal-item). `instant`
- * shows it without moving (focus reached it first). The entrance's own transition is dropped when it ends,
- * so hover and focus effects run without its delays.
+ * Play a section's entrance now (it must have data-enter or data-title and be marked with data-reveal-item).
+ * `instant` shows it without moving (focus reached it first). The entrance's own transition is dropped when it
+ * ends, so hover and focus effects run without its delays, and a split heading is whole again.
  */
 export function enterNow(el, { instant = false } = {}) {
-  if (instant) el.classList.add('is-in', 'is-entered');
-  else { el.classList.add('is-in'); setTimeout(() => el.classList.add('is-entered'), ENTER_MS); }
+  clearTimeout(enterTimers.get(el));
+  if (instant) { el.classList.add('is-in', 'is-entered'); unsplitTitle(el); return; }
+  el.classList.add('is-in');
+  enterTimers.set(el, setTimeout(() => { enterTimers.delete(el); el.classList.add('is-entered'); unsplitTitle(el); }, ENTER_MS));
+}
+
+// ------------------------------------------------------------------ headings that enter (D-059)
+// Only while a section waits and enters: the heading's words (or letters, kept whole as graphemes, so a
+// Hebrew letter keeps its points) are copied into spans that screen readers skip, beside the full text for them.
+// The whole heading comes back when the entrance ends. The whole heading enters within about 0.8 s.
+const TITLE_SPAN = { words: 800, letters: 800, mask: 700 }, TITLE_STEP = { words: 70, letters: 28, mask: 80 };
+let graphemeSeg = null;
+const graphemes = (s) => {
+  if (!graphemeSeg && typeof Intl === 'object' && Intl.Segmenter) graphemeSeg = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  return graphemeSeg ? Array.from(graphemeSeg.segment(s), (g) => g.segment) : Array.from(s);
+};
+/** Split the heading of a section that will enter with data-title; nothing when it has none, or is split already. */
+export function splitTitle(el) {
+  const mode = el.dataset.title, head = mode && TITLE_STEP[mode] ? el.querySelector('.cx-h') : null;
+  if (!head || head.dataset.split === mode) return;
+  if (head.dataset.split) unsplitTitle(el); // split another way a moment ago (a choice made while it played)
+  const text = head.textContent, words = text.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return;
+  const show = h('span', { class: 'cx-words', 'aria-hidden': 'true' });
+  let n = 0;
+  words.forEach((w, i) => {
+    if (i) show.append(' ');
+    const word = h('span', { class: 'cx-w' });
+    if (mode === 'letters') for (const g of graphemes(w)) { const l = h('span', { class: 'cx-l' }, g); l.style.setProperty('--cx-k', String(n++)); word.append(l); }
+    else { word.style.setProperty('--cx-k', String(n++)); word.append(mode === 'mask' ? h('span', { class: 'cx-wi' }, w) : w); }
+    show.append(word);
+  });
+  head.style.setProperty('--cx-ks', `${Math.round(Math.min(TITLE_STEP[mode], TITLE_SPAN[mode] / Math.max(1, n - 1)))}ms`);
+  head.dataset.split = mode;
+  head.replaceChildren(h('span', { class: 'cx-heading-sr' }, text), show);
+}
+/** The heading whole again, with its text (or the text it was given meanwhile). */
+export function unsplitTitle(el) {
+  const head = el.querySelector('.cx-h[data-split]');
+  if (!head) return;
+  const sr = head.querySelector(':scope > .cx-heading-sr');
+  head.replaceChildren(sr ? sr.textContent : head.textContent);
+  delete head.dataset.split; head.style.removeProperty('--cx-ks');
+}
+
+/** The reading progress line (D-059): decorative, moved by CSS only, never when the site's motion is off. */
+export function syncProgress(root, site) {
+  const old = root.querySelector(':scope > .cx-progress');
+  if (progressOf(site) && motionOf(site) !== 'off') { if (!old) root.prepend(h('div', { class: 'cx-progress', 'aria-hidden': 'true' })); }
+  else if (old) old.remove();
 }
 
 /** The page as plain HTML, without scripts or components, for the exported index.html (D-038). */

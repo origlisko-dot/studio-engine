@@ -3,8 +3,8 @@
 // v0.9 (D-040): a site can have several pages; the composer edits one page at a time.
 import { registry } from './composer/registry-lite.js';
 import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES } from './composer/sections.js';
-import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue, markPieces, enterNow, sectionLook } from './composer/render.js';
-import { LOOK, lookFields, motionOf, autoEnter } from './composer/look.js';
+import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue, markPieces, enterNow, sectionLook, splitTitle, unsplitTitle, syncProgress } from './composer/render.js';
+import { lookFields, lookOptions, motionOf, progressOf, autoEnter, autoTitle, autoScroll } from './composer/look.js';
 import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
 import { encodeSite, decodeSite } from './composer/share.js';
@@ -132,7 +132,7 @@ function restore(json) {
   if (!pagesOf(site).some((p) => p.id === currentPage)) currentPage = HOME;
   if (!secs().some((x) => x.uid === selected)) selected = secs()[0] && secs()[0].uid;
   editLang = site.lang || 'en';
-  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site); $('cx-motion').value = motionOf(site);
+  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site); $('cx-motion').value = motionOf(site); $('cx-progress').checked = progressOf(site);
   fillMeta(); fillBusiness(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor(); histButtons();
   hist.restoring = false;
 }
@@ -184,6 +184,7 @@ function rebuildPreview() {
   preview().replaceChildren();
   applySiteLook();
   for (const it of viewItems()) mountItem(it);
+  syncProgress(preview(), site);
   markSelected();
 }
 function refreshSection(u, full) {
@@ -910,7 +911,7 @@ function playEntrance(el) {
   const root = preview();
   clearTimeout(playTimers.get(el));
   el.classList.remove('is-in', 'is-entered');
-  markPieces(el); el.dataset.revealItem = ''; root.dataset.reveal = '';
+  splitTitle(el); markPieces(el); el.dataset.revealItem = ''; root.dataset.reveal = '';
   void el.offsetWidth; // the waiting state is drawn before the entrance starts
   requestAnimationFrame(() => requestAnimationFrame(() => enterNow(el)));
   playTimers.set(el, setTimeout(() => endPlay(el), 2600));
@@ -919,6 +920,7 @@ function endPlay(el) {
   playTimers.delete(el);
   el.classList.remove('is-in', 'is-entered'); delete el.dataset.revealItem;
   for (const p of el.querySelectorAll('[data-piece]')) { delete p.dataset.piece; p.style.removeProperty('--cx-i'); }
+  unsplitTitle(el);
   if (!playTimers.size) delete preview().dataset.reveal;
 }
 // Why nothing would play. It is written beside the play buttons too, where the eyes are: the status line,
@@ -933,7 +935,7 @@ function play(els, { quiet = false, note = null, one = false } = {}) {
   const say = (k) => { if (!quiet) page.report(k); setNote(note, k); };
   const still = whyStill();
   if (still) { say(still); return 0; }
-  const list = els.filter((el) => el && el.dataset.enter);
+  const list = els.filter((el) => el && (el.dataset.enter || el.dataset.title));
   list.forEach(playEntrance);
   if (!list.length) { say(T(one ? 'cx.playNoneSec' : 'cx.playNone')); return 0; }
   if (!quiet) page.report(`${T('cx.playing')}: ${list.length}`);
@@ -957,27 +959,57 @@ function inView() {
 function lookInPreview(sec) { const p = parts.get(sec.uid); if (p) sectionLook(p.el, sec, { motion: motionOf(site), theme: site.theme }); }
 /** After the site's motion changed: each section's entrance, without rebuilding the preview. */
 function syncEnter() { for (const it of viewItems()) if (it.sec) lookInPreview(it.sec); }
-/** The section's look and motion: entrance, background, spacing and alignment, as this kind of section offers them. */
+/**
+ * Why a section's top edge would not show (D-059): it is drawn in the colour of the section above, so it shows
+ * only where the background changes; never after the 3D story. Measured in the preview, so the friendly style's
+ * alternating bands count too. '' when it shows, or the section has no shaped edge.
+ */
+function edgeHint(sec) {
+  const p = parts.get(sec.uid), el = p && p.el;
+  if (!el || !el.dataset.edge || el.dataset.edge === 'line') return '';
+  let prev = el.previousElementSibling;
+  while (prev && !prev.classList.contains('cx-sec')) prev = prev.previousElementSibling;
+  if (!prev) return '';
+  if (prev.dataset.type === 'story') return T('cx.edgeAfterStory');
+  const page = getComputedStyle(preview()).backgroundColor;
+  const bg = (n) => { const c = getComputedStyle(n).backgroundColor; return n.dataset.type === 'header' || c === 'transparent' || c === 'rgba(0, 0, 0, 0)' ? page : c; };
+  return bg(prev) === bg(el) ? T('cx.edgeHidden') : '';
+}
+/** The section's look and motion: entrance, heading, scroll, background, edge, spacing and alignment, as this kind of section offers them. */
 function lookEditor(sec) {
   const keys = lookFields(sec.type);
   if (!keys.length) return null;
   const box = h('div', { class: 'cx-group cx-look', 'data-look': '' }, h('div', { class: 'cx-grouphead' }, h('h3', {}, T('cx.look'))));
   const level = motionOf(site);
+  const AUTO = { enter: autoEnter, title: autoTitle, scroll: autoScroll };
+  const edgeNote = h('p', { class: 'cx-muted', id: `cx-look-edgenote-${sec.uid}`, 'data-look-edge-note': '' });
+  // What the scroll effect does, under its choice: the names stay short, so the choice is never cut off.
+  const scrollHint = h('p', { class: 'cx-muted', id: `cx-look-hint-${sec.uid}`, 'data-look-hint': '' });
+  const notes = { edge: edgeNote, scroll: scrollHint };
   for (const k of keys) {
     const id = `cx-look-${sec.uid}-${k}`;
-    // "Automatic" names what it is now, so the choice is never a guess.
-    const auto = k === 'enter' ? `${T('cx.auto')} (${T(level === 'off' ? 'cx.enterOffSite' : `cx.enter${cap(autoEnter(sec.type, level))}`)})` : T('cx.auto');
-    const sel = h('select', { id, 'data-look-key': k }, h('option', { value: '' }, auto), ...LOOK[k].map((v) => h('option', { value: v }, T(`cx.${k}${cap(v)}`))));
-    sel.value = (sec.look && LOOK[k].includes(sec.look[k]) && sec.look[k]) || '';
+    const values = lookOptions(sec.type, k), name = (v) => T(`cx.${k}${cap(v)}`);
+    // "Automatic" names what it is now, so the choice is never a guess; a straight edge is named as such.
+    const auto = AUTO[k] ? `${T('cx.auto')} (${level === 'off' ? T('cx.enterOffSite') : name(AUTO[k](sec.type, level))})` : k === 'edge' ? T('cx.edgeStraight') : T('cx.auto');
+    const sel = h('select', { id, 'data-look-key': k, 'aria-describedby': notes[k] ? notes[k].id : false }, h('option', { value: '' }, auto), ...values.map((v) => h('option', { value: v }, name(v))));
+    sel.value = (sec.look && values.includes(sec.look[k]) && sec.look[k]) || '';
+    const hint = k === 'scroll' ? () => setNote(scrollHint, T(`cx.scrollHint${cap(level === 'off' ? 'none' : sel.value || autoScroll(sec.type, level))}`)) : null;
     sel.addEventListener('change', () => {
       const look = { ...(sec.look || {}) };
       if (sel.value) look[k] = sel.value; else delete look[k];
       if (Object.keys(look).length) sec.look = look; else delete sec.look;
       save(); lookInPreview(sec);
-      page.report(`${T(`cx.look${cap(k)}`)}: ${sel.selectedOptions[0].textContent}`);
-      if (k === 'enter') { const p = parts.get(sec.uid); if (p) play([p.el], { quiet: true, note: box.querySelector('[data-look-note]'), one: true }); }
+      const said = `${T(`cx.look${cap(k)}`)}: ${sel.selectedOptions[0].textContent}`;
+      // A scroll effect cannot be played: it follows the scroll, so the message says to scroll (or why it is still).
+      const moves = k === 'scroll' && level !== 'off' && (sel.value || autoScroll(sec.type, level)) !== 'none';
+      page.report(moves ? `${said}. ${whyStill() || T('cx.scrollSee')}` : said);
+      if (k === 'enter' || k === 'title') { const p = parts.get(sec.uid); if (p) play([p.el], { quiet: true, note: box.querySelector('[data-look-note]'), one: true }); }
+      if (k === 'edge' || k === 'bg') setNote(edgeNote, edgeHint(sec));
+      if (hint) hint();
     });
     box.append(field(T(`cx.look${cap(k)}`), sel, id));
+    if (k === 'edge') { box.append(edgeNote); setNote(edgeNote, edgeHint(sec)); }
+    if (hint) { box.append(scrollHint); hint(); }
   }
   if (keys.includes('enter')) {
     // The note says, before any click, when nothing can play (the motion is off, or less motion is asked for).
@@ -1116,7 +1148,15 @@ function wireSettings() {
   style.addEventListener('change', () => { site.style = style.value; save(); rebuildPreview(); page.report(`${T('cx.style')}: ${style.selectedOptions[0].textContent}`); });
   // Motion (D-056): the preview takes the level in place, and the sections in view show it once.
   const mo = $('cx-motion'); mo.value = motionOf(site);
-  mo.addEventListener('change', () => { site.motion = mo.value; save(); applySiteLook(); syncEnter(); renderEditor(); setNote($('cx-playnote'), ''); page.report(`${T('cx.motion')}: ${mo.selectedOptions[0].textContent}`); play(inView(), { quiet: true }); });
+  mo.addEventListener('change', () => { site.motion = mo.value; save(); applySiteLook(); syncEnter(); syncProgress(preview(), site); renderEditor(); setNote($('cx-playnote'), ''); page.report(`${T('cx.motion')}: ${mo.selectedOptions[0].textContent}`); play(inView(), { quiet: true }); });
+  // The reading progress line (D-059): added or removed in place; it moves only as the preview scrolls.
+  const pr = $('cx-progress'); pr.checked = progressOf(site);
+  pr.addEventListener('change', () => {
+    if (pr.checked) site.progress = true; else delete site.progress;
+    save(); syncProgress(preview(), site);
+    // Where it cannot move (the motion is off, or less motion is asked for), the message says why instead.
+    page.report(pr.checked ? `${T('cx.progressOn')} ${whyStill() || T('cx.progressFills')}` : T('cx.progressOff'));
+  });
   $('cx-play').addEventListener('click', playInView);
   // "Reduce motion" turned on or off: the section's note says at once whether its entrance can play.
   motion.subscribe(() => { for (const n of document.querySelectorAll('#cx-editor [data-look-note]')) setNote(n, whyStill()); setNote($('cx-playnote'), ''); });
@@ -1202,7 +1242,7 @@ function wireSettings() {
 function loadSite(next, message) {
   site = next;
   currentPage = HOME; selected = (site.sections[1] || site.sections[0] || {}).uid || null; editLang = site.lang || 'en';
-  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site); $('cx-motion').value = motionOf(site);
+  $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site); $('cx-motion').value = motionOf(site); $('cx-progress').checked = progressOf(site);
   fillMeta(); fillBusiness(); save(); rebuildPreview(); renderPages(); renderPageSettings(); fillAddTypes(); renderList(); renderEditor();
   page.report(message);
 }

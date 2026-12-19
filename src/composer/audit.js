@@ -12,7 +12,7 @@ import { allSections, pagesOf } from './pages.js';
 import { styleOf, STYLE_FONTS } from './styles.js';
 import { refsIn } from './imageref.js';
 import { reviewSummary, MARK_INFO } from './review.js';
-import { motionOf } from './look.js';
+import { motionOf, progressOf, scrollOf } from './look.js';
 
 const M = (en, he) => ({ en, he });
 export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 with the Israeli changes', 'ת״י 5568 חלק 1 (מהדורת 2023), רמה AA: WCAG 2.0 עם השינויים הישראליים');
@@ -345,8 +345,11 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   const level = motionOf(whole || site);
   engine.push(level === 'off'
     ? ['reveal', '', M('The motion is off: sections are shown as they are, and nothing enters as the page scrolls', 'התנועה כבויה: המקטעים מוצגים כמו שהם, ושום דבר לא נכנס בגלילה')]
-    : ['reveal', '', M('Sections below the first screen enter once, piece by piece, as they come into view, and a section that keyboard focus reaches is shown at once. Never under reduced motion; without JavaScript nothing is hidden', 'מקטעים שמתחת למסך הראשון נכנסים פעם אחת, חלק אחר חלק, כשהם מגיעים למסך, ומקטע שהפוקוס של המקלדת מגיע אליו מוצג מיד. אף פעם לא כשמבקשים להפחית תנועה; בלי JavaScript שום דבר לא מוסתר')]);
-  if (level === 'lively') engine.push(['drift', '', M('Photos drift only while they are in view, in browsers that tie animation to scrolling (CSS, no script), and never under reduced motion', 'התמונות נעות רק כשהן במסך, בדפדפנים שקושרים אנימציה לגלילה (CSS, בלי סקריפט), ואף פעם לא כשמבקשים להפחית תנועה')]);
+    : ['reveal', '', M('Sections below the first screen enter once, piece by piece, as they come into view, and a section that keyboard focus reaches is shown at once. A heading that enters word by word stays whole for screen readers. Never under reduced motion; without JavaScript nothing is hidden', 'מקטעים שמתחת למסך הראשון נכנסים פעם אחת, חלק אחר חלק, כשהם מגיעים למסך, ומקטע שהפוקוס של המקלדת מגיע אליו מוצג מיד. כותרת שנכנסת מילה אחר מילה נשארת שלמה לקוראי מסך. אף פעם לא כשמבקשים להפחית תנועה; בלי JavaScript שום דבר לא מוסתר')]);
+  // v0.18 (D-059): what moves with the scroll, page transitions and the progress line, only where they apply.
+  if (every.some((s) => scrollOf(s, level) !== 'none')) engine.push(['drift', '', M('Photos and headings that move with the scroll move only while they are in view, in browsers that tie animation to scrolling (CSS, no script), and never under reduced motion', 'תמונות וכותרות שזזות עם הגלילה זזות רק כשהן במסך, בדפדפנים שקושרים אנימציה לגלילה (CSS, בלי סקריפט), ואף פעם לא כשמבקשים להפחית תנועה')]);
+  if (level !== 'off' && (pagesOf(whole || site).length > 1 || (Array.isArray(site.nav) && site.nav.length > 1))) engine.push(['pages', '', M('Moving between pages fades (and rises, when lively) in browsers that support page transitions, never under reduced motion; the header stays in place', 'המעבר בין העמודים נעשה בהתמוססות (ובעלייה קלה, כשהתנועה חיה) בדפדפנים שתומכים במעברי עמודים, אף פעם לא כשמבקשים להפחית תנועה; הכותרת העליונה נשארת במקומה')]);
+  if (level !== 'off' && progressOf(whole || site)) engine.push(['progress', '', M('The reading progress line fills with the scroll (CSS, no script); it is decorative, so screen readers skip it, and it stays empty under reduced motion', 'קו התקדמות הקריאה מתמלא עם הגלילה (CSS, בלי סקריפט); הוא קישוטי, ולכן קוראי מסך מדלגים עליו, והוא נשאר ריק כשמבקשים להפחית תנועה')]);
   for (const [id, sc, title2] of engine) items.push(item('engine-' + id, 'engine', sc, 'pass', title2, null));
 
   // ---- what a person has to check (cannot be automated)

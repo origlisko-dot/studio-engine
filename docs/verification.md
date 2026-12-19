@@ -2,6 +2,48 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.18 (branch `v0.18`)
+
+Run on 19 Dec 2026, in the same environments as v0.17 (local: Windows, Playwright's Chromium 151, software WebGL).
+
+| Run | Result |
+|---|---|
+| Local, `motion` and `graphics`, first run | 55/58. After fixes to the app and the test, `graphics` alone passed **32/32** (its 26 checks and the 6 that every run makes) |
+| Local, `motion` and `graphics`, with one choice per row and the line under "On scroll" | **58/58** |
+| Local, `motion` and `graphics`, with the wipe fix and its check | **59/59** |
+| Local, the whole suite: 701 checks (the 674 of v0.17 and 27 in the new `graphics` step) | 700/701, in 39 minutes. The one failure was the counter's "counts up" check, a v0.3 check of a component v0.18 does not change: it read one number 200 ms into an 800 ms count, and that reading came after the end. This computer's processor was busy with other programs (66% with none of this work running) |
+| Local, `features`, with the counter's check recording every number in the page | First run: stopped at the 4 s wait for the count's end. The counter alone, mounted four times right after in the same way, ended in 0.84 to 1.1 s each time. Then **81/81**, and **81/81** again with that wait at 10 s |
+
+What was found and fixed:
+- **Photos that did not move with the scroll (since v0.17):** a frame that clips its photo is a scroll container, so the photo's own scroll timeline followed the frame, which never scrolls. The frame now names the timeline, and the photo follows the frame's place on the page. v0.17's check read the animation's name; the new step measures the photo at four scroll positions.
+- **Wipes that appeared at once (since v0.17), found in the screenshots:** the uncover entrance and the new line edge. A clip is animated only between two shapes of one kind, and both went to `none`, so the browser showed the end at once. They now open to `inset(0)` while the section enters, and the clip goes when it has entered. A new check stops each one halfway and finds it half drawn, from the side where reading starts.
+- **Seams at shaped edges:** a shaped edge kept the section's top border line, and a thin line could show between the shape and the section above. A shaped edge now has no top border and lies one pixel over the section above.
+- **A message that contradicted the page:** turning the reading progress line on said that it fills as the page scrolls, also when the site's motion was off or less motion was asked for, where it does not move. It now says why it stays still.
+- **Glide:** a call to action's button moved with its heading; now only the heading glides. The distance could take a wide heading past the page's side padding; it is now at most 5% of the block's width and 32 px each way.
+- **Choices cut short, found in the screenshots:** in the "Look and motion" group's two columns, "Automatic (…)" and the longer names were cut, in English and in Hebrew. The group now has one choice per row. The scroll effects have short names ("Depth", "Zoom"), and a line under the choice says what the effect does. The English "Inverted: light on a dark page, dark on a light one" did not fit even in one row and is now "Inverted: opposite to the page". The name of the Lively level is shorter too. The check measures every option's text against the width of its choice, and fails on the old layout.
+- **A check that depended on the computer's speed (since v0.3):** the counter's check read one number 200 ms into an 800 ms count, so on a busy computer it could read the end. It now records every number the counter writes, in the page as it is written, and needs one between 0 and the final value; the wait for the end is 10 s.
+
+What the new step covers:
+- **`graphics`:**
+  - **Rules:** which kinds of section offer a heading entrance, a scroll effect and a top edge; the scroll effects each kind offers; what "Automatic" does at each level; share links and project files keep the choices and drop unknown values.
+  - **The editor:** the group's order; one choice per row, with every option's text fitting; "Automatic (…)"; the line under "On scroll" and the edge note, each describing its choice; the progress checkbox; Undo and Redo of a heading choice.
+  - **Headings in the preview:** word by word, rising from behind a line, and letter by letter on a Hebrew heading with vowel points (7 letters, not 12 characters). Screen readers keep the whole heading, and the heading is whole again at the end.
+  - **Edges:** drawn in place in the colour of the section above, one pixel over it; the note when both sections have the same background; the line in the accent; shapes mirrored in Hebrew; "Straight" removes the edge and its space; no shape after the 3D story, with its note.
+  - **The progress line:** added in place, hidden from screen readers, filling with the preview's scroll; Undo and Redo; absent with the motion off and empty with less motion, each with a message that says why.
+  - **On scroll in the preview:** zoom (118% to 100%), depth, glide (to the left in English and to the right in Hebrew, at most 32 px) and grow; with less motion nothing moves, and choosing an effect says why.
+  - **The quality check:** the notes for scroll effects, the progress line, page transitions and split headings.
+  - **The exported page, lively:** the HTML without JavaScript (edges, the progress line, the choices as attributes, nothing split) and the page-transition opt-in on both pages; headings waiting split while the accessibility tree reads one whole heading; the line waiting undrawn; an uncovering photo and the line half drawn halfway through their entrance; the edges' colours; the progress line; grow, zoom and glide following the page's scroll; headings whole and the line drawn after the entrance; a page transition to the second page.
+  - **Reduced motion and motion off:** nothing split or moving, an empty progress line and no page transition; with the motion off, the edges stay and nothing else is exported.
+- **`motion`:** v0.17's checks, updated for the new choices.
+
+## Not verified (v0.18)
+- **Browsers:** Chromium 151 only. Safari and Firefox were not tested. Where a browser lacks scroll-driven animations or cross-document view transitions, nothing should move with the scroll and pages should load without a transition; this was not seen in such a browser.
+- **Screen readers:** only the accessibility tree was read (Playwright's `aria_snapshot`); no screen reader was used.
+- **Devices and smoothness:** no real phones, and no frame rate was measured. The screen recording in the review folder was made with software rendering.
+- **Reduced motion:** tested with Chromium's emulation and the composer's own button, not with the setting of a real operating system.
+- **Edge colours:** the test measures them below the page and below a tinted band, in the default style. Below an accent or an inverted band they were only seen in the screenshots, and the friendly style's alternating bands were not checked.
+- **Hebrew:** the new labels, the lines under the choices and the messages have not been proofread.
+
 ## v0.17 (branch `v0.17`)
 
 Run on 17–18 Dec 2026, in the same environments as v0.16 (local: Windows, Playwright's Chromium 151, software WebGL).
@@ -39,6 +81,8 @@ What the new step covers:
 - **`features`:** now checks that the figures fit their columns at one size, and that short figures keep the usual size.
 
 ## Not verified (v0.17)
+- **Correction, found in v0.18:** the photo drift was checked by its animation's name only. The photo did not move, because the frame that clips it is a scroll container (see v0.18, where the movement itself is measured).
+- **Correction, found in v0.18:** the uncover entrance was checked before and after it played, never in between. It appeared at once, because a clip is animated only between two shapes of one kind, never to `none` (see v0.18, where the middle of the entrance is measured).
 - **Assistive technology and devices:** no screen reader, no real phones, and no Safari or Firefox. Firefox does not run scroll-driven animations by default, so its photos should stay still; not tested there.
 - **Reduced motion:** tested with Chromium's emulation and the composer's own button, not with the setting of a real operating system.
 - **Smoothness on phones:** entrances animate opacity, transform and clip-path, which browsers can run without layout, but no frame rate was measured on a device.

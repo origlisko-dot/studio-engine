@@ -19,6 +19,8 @@
 .cx-field textarea{resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
 .cx-field input[type=color]{width:100%;height:38px;border:1px solid var(--line);border-radius:10px;background:none;padding:3px}
 .cx-field--color{flex:0 0 80px}
+.cx-toggle{display:flex;align-items:center;gap:8px;font-size:13px;min-height:32px;cursor:pointer}
+.cx-toggle input{width:18px;height:18px;margin:0;accent-color:var(--accent,#d8fc83);flex:none}
 .cx-range{display:flex;gap:8px;align-items:center}.cx-range input{flex:1;min-width:0}
 .cx-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .cx-item{display:flex;gap:6px;align-items:stretch;border-radius:12px}
@@ -196,10 +198,11 @@
 /* v0.17 (D-056, D-057): look and motion. The preview plays an entrance only on request. */
 .cx-play{font:500 12px/1 Arial,Helvetica,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:9px 13px;cursor:pointer;margin-inline-start:auto;transition:border-color .2s}
 .cx-play:hover{border-color:var(--accent)}
-.cx-look{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-.cx-look>.cx-grouphead,.cx-look>[data-look-play],.cx-look>[data-look-note]{grid-column:1/-1}
+/* One choice per row: the choices name what they do ("Automatic (Rise)"), which two narrow columns cut short. */
+.cx-look{grid-template-columns:minmax(0,1fr)}
+.cx-look>.cx-grouphead,.cx-look>[data-look-play],.cx-look>[data-look-note],.cx-look>[data-look-edge-note],.cx-look>[data-look-hint]{grid-column:1/-1}
 .cx-look>[data-look-play]{justify-self:start}
-.cx-look>[data-look-note]{margin:0}
+.cx-look>:is([data-look-note],[data-look-edge-note],[data-look-hint]){margin:-4px 0 0}
 /* Why "▶ Motion" played nothing: under the preview bar, over the preview, for a few seconds. The preview is
    isolated, so nothing inside the site (a sticky header) can paint over the composer's own messages. */
 .cx-preview{isolation:isolate}

@@ -90,5 +90,6 @@ export function validateSite(o, { maxSections = 40 } = {}) {
     lang: o.lang === 'he' ? 'he' : 'en', theme: o.theme === 'light' ? 'light' : 'dark', style: STYLES.includes(o.style) ? o.style : 'studio',
     accent: typeof o.accent === 'string' && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent : '#d8fc83', sections, pages, business,
     ...(MOTIONS.includes(o.motion) ? { motion: o.motion } : {}),
+    ...(o.progress === true ? { progress: true } : {}),
   };
 }

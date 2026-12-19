@@ -137,6 +137,36 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
   - a preview entrance removes its marks after 2.6 s, and a new play on the same section cancels the old timer.
 - **Tests:** the `motion` step; the `styles` step checks the pieces on an exported page.
 
+## Motion graphics (v0.18, D-059)
+- **`src/composer/look.js`:**
+  - `LOOK` gains `title` (none, words, letters, mask), `scroll` (none, depth, zoom, glide, grow) and `edge` (wave, curve, slant, line); `lookOptions(type, key)`: the values a kind of section offers (the scroll effects depend on what it shows);
+  - `autoTitle(type, level)`, `autoScroll(type, level)`, `titleOf(sec, level)` and `scrollOf(sec, level)`: what "Automatic" does and what a section does (word by word and photos in depth when lively; nothing when the motion is off);
+  - `progressOf(site)`: the reading progress line (`site.progress === true`).
+- **`src/composer/render.js`:**
+  - **Inputs:** `sectionLook()` also writes `data-title`, `data-scroll` and `data-edge`, and puts the edge's SVG in or out (`.cx-edge`, the section's first child, `aria-hidden`);
+  - **Headings:** `splitTitle(el)` copies the heading's words (`.cx-w`), letters (`.cx-l`, graphemes from `Intl.Segmenter`) or masked words (`.cx-wi`) into an `aria-hidden` `.cx-words`, next to the whole text in `.cx-heading-sr`, with `--cx-k` (place) and `--cx-ks` (step) for the stagger; `unsplitTitle(el)` puts the plain heading back. A heading is split only while its section waits or plays: `enterNow()` restores it when the entrance ends, or at once when focus reaches it;
+  - `markPieces()`: when the heading enters on its own, the heading block's children are pieces of their own;
+  - `syncProgress(root, site)` adds or removes the progress line (`.cx-progress`, `aria-hidden`), also in the page without JavaScript.
+- **`src/composer/export.js`:** `<html data-motion>` and, unless the motion is off, `@view-transition { navigation: auto }` inside `@media (prefers-reduced-motion: no-preference)`.
+- **`src/styles/site.css`:**
+  - split headings: the waiting state and the stagger;
+  - scroll effects (`cx-drift`, `cx-zoom`, `cx-grow`, `cx-glide`, under `@supports (animation-timeline: view())`); photo frames name their timeline (`--cx-frame`), since a frame that clips is a scroll container;
+  - edges: `--cx-edge-h`, the fill from the section above through sibling selectors, one pixel over it, and the line's `clip-path` wipe;
+  - wipes (the line, and v0.17's uncover) open to `inset(0)` while the section enters, and lose their clip when it has entered (`.is-entered`): a clip is animated only between two shapes of one kind, never to `none`;
+  - the progress line (`animation-timeline: scroll()`) and the page transitions (`view-transition-name: cx-header`, timings by `:root[data-motion]`).
+- **Composer:**
+  - the `#cx-progress` checkbox in the Site block;
+  - in the "Look and motion" group, one choice per row (so no choice is cut short), the Heading, On scroll and Top edge selects;
+  - under On scroll, a line `[data-look-hint]` that says what the effect does (the choices keep short names, `cx.scrollHint*`), and under Top edge the note `[data-look-edge-note]` (`edgeHint()`, measured in the preview); each describes its select (`aria-describedby`);
+  - `playEntrance()` splits a heading and `endPlay()` restores it.
+- **Quality check (`audit.js`):** `engine-drift` covers every scroll effect; `engine-pages` (two or more pages, motion on) and `engine-progress` are new.
+- **Fallback:**
+  - without scroll-driven animations nothing moves with the scroll; without view transitions pages load as before;
+  - without JavaScript, in print or with reduced motion, headings are whole and lines drawn;
+  - the progress line stays empty under reduced motion, and is absent with the motion off and in print.
+- **Cleanup:** a split heading is restored when its entrance ends (`enterNow()`) or its preview play ends (`endPlay()`); one entrance timer per section (`enterTimers`, a WeakMap), so a replay never ends an entrance early; the edge's SVG is replaced or removed in place.
+- **Tests:** the `graphics` step; the `motion` step checks v0.17's rules with the new choices.
+
 ## Phone preview (v0.14, D-050)
 - **`data-narrow`** on the composer's preview frame (set with the Mobile button): wide-screen rules in `site.css` and `components.css` end in `:where(:not([data-narrow] *))`, and phone-only rules are repeated for `[data-narrow]`.
 - **`--fe-vw`:** type that grows with the window uses `calc(N * var(--fe-vw,1vw))`; `[data-narrow]` sets 3.9 px (a 390 px phone).
