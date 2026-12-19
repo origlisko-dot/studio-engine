@@ -12,6 +12,7 @@ import { allSections, pagesOf } from './pages.js';
 import { styleOf, STYLE_FONTS } from './styles.js';
 import { refsIn } from './imageref.js';
 import { reviewSummary, MARK_INFO } from './review.js';
+import { motionOf } from './look.js';
 
 const M = (en, he) => ({ en, he });
 export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 with the Israeli changes', 'ת״י 5568 חלק 1 (מהדורת 2023), רמה AA: WCAG 2.0 עם השינויים הישראליים');
@@ -24,6 +25,8 @@ const INTERACTIVE = 'a[href], button, input:not([type=hidden]), select, textarea
 const SAMPLE_RE = /\b(sample|placeholder|lorem ipsum|example)\b|לדוגמה|לדוגמא|להחלפה|ממלא/i;
 const GENERIC_LINK_RE = /^(click here|here|read more|more|learn more|לחצו כאן|לחץ כאן|כאן|קראו עוד|קרא עוד|עוד|לפרטים)$/i;
 const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;
+// A centred block longer than this (about three lines on a computer, five on a phone) is a long text (D-057).
+const LONG_CENTRED = 200;
 
 const uidOf = (n) => (n.closest('.cx-sec') ? n.closest('.cx-sec').dataset.uid || '' : '');
 const ariaHidden = (n) => !!n.closest('[aria-hidden="true"]');
@@ -245,6 +248,22 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
       notReady.length ? M('These sections are marked as not ready yet.', 'המקטעים האלה מסומנים כלא מוכנים עדיין.') : null,
       notReady.map((r) => ({ uid: r.uid, text: `${label(r.uid)[lang]}: ${MARK_INFO[r.mark][lang === 'he' ? 'he' : 'en']}` }))));
   }
+  // Centred text (D-057), on a page with a centred section: each line starts in a different place, which
+  // is fine for a heading or a short text and hard work in a long one, more so with dyslexia or low vision.
+  const centred = [...root.querySelectorAll('.cx-sec[data-align=center]')];
+  if (centred.length) {
+    const long = [];
+    for (const s of centred) {
+      for (const n of s.querySelectorAll('p, li, blockquote, dd')) {
+        const t = (n.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t.length <= LONG_CENTRED || !shown(n) || getComputedStyle(n).textAlign !== 'center') continue;
+        long.push({ uid: s.dataset.uid, text: `${label(s.dataset.uid)[lang]}: ${snippet(t)}` });
+        break;
+      }
+    }
+    items.push(item('centred', 'content', '', long.length ? 'warn' : 'pass', M('Long texts are not centred', 'טקסטים ארוכים לא ממורכזים'),
+      long.length ? M('These texts are centred and longer than about three lines. Centred lines each start in a different place, which makes a long text harder to read, especially with dyslexia or low vision. Keep centring for headings and short texts: in the section\'s look and motion, set Alignment to "Start of the line".', 'הטקסטים האלה ממורכזים וארוכים מכשלוש שורות בערך. בטקסט ממורכז כל שורה מתחילה במקום אחר, וזה מקשה לקרוא טקסט ארוך, במיוחד עם דיסלקציה או ראייה ירודה. השאירו מירכוז לכותרות ולטקסטים קצרים: במראה ובתנועה של המקטע, ב"יישור" בחרו "תחילת השורה".') : null, long));
+  }
   const bilingual = every.some((s) => s.copy && s.copy.he && Object.values(s.copy.he).some((v) => v !== '' && v != null && !(Array.isArray(v) && !v.length)));
   if (bilingual) {
     const gaps = [];
@@ -322,7 +341,12 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   if (acc) engine.push(['statement-link', '35E', M('The header and footer link to the accessibility statement', 'הכותרת העליונה והתחתונה מקשרות להצהרת הנגישות')]);
   if (STYLE_FONTS[styleOf(whole || site)].length) engine.push(['fonts', '', M('The fonts are part of the site (no requests to other servers) and are under the SIL Open Font License', 'הגופנים הם חלק מהאתר (בלי פניות לשרתים אחרים) והם ברישיון SIL Open Font License')]);
   if (refsIn(every.map((s) => s.copy)).size) engine.push(['images', '', M('Images are resized in the browser (WebP, at most 1600 px wide, and an 800 px copy for phones when wider), have their width and height so nothing moves, and load when they come near the screen', 'התמונות מוקטנות בדפדפן (WebP, עד 1600 פיקסלים ברוחב, ועותק ברוחב 800 לטלפונים כשהתמונה רחבה יותר), יש להן רוחב וגובה כך ששום דבר לא זז, והן נטענות כשהן מתקרבות למסך')]);
-  engine.push(['reveal', '', M('Sections below the first screen rise in gently on the exported page, never under reduced motion; without JavaScript nothing is hidden', 'מקטעים שמתחת למסך הראשון נכנסים בתנועה עדינה בעמוד המיוצא, לעולם לא כשמבקשים להפחית תנועה; בלי JavaScript שום דבר לא מוסתר')]);
+  // Motion (D-056): what the chosen level does on the exported page.
+  const level = motionOf(whole || site);
+  engine.push(level === 'off'
+    ? ['reveal', '', M('The motion is off: sections are shown as they are, and nothing enters as the page scrolls', 'התנועה כבויה: המקטעים מוצגים כמו שהם, ושום דבר לא נכנס בגלילה')]
+    : ['reveal', '', M('Sections below the first screen enter once, piece by piece, as they come into view, and a section that keyboard focus reaches is shown at once. Never under reduced motion; without JavaScript nothing is hidden', 'מקטעים שמתחת למסך הראשון נכנסים פעם אחת, חלק אחר חלק, כשהם מגיעים למסך, ומקטע שהפוקוס של המקלדת מגיע אליו מוצג מיד. אף פעם לא כשמבקשים להפחית תנועה; בלי JavaScript שום דבר לא מוסתר')]);
+  if (level === 'lively') engine.push(['drift', '', M('Photos drift only while they are in view, in browsers that tie animation to scrolling (CSS, no script), and never under reduced motion', 'התמונות נעות רק כשהן במסך, בדפדפנים שקושרים אנימציה לגלילה (CSS, בלי סקריפט), ואף פעם לא כשמבקשים להפחית תנועה')]);
   for (const [id, sc, title2] of engine) items.push(item('engine-' + id, 'engine', sc, 'pass', title2, null));
 
   // ---- what a person has to check (cannot be automated)
@@ -358,7 +382,11 @@ const SITE_WIDE = new Set(['statement', 'translation', 'site-url', 'contact', 'f
  */
 export function mergeAudits(runs) {
   const first = runs[0].result, lang = first.lang;
-  const items = first.items.map((it0) => {
+  // Every check that any page ran, in the order they first appear: a check that runs only where it applies
+  // (an empty image, a centred long text) is kept when the first page does not have it.
+  const ids = [...new Set(runs.flatMap((r) => r.result.items.map((x) => x.id)))];
+  const items = ids.map((id) => {
+    const it0 = runs.map((r) => r.result.items.find((x) => x.id === id)).find(Boolean);
     if (SITE_WIDE.has(it0.id) || it0.group === 'engine' || it0.group === 'manual') return it0;
     const per = runs.map((r) => ({ page: r.page, it: r.result.items.find((x) => x.id === it0.id) })).filter((x) => x.it);
     const worst = per.reduce((a, b) => (RANK[b.it.status] > RANK[a.it.status] ? b : a));
@@ -370,7 +398,7 @@ export function mergeAudits(runs) {
       else found.push({ uid: '', page: page.id, text: it.detail ? `${name}: ${it.detail[lang] || it.detail.en}` : name });
     }
     const n = per.length;
-    return { ...worst.it, detail: worst.it.status === 'pass' ? M(`All ${n} pages pass.`, `כל ${n} העמודים עוברים.`) : worst.it.detail, found };
+    return { ...worst.it, detail: worst.it.status === 'pass' && n === runs.length ? M(`All ${n} pages pass.`, `כל ${n} העמודים עוברים.`) : worst.it.detail, found };
   });
   const summary = { fail: 0, warn: 0, pass: 0, manual: 0 };
   for (const it of items) summary[it.status] = (summary[it.status] || 0) + 1;

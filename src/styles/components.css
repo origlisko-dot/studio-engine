@@ -171,6 +171,14 @@
 .fe-counter__item dt{color:var(--fe-muted);font-size:12px;margin-bottom:6px}
 .fe-counter__item dd{margin:0}
 .fe-counter__num{display:inline-block;font-size:clamp(34px,calc(4.5 * var(--fe-vw,1vw)),58px);font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;unicode-bidi:isolate}
+/* The numbers never run past their column: each column is a container, and when the longest value
+   (--fe-counter-chars, set by the component; a figure is at most about .66em) would not fit at the usual
+   size, every number shrinks to fit, down to 20px. Past that, a number wraps rather than leave its card. */
+@supports (font-size:1cqi){
+  .fe-counter__item{container-type:inline-size;min-width:0}
+  .fe-counter__num{font-size:min(clamp(34px,calc(4.5 * var(--fe-vw,1vw)),58px),max(20px,calc(100cqi / (var(--fe-counter-chars,4) * .66))))}
+}
+.fe-counter__num{overflow-wrap:anywhere}
 .fe-counter__note{margin:0;font-size:11px;color:var(--fe-muted)}
 .fe-counter__replay{justify-self:start;background:none;border:1px solid var(--fe-line);border-radius:30px;padding:6px 12px;font-size:12px}
 
