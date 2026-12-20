@@ -9,7 +9,7 @@
 // run, and its words are shown as text, never as markup.
 import { zipFiles, readZip } from './zip.js';
 import { validateSite } from './share.js';
-import { imageRef, imageFiles, refsIn, IMG_ID_RE, SMALL_WIDTH } from './imageref.js';
+import { imageRef, imageFiles, refsIn, withFocus, IMG_ID_RE, SMALL_WIDTH } from './imageref.js';
 import { getImage, importImage } from './images.js';
 import { allSections } from './pages.js';
 
@@ -156,6 +156,6 @@ export async function importProject(r, onProgress) {
     done++;
   }
   const fix = (v) => (Array.isArray(v) ? v.map(fix) : v && typeof v === 'object'
-    ? (imageRef(v) && map.has(v.id) ? { ...map.get(v.id) } : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fix(x)]))) : v);
+    ? (imageRef(v) && map.has(v.id) ? withFocus({ ...map.get(v.id) }, v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fix(x)]))) : v);
   return { site: fix(r.site), stored: map.size, failed, missing: r.used - r.photos.size };
 }

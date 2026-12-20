@@ -227,9 +227,10 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 /* Phones: the page list stays on one row (scrolling sideways when it is long), so the sticky header stays short. */
 @media (max-width:859px){.cx-site .cx-nav ul{flex-wrap:nowrap;overflow-x:auto;gap:0 16px;padding:4px 2px;scrollbar-width:thin;overscroll-behavior-x:contain}.cx-site .cx-nav li{flex:none}}
 [data-narrow] .cx-site .cx-nav ul{flex-wrap:nowrap;overflow-x:auto;gap:0 16px;padding:4px 2px;scrollbar-width:thin;overscroll-behavior-x:contain}[data-narrow] .cx-site .cx-nav li{flex:none}
-/* v0.14 (D-049): photos. Width and height are on every image, so nothing moves while it loads */
+/* v0.14 (D-049): photos. Width and height are on every image, so nothing moves while it loads. Where a frame
+   crops a photo (the gallery, the cover opening), its focal point (--cx-focus, on the image; v0.20, D-061) stays in view */
 .cx-figure{margin:0;display:grid;gap:10px;min-width:0}
-.cx-img{display:block;width:100%;height:auto;border-radius:var(--cx-radius)}
+.cx-img{display:block;width:100%;height:auto;border-radius:var(--cx-radius);object-position:var(--cx-focus,50% 50%)}
 .cx-figure figcaption{font-size:14px;color:var(--cx-muted)}
 .cx-split{display:grid;gap:28px;align-items:center}
 /* minmax(0,1fr): a long heading must not squeeze the photo's column */
@@ -263,6 +264,10 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 .cx-hero--cover.cx-hero--nophoto>.cx-hero__text{background:var(--cx-surface,#222);color:inherit}
 .cx-site .cx-hero--cover.cx-hero--nophoto>.cx-hero__text :is(.cx-h,.cx-body,.cx-eyebrow){color:inherit}
 @media (min-width:860px){.cx-hero--cover>.cx-hero__text:where(:not([data-narrow] *)){margin:40px;padding:32px 36px}}
+/* v0.20 (D-061): the words keep away from the photo's focal point: above it when it is low, and on wide screens on
+   the other side when it is to one side (physical sides, as the photo is never mirrored) */
+.cx-hero--cover[data-words-y=top]{align-items:start}
+@media (min-width:860px){.cx-hero--cover[data-words-x=left]>.cx-hero__text:where(:not([data-narrow] *)){justify-self:left;width:100%}.cx-hero--cover[data-words-x=right]>.cx-hero__text:where(:not([data-narrow] *)){justify-self:right;width:100%}}
 /* v0.17 (D-056): motion. Tokens per style; the lively level lengthens distances and steps. Slides and
    uncovers start on the side the reading starts: the left in English, the right in Hebrew. */
 .cx-site{--cx-dur:.7s;--cx-ease:cubic-bezier(.2,.7,.2,1);--cx-rise:24px;--cx-rise-lively:40px;--cx-step:60ms;--cx-from:-1;--cx-clip:inset(0 100% 0 0)}

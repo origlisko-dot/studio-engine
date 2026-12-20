@@ -1,4 +1,4 @@
-"""Studio Engine v0.19 browser tests.
+"""Studio Engine v0.20 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -2926,6 +2926,30 @@ def make_png(w, h, rgb=(40, 120, 200)):
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')
 
 
+def make_png_split(w, h, edge, first, rest, axis='x'):
+    """A PNG of w × h pixels in two colours: `first` up to `edge` (a fraction of the width, or of the height for axis 'y'), `rest` after."""
+    import zlib, struct
+    if axis == 'x':
+        n = round(w * edge)
+        raw = (b'\x00' + bytes(first) * n + bytes(rest) * (w - n)) * h
+    else:
+        n = round(h * edge)
+        raw = (b'\x00' + bytes(first) * w) * n + (b'\x00' + bytes(rest) * w) * (h - n)
+    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')
+
+
+# The mean colour of a region of a PNG screenshot (fractions of its width and height).
+STRIP_RGB = """async ([b64, x0, x1, y0, y1]) => {
+  const i = new Image(); await new Promise((res) => { i.onload = res; i.src = 'data:image/png;base64,' + b64; });
+  const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+  const X0 = Math.round(i.width * x0), Y0 = Math.round(i.height * y0), d = g.getImageData(X0, Y0, Math.round(i.width * x1) - X0, Math.round(i.height * y1) - Y0).data;
+  let r = 0, gg = 0, b = 0, n = 0;
+  for (let k = 0; k < d.length; k += 4) { r += d[k]; gg += d[k + 1]; b += d[k + 2]; n++; }
+  return [Math.round(r / n), Math.round(gg / n), Math.round(b / n)];
+}"""
+
+
 def test_images(browser):
     """v0.14: photos resized in the browser, stored on the device, exported with the site (D-049)."""
     import io, zipfile, tempfile, shutil
@@ -3126,6 +3150,285 @@ def test_hero_photo(browser):
     nw = page.evaluate("[studioComposer.site.sections.map((s) => s.type).join(','), !!document.querySelector('#cx-site .cx-sec--heroimage h1')]")
     check('new-site dialog: "A photo" for the top of the home page gives a photo opening with the template\'s words', nw[0].startswith('header,heroimage') and nw[1], str(nw))
     check('photo opening: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
+
+def test_focus(browser):
+    """v0.20: a photo's focal point where its section crops it, and the cover's words keeping away from it (D-061)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("studioComposer.remove('s4')")  # no 3D view once the opening is a photo: quicker on software GL
+    page.locator('[data-sec-uid="s2"] [data-act=select]').click()
+    page.locator('#cx-editor [data-hero-switch]').click()
+    page.wait_for_function("!!document.querySelector('#cx-site .cx-sec--heroimage h1')", timeout=15000)
+    # A 2000 × 1000 photo whose left fifth is red and the rest blue.
+    page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'depot.png', 'mimeType': 'image/png', 'buffer': make_png_split(2000, 1000, 0.2, (220, 40, 40), (40, 80, 200))}])
+    page.wait_for_function("(() => { const i = document.querySelector('#cx-site .cx-sec--heroimage img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+    page.locator('#cx-editor [data-copy=alt][data-lang=en]').fill('Our depot')
+    split = page.evaluate("document.querySelectorAll('#cx-editor [data-focus]').length")
+    page.locator('#cx-editor [data-copy=layout][data-lang=en]').select_option('cover')
+    page.wait_for_function("!!document.querySelector('#cx-editor [data-focus]:not([hidden])')", timeout=15000)
+    st = page.evaluate("""(() => { const d = document.querySelector('#cx-editor [data-focus]');
+      return { open: d.open, now: d.querySelector('.cx-focus__now').textContent, active: document.activeElement && document.activeElement.dataset.copy,
+        words: [...d.querySelectorAll('.cx-focus__frame')].map((f) => (f.querySelector('[data-words]') || {}).dataset?.words || '') }; })()""")
+    page.locator('#cx-editor [data-focus] > summary').click()
+    fit = page.evaluate("""(() => { const d = document.querySelector('#cx-editor [data-focus]'), b = d.getBoundingClientRect();
+      return [...d.querySelectorAll('*')].filter((n) => { const r = n.getBoundingClientRect(); return r.width && (r.left < b.left - 1 || r.right > b.right + 1); }).map((n) => n.className || n.tagName); })()""")
+    check('focal point: offered for the opening\'s photo only in the "cover" layout, which crops it; closed at first, it says "the centre", focus stays on the layout, it previews a phone and a computer with the words, and it fits the panel',
+          split == 0 and st['open'] is False and st['now'] == 'the centre' and st['active'] == 'layout' and st['words'] == ['phone', 'wide'] and not fit, str([split, st, fit]))
+    pad = page.locator('#cx-editor [data-focus-pad] img').bounding_box()
+    page.mouse.click(pad['x'] + pad['width'] * 0.10, pad['y'] + pad['height'] * 0.80)
+    page.wait_for_function("!!studioComposer.site.sections.find((x) => x.uid === 's2').copy.en.image.focus", timeout=5000)
+    STATE = """(() => { const s = studioComposer.site.sections.find((x) => x.uid === 's2'), el = document.querySelector('#cx-site [data-uid=s2]'), i = el.querySelector('img.cx-img'), hero = el.querySelector('.cx-hero'), d = document.querySelector('#cx-editor [data-focus]');
+      return { focus: s.copy.en.image.focus || null, pos: getComputedStyle(i).objectPosition, wx: hero.dataset.wordsX || '', wy: hero.dataset.wordsY || '',
+        now: d ? d.querySelector('.cx-focus__now').textContent : '', nums: d ? [...d.querySelectorAll('[data-focus-axis]')].map((n) => n.value) : [],
+        views: d ? [...d.querySelectorAll('.cx-focus__frame img')].map((m) => m.style.objectPosition) : [], thumb: document.querySelector('#cx-editor .cx-imgfield__thumb').style.objectPosition,
+        words: d ? [...d.querySelectorAll('[data-words]')].map((w) => [w.dataset.words, w.style.left ? 'left' : 'right', w.style.top ? 'top' : 'bottom']) : [],
+        mark: d ? [d.querySelector('.cx-focus__mark').style.left, d.querySelector('.cx-focus__mark').style.top] : [] }; })()"""
+    f1 = page.evaluate(STATE)
+    check('focal point: a click on the photo puts the point there: it is kept on the photo, the preview crops to it at once and moves the words away from it (to the right, and up as it is low); the fields, the summary, the mark, the thumbnail and the frames follow',
+          f1['focus'] == {'x': 10, 'y': 80} and f1['pos'] == '10% 80%' and [f1['wx'], f1['wy']] == ['right', 'top'] and f1['now'] == '10% from the left, 80% from the top'
+          and f1['nums'] == ['10', '80'] and f1['views'] == ['10% 80%'] * 2 and f1['thumb'] == '10% 80%' and f1['mark'] == ['10%', '80%']
+          and f1['words'] == [['phone', 'left', 'top'], ['wide', 'right', 'top']], str(f1))
+    page.locator('#cx-editor [data-focus-axis=x]').fill('70')
+    f2 = page.evaluate(STATE)
+    page.locator('#cx-editor [data-focus-axis=x]').fill('150')
+    bad = page.evaluate("studioComposer.site.sections.find((x) => x.uid === 's2').copy.en.image.focus")
+    page.locator('#cx-editor [data-focus-axis=y]').focus()  # leaving the field shows the point again
+    back = page.evaluate("document.querySelector('#cx-editor [data-focus-axis=x]').value")
+    check('focal point by keyboard: the number fields set it exactly, and the words go to the other side (left) when it is on the right; a value outside 0–100 is not taken, and the field shows the point again when left',
+          f2['focus'] == {'x': 70, 'y': 80} and f2['pos'] == '70% 80%' and f2['wx'] == 'left' and bad == {'x': 70, 'y': 80} and back == '70', str([f2, bad, back]))
+    page.wait_for_timeout(600)  # Undo keeps edits 400 ms apart as separate steps
+    page.locator('#cx-editor [data-focus-centre]').click()
+    f3 = page.evaluate(STATE)
+    f3x = page.evaluate("""(() => { const i = document.querySelector('#cx-site [data-uid=s2] img.cx-img'), b = document.querySelector('#cx-editor [data-focus-centre]');
+      return { style: i.style.getPropertyValue('--cx-focus'), off: b.disabled, active: document.activeElement && document.activeElement.dataset.focusAxis,
+        ref: Object.keys(studioComposer.site.sections.find((x) => x.uid === 's2').copy.en.image).sort() }; })()""")
+    check('focal point: "Back to the centre" takes the point off the photo (its reference is {id, w, h, ext} again), centres the preview and puts the words back; the button turns off and focus moves to the first field',
+          f3['focus'] is None and f3['pos'] == '50% 50%' and [f3['wx'], f3['wy']] == ['', ''] and f3['now'] == 'the centre' and f3x['style'] == '' and f3x['off'] and f3x['active'] == 'x'
+          and f3x['ref'] == ['ext', 'h', 'id', 'w'], str([f3, f3x]))
+    page.locator('#cx-undo').click()
+    page.wait_for_function("!!studioComposer.site.sections.find((x) => x.uid === 's2').copy.en.image.focus && !!document.querySelector('#cx-editor [data-focus]:not([hidden])')", timeout=10000)
+    f4 = page.evaluate(STATE)
+    check('focal point: Undo brings the point back, in the preview and in the editor, whose panel stays open',
+          f4['focus'] == {'x': 70, 'y': 80} and f4['pos'] == '70% 80%' and f4['nums'] == ['70', '80'] and page.evaluate("document.querySelector('#cx-editor [data-focus]').open"), str(f4))
+    page.locator('#cx-editor [data-edit-lang=he]').click()
+    page.wait_for_function("!!document.querySelector('#cx-editor [data-focus]:not([hidden])')", timeout=10000)
+    page.locator('#cx-editor [data-focus] > summary').click()
+    he = page.evaluate("[...document.querySelectorAll('#cx-editor [data-focus] .cx-hint')].map((p) => p.textContent)")
+    page.locator('#cx-editor [data-focus-axis=y]').fill('20')
+    he2 = page.evaluate("(() => { const s = studioComposer.site.sections.find((x) => x.uid === 's2'); return { en: s.copy.en.image.focus, he: (s.copy.he && s.copy.he.image) || null }; })()")
+    check('focal point on the Hebrew page, which shows the English photo: the panel says the point is shared, and moving it moves the English photo\'s point, without giving the Hebrew page a photo of its own',
+          any('same on both pages' in t for t in he) and he2 == {'en': {'x': 70, 'y': 20}, 'he': None}, str([he, he2]))
+    page.locator('#cx-editor [data-edit-lang=en]').click()
+    page.locator('#cx-editor [data-copy=layout][data-lang=en]').select_option('split')
+    page.wait_for_function("!document.querySelector('#cx-editor [data-focus]') && !!document.querySelector('#cx-site [data-uid=s2] .cx-hero--split')", timeout=10000)
+    sp = page.evaluate("(() => { const s = studioComposer.site.sections.find((x) => x.uid === 's2'), hero = document.querySelector('#cx-site [data-uid=s2] .cx-hero'); return { focus: s.copy.en.image.focus, wx: hero.dataset.wordsX || '', wy: hero.dataset.wordsY || '' }; })()")
+    page.locator('#cx-editor [data-copy=layout][data-lang=en]').select_option('cover')
+    page.wait_for_function("!!document.querySelector('#cx-editor [data-focus]:not([hidden])') && !!document.querySelector('#cx-site [data-uid=s2] .cx-hero--cover[data-words-x=left]')", timeout=10000)
+    check('focal point: the photo beside the text is not cropped, so the panel goes and the words stay in their place; the point is kept and comes back with "cover"',
+          sp == {'focus': {'x': 70, 'y': 20}, 'wx': '', 'wy': ''}, str(sp))
+    # A gallery crops to 4:3: a tall photo whose top fifth is red.
+    page.locator('#cx-add-type').select_option('gallery'); page.locator('#cx-add').click()
+    page.wait_for_function("!!document.querySelector('#cx-editor [data-list=items] [data-item=\"0\"] input[type=file]')", timeout=10000)
+    page.locator('#cx-editor [data-list=items] [data-item="0"] input[type=file]').set_input_files(files=[{'name': 'tall.png', 'mimeType': 'image/png', 'buffer': make_png_split(900, 1600, 0.2, (220, 40, 40), (40, 80, 200), axis='y')}])
+    page.wait_for_function("!!document.querySelector('#cx-editor [data-list=items] [data-item=\"0\"] [data-focus]:not([hidden])')", timeout=30000)
+    page.locator('#cx-editor [data-list=items] [data-item="0"] [data-focus] > summary').click()
+    page.locator('#cx-editor [data-list=items] [data-item="0"] [data-focus-axis=y]').fill('0')
+    page.wait_for_function("(() => { const i = document.querySelector('#cx-site .cx-gallery img.cx-img'); return !!i && getComputedStyle(i).objectPosition === '50% 0%'; })()", timeout=10000)
+    gal = page.evaluate("""(() => { const s = studioComposer.site.sections.find((x) => x.type === 'gallery'), d = document.querySelector('#cx-editor [data-list=items] [data-item="0"] [data-focus]');
+      return { focus: s.copy.en.items[0].image.focus, frames: d.querySelectorAll('.cx-focus__frame').length, words: d.querySelectorAll('[data-words]').length, others: document.querySelectorAll('#cx-editor [data-list=items] [data-focus]').length,
+        json: JSON.parse(document.querySelector('#cx-editor [data-list=items] textarea').value)[0].image.focus }; })()""")
+    check('focal point in a gallery, which crops to 4:3: a photo has its own, previewed in one frame without words; it is kept on the item, the preview follows and the JSON view agrees; items without a photo have none',
+          gal == {'focus': {'x': 50, 'y': 0}, 'frames': 1, 'words': 0, 'others': 1, 'json': {'x': 50, 'y': 0}}, str(gal))
+    page.locator('[data-sec-uid="s2"] [data-act=select]').click()
+    page.wait_for_function("!!document.querySelector('#cx-editor [data-focus]:not([hidden])')", timeout=10000)
+    if not page.evaluate("document.querySelector('#cx-editor [data-focus]').open"):
+        page.locator('#cx-editor [data-focus] > summary').click()
+    page.locator('#cx-editor [data-focus-axis=x]').fill('10'); page.locator('#cx-editor [data-focus-axis=y]').fill('30')
+    page.wait_for_timeout(500)
+    # The point travels in project files and share links, and nothing else than numbers reaches the page.
+    trip = page.evaluate("""(async () => { const P = await import('./src/composer/project.js'), S = await import('./src/composer/share.js');
+      const pick = (site) => [site.sections.find((x) => x.uid === 's2').copy.en.image.focus, site.sections.find((x) => x.type === 'gallery').copy.en.items[0].image.focus];
+      const b = await P.buildProject(JSON.parse(JSON.stringify(studioComposer.site)));
+      const r = await P.importProject(await P.readProject(new File([b.data], 'site.form.zip', { type: 'application/zip' })));
+      const link = await S.decodeSite('#' + await S.encodeSite(studioComposer.site));
+      return { project: pick(r.site), link: pick(link) }; })()""")
+    fg = page.evaluate("""(async () => { const r = await import('./src/composer/imageref.js'), R = await import('./src/composer/render.js');
+      const ref = { id: 'img-abcdef', w: 10, h: 10, ext: 'webp' };
+      const out = [{ x: '10', y: 20 }, { x: -1, y: 5 }, { x: 101, y: 5 }, { x: NaN, y: 5 }, { x: 10 }, null, 'x', { x: '1px;background:url(//e.example)', y: 0 }, { x: 50, y: 50 }, { x: 10.6, y: 20.2 }, { x: 0, y: 100 }]
+        .map((f) => r.focusOf({ ...ref, focus: f }));
+      const img = (focus) => R.renderSection({ type: 'heroimage', uid: 'x', copy: { en: { image: { ...ref, focus }, layout: 'cover' } } }, 'en', { static: true }).el;
+      const a = img({ x: '1px;background:url(//e.example)', y: 0 }), b = img({ x: 10, y: 20 });
+      return { out, bad: a.querySelector('img').getAttribute('style'), badWords: a.querySelector('.cx-hero').dataset.wordsX || '', good: b.querySelector('img').getAttribute('style'), goodWords: b.querySelector('.cx-hero').dataset.wordsX }; })()""")
+    check('focal point: it travels in project files and share links', trip == {'project': [{'x': 10, 'y': 30}, {'x': 50, 'y': 0}], 'link': [{'x': 10, 'y': 30}, {'x': 50, 'y': 0}]}, str(trip))
+    check('focal point: only numbers from 0 to 100 count (rounded); text, other values and the centre give none, so a link or a file cannot put other CSS on the page',
+          fg['out'] == [None] * 9 + [{'x': 11, 'y': 20}, {'x': 0, 'y': 100}] and fg['bad'] is None and fg['badWords'] == '' and fg['good'] == '--cx-focus:10% 20%' and fg['goodWords'] == 'right', str(fg))
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    idx = z.read('studio-site/index.html').decode()
+    sj = json.loads(z.read('studio-site/site.json').decode())
+    tag = (re.search(r'<img class="cx-img"[^>]*fetchpriority[^>]*>', idx) or [''])[0]
+    hero_tag = (re.search(r'<div class="cx-hero cx-hero--cover"[^>]*>', idx) or [''])[0]
+    sref = next(s for s in sj['sections'] if s['type'] == 'heroimage')['copy']['en']['image']
+    gref = next(s for s in sj['sections'] if s['type'] == 'gallery')['copy']['en']['items'][0]['image']
+    check('export: the page\'s HTML has the point on the photo and the words\' place, so they hold without JavaScript; site.json keeps both points',
+          'style="--cx-focus:10% 30%"' in tag and 'data-words-x="right"' in hero_tag and 'data-words-y' not in hero_tag and sref.get('focus') == {'x': 10, 'y': 30} and gref.get('focus') == {'x': 50, 'y': 0},
+          str([tag[:240], hero_tag, sref, gref]))
+    check('focal point: no console errors in the composer', not errors, str(errors[:4]))
+    ctx.close()
+    tmp = tempfile.mkdtemp(prefix='studio-focus-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    res = {}
+    for w, hgt in ((1440, 900), (390, 844)):
+        serrors = []
+        sctx, sp2 = new_page(browser, w, hgt, serrors)
+        sp2.goto(url); sp2.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+        sp2.wait_for_function("(() => { const i = document.querySelector('.cx-hero--cover img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+        sp2.wait_for_timeout(400)
+        geo = sp2.evaluate("""(() => { const b = document.querySelector('.cx-hero--cover').getBoundingClientRect(), t = document.querySelector('.cx-hero--cover > .cx-hero__text').getBoundingClientRect();
+          return { pos: getComputedStyle(document.querySelector('.cx-hero--cover img.cx-img')).objectPosition, left: +((t.left - b.left) / b.width).toFixed(3), right: +((b.right - t.right) / b.width).toFixed(3), top: +((t.top - b.top) / b.height).toFixed(3) }; })()""")
+        hero = sp2.locator('.cx-hero--cover')
+        with_point = sp2.evaluate(STRIP_RGB, [png_b64(hero), 0.03, 0.12, 0.08, 0.3])
+        sp2.evaluate("document.querySelector('.cx-hero--cover img.cx-img').style.removeProperty('--cx-focus')")
+        sp2.wait_for_timeout(200)
+        centred = sp2.evaluate(STRIP_RGB, [png_b64(hero), 0.03, 0.12, 0.08, 0.3])
+        res[w] = {'geo': geo, 'with': with_point, 'centred': centred, 'errors': serrors[:3]}
+        sctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    d, ph = res[1440], res[390]
+    check('exported site, computer: the photo is cropped to its point, and the words sit on the other side of it (right)',
+          d['geo']['pos'] == '10% 30%' and d['geo']['right'] < 0.06 and d['geo']['left'] > 0.2 and not d['errors'], str(d))
+    check('exported site, phone: the point keeps the photo\'s red left part in view, where the centred crop shows only blue (measured in screenshots); the words stay at the bottom',
+          ph['with'][0] > 150 and ph['with'][2] < 110 and ph['centred'][2] > 150 and ph['centred'][0] < 110 and ph['geo']['top'] > 0.4 and not ph['errors'], str(ph))
+
+
+def test_stored(browser):
+    """v0.20: the photos kept in this browser, and removing the ones nothing uses (D-062)."""
+    errors, dialogs, answer = [], [], {'ok': True}
+    ctx, page = new_page(browser, 1440, 900, errors)
+    page.on('dialog', lambda d: (dialogs.append(d.message), d.accept() if answer['ok'] else d.dismiss()))
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); })()")  # no 3D views: quicker on software GL
+    empty = page.evaluate("document.getElementById('cx-stored').hidden")
+    page.locator('#cx-add-type').select_option('image'); page.locator('#cx-add').click()
+    page.wait_for_function("!!document.querySelector('#cx-editor input[type=file]')", timeout=10000)
+    IMG = "(() => { const s = studioComposer.site.sections.find((x) => x.type === 'image'); return s && s.copy.en.image ? s.copy.en.image.id : null; })()"
+    page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'first-try.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 900, (200, 60, 40))}])
+    page.wait_for_function(f"!!{IMG}", timeout=30000)
+    a = page.evaluate(IMG)
+    page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'better.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 900, (40, 160, 90))}])
+    page.wait_for_function(f"(id => !!id && id !== '{a}')({IMG})", timeout=30000)
+    b = page.evaluate(IMG)
+    page.wait_for_function("/^2 · /.test(document.getElementById('cx-stored-sum').textContent)", timeout=10000)
+    page.locator('#cx-stored > summary').click()
+    page.wait_for_function("!!document.querySelector('#cx-stored .cx-stored__counts')", timeout=10000)
+    # Sizes are wrapped in Unicode isolates so they read left to right in Hebrew; the checks read the text without them.
+    kept = page.evaluate("""(() => ({ sum: document.getElementById('cx-stored-sum').textContent.replace(/[\\u2066-\\u2069]/g, ''), counts: document.querySelector('#cx-stored .cx-stored__counts').textContent,
+      list: document.querySelectorAll('#cx-stored [data-stored-id]').length, button: !!document.querySelector('#cx-stored [data-stored-remove]') }))()""")
+    check('photos in this browser: hidden while there are none; a photo replaced in the site stays in use while Undo can bring it back, so nothing is offered for removal',
+          empty and re.match(r'^2 · \d+ KB$', kept['sum']) and kept['counts'] == 'In use: 2 · not in use: 0' and kept['list'] == 0 and not kept['button'], str([empty, kept]))
+    # After a reload Undo cannot bring the first photo back: it is offered for removal, with its name and size.
+    page.wait_for_timeout(600)  # the site is saved 200 ms after a change
+    open_page(page, 'composer.html')
+    page.wait_for_function("/not in use: 1$/.test(document.getElementById('cx-stored-sum').textContent)", timeout=10000)
+    page.locator('#cx-stored > summary').click()
+    page.wait_for_function("!!document.querySelector('#cx-stored [data-stored-remove]')", timeout=10000)
+    spare = page.evaluate("""(() => ({ ids: [...document.querySelectorAll('#cx-stored [data-stored-id]')].map((li) => li.dataset.storedId), text: (document.querySelector('#cx-stored [data-stored-id]') || {}).textContent || '',
+      button: document.querySelector('#cx-stored [data-stored-remove]').textContent, list: document.querySelector('#cx-stored .cx-stored__list').getAttribute('aria-label') }))()""")
+    check('photos in this browser: after a reload the replaced photo is listed as not in use, with its name, size and date; the photo the site shows is not',
+          spare['ids'] == [a] and 'first-try.png' in spare['text'] and '1200 × 900' in spare['text'] and spare['button'] == 'Remove the photos not in use (1)…' and spare['list'] == 'Photos not in use', str(spare))
+    HAS = "(ids => import('./src/composer/images.js').then((m) => Promise.all(ids.map((id) => m.getImage(id).then((r) => !!r)))))"
+    # The site starts using the listed photo before the button is pressed: it is worked out again, and nothing goes.
+    page.evaluate(f"(() => {{ const s = studioComposer.site.sections.find((x) => x.type === 'image'); s.copy.en.image = {{ ...s.copy.en.image, id: '{a}' }}; }})()")
+    page.locator('#cx-stored [data-stored-remove]').click()
+    page.wait_for_function("!document.querySelector('#cx-stored [data-stored-remove]')", timeout=10000)
+    safe = page.evaluate(f"{HAS}(['{a}', '{b}'])")
+    check('photos in this browser: a photo the site started using after the list was made is not removed, and nobody is asked', safe == [True, True] and not dialogs, str([safe, dialogs]))
+    # That change was never saved, and a reload clears Undo: the first photo is not in use again.
+    open_page(page, 'composer.html')
+    page.locator('#cx-stored > summary').click()
+    page.wait_for_function("!!document.querySelector('#cx-stored [data-stored-remove]')", timeout=10000)
+    answer['ok'] = False
+    with page.expect_event('dialog', timeout=10000):
+        page.locator('#cx-stored [data-stored-remove]').click()
+    page.wait_for_timeout(300)
+    no = page.evaluate(f"{HAS}(['{a}', '{b}'])")
+    answer['ok'] = True
+    page.locator('#cx-stored [data-stored-remove]').click()
+    page.wait_for_function("!document.querySelector('#cx-stored [data-stored-remove]')", timeout=10000)
+    gone = page.evaluate(f"""(async () => ({{ has: await {HAS}(['{a}', '{b}']), sum: document.getElementById('cx-stored-sum').textContent.replace(/[\\u2066-\\u2069]/g, ''), none: document.querySelector('#cx-stored-body').textContent.includes('Every photo here is in use.'),
+      status: document.getElementById('status').textContent, focus: !!document.activeElement && document.activeElement.matches('#cx-stored > summary'),
+      shown: (() => {{ const i = document.querySelector('#cx-site .cx-sec--image img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; }})() }}))()""")
+    check('photos in this browser: removing asks first, and keeps everything when the answer is no; with a yes only the photo not in use goes, the site still shows its own, the line says so and focus returns to it',
+          no == [True, True] and len(dialogs) == 2 and dialogs[0].startswith('Remove one photo from this browser?') and gone['has'] == [False, True] and re.match(r'^1 · \d+ KB$', gone['sum']) and gone['none']
+          and gone['status'].startswith('Removed one photo not in use (') and gone['focus'] and gone['shown'], str([no, dialogs, gone]))
+    # Another open tab of the composer shares the photos: one it can bring back with Undo is in use here too, until it closes.
+    page.evaluate("studioComposer.select(studioComposer.site.sections.find((x) => x.type === 'image').uid, true)")
+    page.wait_for_function("!!document.querySelector('#cx-editor input[type=file]')", timeout=10000)
+    page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'third.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 900, (40, 60, 200))}])
+    page.wait_for_function(f"(id => !!id && id !== '{b}')({IMG})", timeout=30000)
+    c = page.evaluate(IMG)
+    page.wait_for_timeout(600)  # saved, so the other tab opens the site with the third photo
+    other = ctx.new_page()
+    other.on('pageerror', lambda e: errors.append('other tab, pageerror: ' + str(e)))
+    other.on('console', lambda m: errors.append(f'other tab, console.{m.type}: {m.text}') if m.type in ('error', 'warning') and not any(s in m.text for s in IGNORED_CONSOLE) else None)
+    open_page(other, 'composer.html')
+    other.locator('#cx-stored > summary').click()
+    other.wait_for_function("!!document.querySelector('#cx-stored .cx-stored__counts')", timeout=10000)
+    there = other.evaluate("""(() => ({ ids: [...document.querySelectorAll('#cx-stored [data-stored-id]')].map((li) => li.dataset.storedId),
+      counts: document.querySelector('#cx-stored .cx-stored__counts').textContent }))()""")
+    page.close()
+    other.on('dialog', lambda d: d.accept())
+    other.evaluate("studioComposer.refreshStored()")
+    other.wait_for_function("!!document.querySelector('#cx-stored [data-stored-remove]')", timeout=10000)
+    after = other.evaluate("[...document.querySelectorAll('#cx-stored [data-stored-id]')].map((li) => li.dataset.storedId)")
+    check('photos in this browser: a photo another open tab of the composer can bring back with Undo is in use here too; once that tab is closed, it is not',
+          there['ids'] == [] and there['counts'] == 'In use: 2 · not in use: 0' and after == [b], str([there, after, b, c]))
+    # A tab opening a project file stores the file's photos before its site arrives, so until then nothing is removed.
+    third = ctx.new_page()
+    third.on('pageerror', lambda e: errors.append('third tab, pageerror: ' + str(e)))
+    open_page(third, 'composer.html')
+    third.evaluate("""(async () => { const P = await import('./src/composer/project.js'); const f = await P.buildProject(JSON.parse(JSON.stringify(studioComposer.site)));
+      studioComposer.openFile(new File([f.data], 'busy.zip', { type: 'application/zip' })); })()""")
+    third.wait_for_function("!!document.querySelector('#cx-opendlg[open]')", timeout=15000)
+    other.locator('#cx-stored [data-stored-remove]').click()
+    other.wait_for_function("document.getElementById('status').textContent.startsWith('A project file is opening')", timeout=10000)
+    busy = other.evaluate(f"{HAS}(['{b}', '{c}'])")
+    third.locator('#cx-opendlg button[value=cancel]').click()
+    third.wait_for_function("!document.querySelector('#cx-opendlg[open]')", timeout=10000)
+    # An open tab that does not answer, as one the browser has frozen would not: its lock is held, and nothing goes.
+    third.evaluate("(() => { navigator.locks.request('studio-composer:tab:frozen', () => new Promise((r) => { window.__thaw = r; })); })()")
+    third.wait_for_function("typeof window.__thaw === 'function'", timeout=10000)
+    other.locator('#cx-stored [data-stored-remove]').click()
+    other.wait_for_function("document.getElementById('status').textContent.startsWith('Another open tab of the composer did not answer')", timeout=15000)
+    silent = other.evaluate(f"{HAS}(['{b}', '{c}'])")
+    other.evaluate("studioComposer.refreshStored()")  # waits for the silent tab, up to 3 s
+    note = other.evaluate("!!document.querySelector('#cx-stored [data-stored-silent]')")
+    third.evaluate("""(async () => { window.__thaw();  // the lock is released a moment later
+      for (let i = 0; i < 100; i++) { const q = await navigator.locks.query(); if (!q.held.some((l) => l.name === 'studio-composer:tab:frozen')) return; await new Promise((r) => setTimeout(r, 50)); } })()""")
+    other.locator('#cx-stored [data-stored-remove]').click()
+    other.wait_for_function("document.getElementById('status').textContent.startsWith('Removed one photo not in use')", timeout=15000)
+    done = other.evaluate(f"{HAS}(['{b}', '{c}'])")
+    check('photos in this browser: nothing is removed while another tab is opening a project file, or while an open tab does not answer (the list says so), and the status line says why; then the photo not in use goes',
+          busy == [True, True] and silent == [True, True] and note and done == [False, True], str([busy, silent, note, done]))
+    check('photos in this browser: no console errors', not errors, str(errors[:4]))
     ctx.close()
 
 
@@ -4848,7 +5151,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

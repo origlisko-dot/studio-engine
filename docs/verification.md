@@ -2,6 +2,50 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.20 (branch `v0.20`)
+
+Run on 20 Dec 2026, in the same environments as v0.19 (local: Windows, Playwright's Chromium 151, software WebGL). Every local run counts the 7 static checks that every run makes.
+
+| Run | Result |
+|---|---|
+| Local, `focus` (the focal point, 14 checks) | **21/21** |
+| Screenshots of the focal point in English and Hebrew: the panel, the composer on a computer and in the phone preview, and the exported site on a computer (1440 x 900) and a phone (390 x 844), with and without the point (`review/v020/`, not in the repository) | As intended; no console errors |
+| Local, `stored` and `focus`, with the first form of the photos panel | **26/26** |
+| Screenshots of the photos panel in English and Hebrew | One fault: in Hebrew, sizes read backwards ("960 × 1600", "KB 34"). Fixed (below) |
+| Local, `images`, `hero`, `focus` and `stored`, with that fix | **46/46** |
+| Local, `stored`, with the check of another open tab | **13/13** |
+| The same, with the other tabs' answers turned off in the code | 12/13: the check of another open tab fails, as it should |
+| Local, `focus`, `stored`, `images`, `hero`, `project`, `composer`, `history`, `quality`, `interface`, `styles`, `review` and `workflow` | **195/195**, in 13.6 minutes. The cleanup's last changes (below: a file being opened, and tabs counted by their locks) were made while it ran, so its `stored` step ran the earlier checks |
+| Local, `stored`, with the checks of a file being opened in another tab and of an open tab that does not answer | **14/14** |
+| The same, with the "opening a file" answer turned off, and then with the count of silent tabs turned off | Each time the new check fails, as it should: the status line never says why nothing was removed |
+| A probe of the back-forward cache: the composer, another page, then Back, on the working tree and on `main` | Not restored from the cache in either, nor was a plain two-line page: the test browser does not keep pages in that cache, so the lock's effect on it could not be tested (D-062) |
+| Screenshots of the photos panel, after the text changes, in English and Hebrew | As intended |
+| Local, the whole suite: 758 checks (the 737 of v0.19, 14 in `focus` and 7 in `stored`) | 757/758, in 38 minutes. The one failure, in the `fallback` step: `net::ERR_NETWORK_CHANGED` on a request for a 3D file. This computer's network changed during the run, as it did twice in v0.19; the page did not cause it |
+| Local, `fallback` and `stored` again. `stored` now waits until the lock of its stand-in for a silent tab is released before the last removal, so a late release cannot fail the check for the wrong reason | **21/21** |
+
+What was found and fixed:
+- **Sizes read backwards in Hebrew, found in a screenshot:** inside Hebrew text, "1600 × 960" showed as "960 × 1600" and "34 KB" as "KB 34". Sizes, file names and times are now isolated left to right (Unicode LRI … PDI): in the panel, in the photo field's description and in the "Image added" message.
+- **Another tab could still need a photo (found in a review of the diff):** the cleanup knew only its own tab. A second composer tab whose Undo could bring back a replaced photo would have lost it. Other tabs are now asked, and the check above fails when their answers are turned off.
+- **A project file being opened (found in a review of the diff):** opening stores the file's photos before its site replaces the one being edited. A removal in between, here or in another tab, would have taken them as unused. Nothing is removed while a file is opening.
+- **A fixed wait for answers (found in a review of the diff):** waiting a fixed 250 ms for other tabs could miss a tab that answers late on a busy computer, and its photos would have looked unused. Each tab now holds a lock while it is open, so the cleanup knows which tabs must answer, waits for each (up to 3 seconds), and removes nothing if one stays silent.
+- **Where photos are looked for:** the first form searched the sections of each copy of the site. It now searches the whole of each, so a photo kept anywhere in a site counts.
+- **Two clicks on Remove** could have asked twice; a second click while the first is working is ignored.
+- **Who reviewed the diff:** the independent review agent was not available ("Model unavailable"), so the diff was reviewed only by the agent that wrote it. That review found the three risks above.
+
+What the new steps cover:
+- **`focus`:** the picker is offered only where the photo is cropped (the cover layout and gallery photos), closed at first, with the phone and computer frames and the words' box; a click places the point and the preview follows at once (the crop, the words' side and height, the fields, the mark, the thumbnail and the frames); the number fields, and values outside 0–100; "Back to the centre" and focus; Undo; the Hebrew page sharing the English photo's point; the point kept but unused in `split`; a gallery photo's own point and the JSON view; project files and share links; only numbers reach the page; the export's HTML and `site.json`; the exported site on a computer (the crop and the words on the right) and on a phone (the point's part of the photo in view, measured in screenshots). No console errors.
+- **`stored`:** the panel hidden while no photo is stored; a replaced photo in use while Undo can bring it back; after a reload it is listed with its name, size and date; a photo that came into use after the list was made is not removed and nobody is asked; the question, and no change when the answer is no; with yes only the unused photo goes, the site still shows its own, the status says so and focus returns to the panel's line; another tab's Undo counts until that tab closes; nothing is removed while another tab opens a project file or while an open tab does not answer, and the list says so. No console errors.
+
+## Not verified (v0.20)
+- **Touch:** a tap with a finger on the focal-point photo was not tried on a touch screen, only a mouse click in headless Chromium.
+- **Browsers:** Chromium 151 only; Safari and Firefox were not tested, nor were browsers without Web Locks or `BroadcastChannel`.
+- **A tab the browser froze:** simulated by a lock held by a page that does not answer. No real frozen or discarded tab was tried.
+- **The back-forward cache:** see the probe above.
+- **Many photos:** tried with up to three stored photos; a browser with hundreds was not tried.
+- **Real photos:** made-up test images and one composed photo; no client photos.
+- **Screen readers:** only the attributes and the accessibility tree were checked; no screen reader was used.
+- **Hebrew:** the new labels and lines have not been proofread.
+
 ## v0.19 (branch `v0.19`)
 
 Run on 19 and 20 Dec 2026, in the same environments as v0.18 (local: Windows, Playwright's Chromium 151, software WebGL). Blender 5.3.0 on this computer's processor (Intel i7-1185G7, 4 cores); CI does not run Blender.
@@ -24,6 +68,8 @@ Run on 19 and 20 Dec 2026, in the same environments as v0.18 (local: Windows, Pl
 | Local, the whole suite again on 9c287b6 | Stopped after 315 checks, all passed (in the `studio3d` step), when the coding tool's server restarted. Not run again: since the whole run above, only the film's first frame and its check had changed, and CI had passed the whole suite twice on this commit |
 | CI, commit c8dc5e3 (documents only; push run 50658854374 and pull-request run 50658857999) | Push: **737/737**. Pull request: 736/737. "Every frame of the wide shape loads, each asked for once" counted 120 requests instead of 121 (`film.json` and 120 frames), although all 120 frames loaded and none failed. The test held the opening's frame back and let it go by removing its route while other frames were on their way; Playwright can then lose the event of a request made at that moment. The test now keeps the route until every frame has loaded, and holds only the first request |
 | Local, `film`, with that change | **42/42** |
+| CI, commit 62ccde6 with that change (push run 50662346132 and pull-request run 50662352557) | **success, 737/737** each |
+| CI on `main` after the owner's merge of #22 (b1052e1, run 50665413893) | **success, 737/737** |
 
 What was found and fixed:
 - **The film could open on another chapter's frame, found by the whole suite:** until the frame for the position arrived, the nearest loaded frame stood in, and at the very start that could be any chapter frame that happened to load first. On a slow connection a visitor at the top of the story would have seen, for a moment, the parts apart (frame 60) before the opening. The first frame shown is now the chapter frame nearest the position; after that, the nearest loaded frame stands in as before.

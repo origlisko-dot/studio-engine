@@ -148,6 +148,31 @@ export async function getImage(id) {
   try { return (await run('readonly', (s) => s.get(id))) || null; } catch { return null; }
 }
 
+/**
+ * Every photo kept on this device (v0.20, D-062), without reading the files: id, size, extension, name, when it
+ * was added, and the bytes of both copies.
+ * @returns {Promise<{id:string, w:number, h:number, ext:string, name:string, added:number, bytes:number}[]>}
+ */
+export async function listImages() {
+  const all = await run('readonly', (s) => s.getAll());
+  return (all || []).filter((r) => r && IMG_ID_RE.test(String(r.id))).map((r) => ({
+    id: r.id, w: r.w, h: r.h, ext: r.ext, name: r.name || '', added: Number(r.added) || 0,
+    bytes: (r.full ? r.full.size : 0) + (r.small ? r.small.size : 0),
+  }));
+}
+
+/** Delete stored photos by id (D-062), and the preview's object URLs for them. Returns how many were deleted. */
+export async function deleteImages(ids) {
+  const list = [...new Set(ids)].filter((id) => IMG_ID_RE.test(String(id)));
+  if (!list.length) return 0;
+  await run('readwrite', (s) => { for (const id of list) s.delete(id); return null; });
+  for (const id of list) {
+    const u = urls.get(id); urls.delete(id);
+    if (u) u.then((x) => { if (x) { URL.revokeObjectURL(x.src); if (x.small) URL.revokeObjectURL(x.small); } });
+  }
+  return list.length;
+}
+
 const urls = new Map();
 /** Object URLs for the composer preview ({src, srcset, name}), or null when the image is not on this device. */
 export function imageUrls(value) {
@@ -157,7 +182,7 @@ export function imageUrls(value) {
     urls.set(ref.id, getImage(ref.id).then((rec) => {
       if (!rec) { urls.delete(ref.id); return null; }
       const full = URL.createObjectURL(rec.full), small = rec.small ? URL.createObjectURL(rec.small) : null;
-      return { src: full, srcset: small ? `${small} ${SMALL_WIDTH}w, ${full} ${rec.w}w` : `${full} ${rec.w}w`, name: rec.name || '' };
+      return { src: full, small, srcset: small ? `${small} ${SMALL_WIDTH}w, ${full} ${rec.w}w` : `${full} ${rec.w}w`, name: rec.name || '' };
     }));
   }
   return urls.get(ref.id);

@@ -3,7 +3,7 @@
 // v0.9 (D-040): a site can have several pages; the composer edits one page at a time.
 import { registry } from './composer/registry-lite.js';
 import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES, FILMS, filmOf } from './composer/sections.js';
-import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue, markPieces, enterNow, sectionLook, splitTitle, unsplitTitle, syncProgress } from './composer/render.js';
+import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue, markPieces, enterNow, sectionLook, splitTitle, unsplitTitle, syncProgress, coverWords, wordsAway } from './composer/render.js';
 import { lookFields, lookOptions, motionOf, progressOf, autoEnter, autoTitle, autoScroll } from './composer/look.js';
 import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
@@ -11,8 +11,8 @@ import { encodeSite, decodeSite } from './composer/share.js';
 import { auditSite, mergeAudits, reportHtml, adjustmentsFrom } from './composer/audit.js';
 import { HOME, MAX_PAGES, pagesOf, pageView, nameOf, slugify, slugProblem, freeSlug, cleanPages, pageOfSection, allSections } from './composer/pages.js';
 import { styleOf } from './composer/styles.js';
-import { addImage, imageUrls } from './composer/images.js';
-import { imageRef } from './composer/imageref.js';
+import { addImage, imageUrls, listImages, deleteImages } from './composer/images.js';
+import { imageRef, focusOf, refsIn } from './composer/imageref.js';
 import { MARKS, MARK_INFO, reviewOf, setMark, addNote, addReply, setDone, deleteNote, deleteReply, reviewSummary, withoutReview } from './composer/review.js';
 import { buildProject, readProject, importProject, projectFileName, siteName } from './composer/project.js';
 import { VERSION } from './registry.js';
@@ -22,6 +22,8 @@ import { h, motion } from './core.js';
 
 const STORE = 'studio-composer:v1';
 const clone = (o) => JSON.parse(JSON.stringify(o));
+// Sizes, file names and times inside Hebrew text, kept left to right ("1600 × 960", not "960 × 1600"): Unicode isolates.
+const ltr = (s) => `\u2066${s}\u2069`;
 let page;
 const L = () => page.lang();
 const T = (k) => t(L(), k);
@@ -623,33 +625,136 @@ const labelOf = (f) => (L() === 'he' && f.labelHe ? f.labelHe : f.label);
  * stored on this device (images.js); `onChange` receives the reference, or undefined when the image is
  * removed. `inherited`: the image shown comes from the English page.
  */
-function imageInput(id, value, onChange, inherited = false) {
+function imageInput(id, value, onChange, inherited = false, crop = null) {
   const ref = imageRef(value);
   const thumb = h('img', { class: 'cx-imgfield__thumb', alt: '', hidden: true });
   const note = h('small', { class: 'cx-hint', id: `${id}-note` });
   const file = h('input', { id, type: 'file', accept: 'image/*', class: 'cx-sr', 'aria-describedby': `${id}-note`, 'data-image-input': '' });
   const pick = h('label', { for: id, class: 'cx-btn' }, T(!ref ? 'cx.imgChoose' : inherited ? 'cx.imgOwn' : 'cx.imgReplace'));
   const remove = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-image-remove': '', hidden: !ref || inherited }, T('cx.imgRemove'));
-  const from = inherited ? `${T('cx.imgInherited')} · ` : '';
-  note.textContent = ref ? `${from}${ref.w} × ${ref.h}` : T('cx.imgHint');
+  const from = inherited ? `${T('cx.imgInherited')} · ` : '', size = ref ? ltr(`${ref.w} × ${ref.h}`) : '';
+  note.textContent = ref ? `${from}${size}` : T('cx.imgHint');
+  // Where the section crops the photo, its focal point (D-061); offered once the photo is found on this device.
+  const fp = ref && crop ? focusPicker(id, value, crop, thumb, inherited) : null;
   if (ref) {
     imageUrls(ref).then((u) => {
       if (!u) { note.textContent = T('cx.imgMissingHere'); return; }
       thumb.src = u.src; thumb.hidden = false;
-      if (u.name) note.textContent = `${from}${u.name} · ${ref.w} × ${ref.h}`;
+      if (fp) fp.load(u.src);
+      if (u.name) note.textContent = `${from}${ltr(u.name)} · ${size}`;
     });
   }
   file.addEventListener('change', async () => {
     const f = file.files && file.files[0]; if (!f) return;
     note.textContent = T('cx.imgWorking');
-    try { const r = await addImage(f); onChange(r); page.report(`${T('cx.imgAdded')} (${r.w} × ${r.h})`); }
+    try { const r = await addImage(f); onChange(r); page.report(`${T('cx.imgAdded')} (${ltr(`${r.w} × ${r.h}`)})`); renderStored(); }
     catch (e) {
       const msg = T(e && e.code === 'big' ? 'cx.imgBig' : e && e.code === 'store' ? 'cx.imgStore' : 'cx.imgBad');
       note.textContent = msg; page.report(msg);
     }
   });
   remove.addEventListener('click', () => { onChange(undefined); page.report(T('cx.imgRemoved')); });
-  return h('div', { class: 'cx-imgfield' }, h('div', { class: 'cx-imgfield__row' }, thumb, h('div', { class: 'cx-imgfield__ctl' }, file, pick, remove)), note);
+  return h('div', { class: 'cx-imgfield' }, h('div', { class: 'cx-imgfield__row' }, thumb, h('div', { class: 'cx-imgfield__ctl' }, file, pick, remove)), note, ...(fp ? [fp.el] : []));
+}
+
+// The frames that crop a photo (D-061), width / height, for the previews under its focal point, and where the
+// words sit in them. The cover opening is 1100 × 680 at 1440 × 900 and 350 × 658 on a 390 × 844 phone, as long
+// as its words fit in it; with the demo's words their panel is 640 × 394 there, 40 px in, and 318 × 251, 16 px in.
+const CROPS = {
+  cover: [['cx.focusPhone', 350 / 658, 'phone'], ['cx.focusWide', 1100 / 680, 'wide']],
+  gallery: [['cx.focusGallery', 4 / 3, '']],
+};
+const WORDS = { phone: { w: 91, h: 38, mx: 4.6, my: 2.4 }, wide: { w: 58, h: 58, mx: 3.6, my: 5.9 } }; // per cent of the frame
+/** About where a cover opening's words sit for the point p (render.js wordsAway): the panel's place in a frame. */
+function wordsBox(kind, p, rtl) {
+  const g = WORDS[kind], w = wordsAway(p);
+  const side = kind === 'phone' ? 'left' : w.x || (rtl ? 'right' : 'left');
+  return `width:${g.w}%;height:${g.h}%;${side}:${g.mx}%;${w.y === 'top' ? 'top' : 'bottom'}:${g.my}%`;
+}
+const focusOpen = new Set(); // focal-point panels open in this visit, by image field id
+/**
+ * The focal point of a photo that its section crops (D-061): the part to keep in view. A click or a tap on
+ * the photo puts it there, and a mouse can drag it; two number fields set it exactly, by keyboard too. Frames
+ * show about what a phone and a computer keep. `onPoint` gets {x, y}, or null for the centre.
+ * @returns {{el:HTMLElement, load:(src:string)=>void}}
+ */
+function focusPicker(id, value, { frames, onPoint, note = '' }, thumb, shared) {
+  let p = focusOf(value) || { x: 50, y: 50 };
+  const now = h('span', { class: 'cx-focus__now' });
+  const det = h('details', { class: 'cx-focus', 'data-focus': '', hidden: true }, h('summary', {}, h('span', {}, T('cx.focus')), now));
+  det.open = focusOpen.has(id);
+  det.addEventListener('toggle', () => { if (det.open) focusOpen.add(id); else focusOpen.delete(id); });
+  const photo = h('img', { alt: '', draggable: 'false' });
+  const mark = h('span', { class: 'cx-focus__mark', 'aria-hidden': 'true' });
+  const pad = h('div', { class: 'cx-focus__pad', 'data-focus-pad': '' }, photo, mark);
+  const num = (axis) => {
+    const inp = h('input', { id: `${id}-focus-${axis}`, type: 'number', min: '0', max: '100', step: '1', dir: 'ltr', inputmode: 'numeric', 'data-focus-axis': axis });
+    inp.addEventListener('input', () => { const n = Number(inp.value); if (inp.value !== '' && Number.isInteger(n) && n >= 0 && n <= 100) set({ ...p, [axis]: n }, inp); });
+    inp.addEventListener('change', () => { inp.value = String(p[axis]); });
+    return inp;
+  };
+  const nx = num('x'), ny = num('y');
+  // The words of a cover opening are drawn in its frames as the dark panel they sit on, where they go for this point.
+  const rtl = editLang === 'he';
+  const views = frames.map(([k, ratio, kind]) => {
+    const im = h('img', { alt: '' }), words = kind ? h('span', { class: 'cx-focus__words', 'data-words': kind }) : null;
+    return { im, kind, words, el: h('figure', { class: 'cx-focus__view' }, h('div', { class: 'cx-focus__frame', style: `aspect-ratio:${ratio.toFixed(4)}` }, im, ...(words ? [words] : [])), h('figcaption', {}, T(k))) };
+  });
+  const centre = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-focus-centre': '' }, T('cx.focusReset'));
+  const show = (from) => {
+    const pos = `${p.x}% ${p.y}%`, mid = p.x === 50 && p.y === 50;
+    mark.style.left = `${p.x}%`; mark.style.top = `${p.y}%`;
+    for (const v of views) { v.im.style.objectPosition = pos; if (v.words) v.words.setAttribute('style', wordsBox(v.kind, p, rtl)); }
+    thumb.style.objectPosition = pos;
+    if (from !== nx) nx.value = String(p.x);
+    if (from !== ny) ny.value = String(p.y);
+    now.textContent = mid ? T('cx.focusCentre') : T('cx.focusAt').replace('{x}', p.x).replace('{y}', p.y);
+    centre.disabled = mid;
+  };
+  function set(next, from) {
+    if (next.x === p.x && next.y === p.y) return;
+    p = next; show(from);
+    onPoint(p.x === 50 && p.y === 50 ? null : { x: p.x, y: p.y });
+  }
+  centre.addEventListener('click', () => { set({ x: 50, y: 50 }); page.report(T('cx.focusCentred')); nx.focus(); });
+  // A mouse or a pen places the point and can drag it. A finger places it with a tap; dragging a finger still
+  // scrolls the panel, as it does everywhere else in it.
+  const at = (e) => {
+    const r = photo.getBoundingClientRect(), c = (n) => Math.max(0, Math.min(100, Math.round(n * 100)));
+    return { x: c((e.clientX - r.left) / r.width), y: c((e.clientY - r.top) / r.height) };
+  };
+  let drag = false, touch = false;
+  pad.addEventListener('pointerdown', (e) => {
+    touch = e.pointerType === 'touch';
+    if (touch || e.button !== 0) return;
+    e.preventDefault(); drag = true; pad.setPointerCapture(e.pointerId); set(at(e));
+  });
+  pad.addEventListener('pointermove', (e) => { if (drag) set(at(e)); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(t, () => { drag = false; });
+  pad.addEventListener('click', (e) => { if (touch) set(at(e)); });
+  det.append(
+    h('p', { class: 'cx-hint' }, T('cx.focusHint')),
+    shared ? h('p', { class: 'cx-hint' }, T('cx.focusShared')) : '',
+    pad,
+    h('div', { class: 'cx-focus__nums' }, field(T('cx.focusX'), nx, nx.id), field(T('cx.focusY'), ny, ny.id), centre),
+    h('p', { class: 'cx-focus__vh' }, T('cx.focusViews')),
+    h('div', { class: 'cx-focus__views' }, ...views.map((v) => v.el)),
+    note ? h('p', { class: 'cx-hint' }, note) : '');
+  show();
+  return { el: det, load(src) { photo.src = src; for (const v of views) v.im.src = src; det.hidden = false; } };
+}
+/** Keep a photo's focal point (D-061) and show it in the preview at once, without rendering the section again. */
+function setFocus(sec, holder, key, p) {
+  const ref = holder && holder[key];
+  if (!imageRef(ref)) return;
+  const next = { ...ref };
+  if (p) next.focus = p; else delete next.focus;
+  holder[key] = next;
+  for (const img of preview().querySelectorAll(`[data-uid="${sec.uid}"] img.cx-img[data-img="${ref.id}"]`)) {
+    if (p) img.style.setProperty('--cx-focus', `${p.x}% ${p.y}%`); else img.style.removeProperty('--cx-focus');
+    const hero = img.closest('.cx-hero--cover'); if (hero) coverWords(hero, p);
+  }
+  save();
 }
 
 /**
@@ -696,11 +801,12 @@ function listEditor(sec, f, cur) {
       const id = `cx-${sec.uid}-${f.name}-${lang}-${i}${sf.name ? `-${sf.name}` : ''}`;
       const val = sf.name ? (it && typeof it === 'object' ? it[sf.name] : undefined) : it;
       if (sf.kind === 'image') {
+        const crop = sf.crop ? { frames: CROPS[sf.crop], onPoint: (p) => { setFocus(sec, items[i], sf.name, p); syncJson(); } } : null;
         li.append(field(L() === 'he' && sf.labelHe ? sf.labelHe : sf.label, imageInput(id, val, (r) => {
           const n = [...items], o = { ...(n[i] && typeof n[i] === 'object' ? n[i] : {}) };
           if (r) o[sf.name] = r; else delete o[sf.name];
           n[i] = o; set(n, `[data-item="${i}"] input[type=file]`);
-        }), id));
+        }, false, crop), id));
         continue;
       }
       let inp;
@@ -789,20 +895,28 @@ function copyEditor(sec) {
     const id = `cx-${sec.uid}-${f.name}-${editLang}`;
     if (f.kind === 'list') { box.append(listEditor(sec, f, cur)); continue; }
     if (f.kind === 'image') {
-      // The Hebrew page shows the English image until it gets its own (D-049).
+      // The Hebrew page shows the English image until it gets its own (D-049), and with it the English
+      // image's focal point, which is the one edited here then (D-061).
       const own = cur[f.name], en = editLang !== 'en' && sec.copy.en ? sec.copy.en[f.name] : undefined;
+      const shared = !imageRef(own) && !!imageRef(en);
+      const crop = f.crop && (f.crop !== 'cover' || copyOf(sec, editLang).layout === 'cover')
+        ? { frames: CROPS[f.crop], onPoint: (p) => setFocus(sec, shared ? sec.copy.en : cur, f.name, p), note: f.crop === 'cover' ? T('cx.focusCover') : '' } : null;
       box.append(field(labelOf(f), imageInput(id, own || en, (r) => {
         if (r) cur[f.name] = r; else delete cur[f.name];
         renderEditor(); changed(sec.uid, true);
         const n = document.getElementById(id); if (n) n.focus();
-      }, !imageRef(own) && !!imageRef(en)), id));
+      }, shared, crop), id));
       continue;
     }
     if (f.kind === 'select') {
       const sel = h('select', { id, 'data-copy': f.name, 'data-lang': editLang }, ...f.values.map((v) => h('option', { value: v }, f.valueLabels && f.valueLabels[v] ? f.valueLabels[v][L() === 'he' ? 1 : 0] : v)));
       const enV = sec.copy.en && sec.copy.en[f.name];
       sel.value = f.values.includes(cur[f.name]) ? cur[f.name] : f.values.includes(enV) ? enV : f.values[0];
-      sel.addEventListener('change', () => { cur[f.name] = sel.value; changed(sec.uid, true); });
+      sel.addEventListener('change', () => {
+        cur[f.name] = sel.value; changed(sec.uid, true);
+        // Only the cover layout crops the opening's photo, so its focal point comes and goes with it (D-061).
+        if (f.name === 'layout' && def.copy.some((x) => x.crop === 'cover')) { renderEditor(); const n = document.getElementById(id); if (n) n.focus(); }
+      });
       box.append(field(labelOf(f), sel, id));
       continue;
     }
@@ -1409,6 +1523,7 @@ async function openFile(file) {
     loadSite(res.site, [...msg, T('cx.openUndo')].join(' · '));
     markFile('opened', file.name, undefined, [['cx.photosBad', res.failed], ['cx.photosOut', res.missing]]);
     window.studioComposer.lastOpen = { kind: r.kind, stored: res.stored, failed: res.failed, missing: res.missing };
+    renderStored();
   } catch (e) { console.error(e); page.report(T('cx.openBad')); fileError('cx.openBad'); }
   finally { opening = false; }
 }
@@ -1455,6 +1570,137 @@ function wireProject() {
   });
 }
 
+// ------------------------------------------------------------------ photos kept in this browser (D-062)
+// Photos stay stored after they leave the site, so Undo can bring them back (D-049). Here the owner sees how many
+// there are and how much room they take, and can remove the ones nothing uses any more.
+const bytesText = (n) => ltr(n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
+/**
+ * Every photo the site, its last saved copy, or a step Undo or Redo can bring back uses: these are never removed.
+ * The whole of each is searched, not only its sections, so a photo kept anywhere in a site counts.
+ */
+function photosInUse() {
+  const ids = new Set(refsIn(site).keys());
+  const add = (json) => { try { for (const id of refsIn(JSON.parse(json)).keys()) ids.add(id); } catch { /* not JSON */ } };
+  for (const json of [...hist.past, ...hist.future, hist.cur]) add(json);
+  try { const saved = localStorage.getItem(STORE); if (saved) add(saved); } catch { /* storage blocked */ }
+  return ids;
+}
+// Other composer tabs in this browser share its photos. Asked before the list is made and before a removal, each
+// answers with the photos its site and its Undo steps use, so a removal here takes nothing another tab shows or can
+// bring back. A tab that is opening a project file says so (`busy`): the file's photos are on their way in.
+// Each tab holds a lock named for it while it is open (Web Locks), so the open tabs can be counted, a frozen one
+// too: a closed or discarded tab loses its lock. The answers are awaited until every open tab has given one, and a
+// tab that stays silent stops the removal. Where the browser has no Web Locks, answers are taken for 250 ms.
+const TAB = 'studio-composer:tab:', me = TAB + Math.random().toString(36).slice(2, 10);
+const locks = typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.query === 'function' ? navigator.locks : null;
+if (locks) locks.request(me, () => new Promise(() => {})).catch(() => {});
+const otherTabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('studio-composer:photos') : null;
+if (otherTabs) otherTabs.addEventListener('message', (e) => { const m = e.data; if (m && typeof m.ask === 'string') otherTabs.postMessage({ re: m.ask, from: me, ids: [...photosInUse()], busy: opening }); });
+/** The other composer tabs that are open, by the names of their locks, or null where the browser cannot say. */
+async function tabsOpen() {
+  if (!locks) return null;
+  try {
+    const { held = [] } = await locks.query();
+    return new Set(held.map((l) => l.name).filter((n) => typeof n === 'string' && n.startsWith(TAB) && n !== me));
+  } catch { return null; }
+}
+/** What the other open tabs use: `{ids, busy, silent}`, `silent` being how many open tabs did not answer in `max` ms. */
+async function photosInOtherTabs({ wait = 250, max = 3000 } = {}) {
+  if (!otherTabs) return { ids: [], busy: false, silent: 0 };
+  const open = await tabsOpen();
+  if (open && !open.size) return { ids: [], busy: false, silent: 0 };
+  const ask = Math.random().toString(36).slice(2), ids = [], from = new Set();
+  const waiting = () => (open ? [...open].filter((n) => !from.has(n)).length : 0);
+  let busy = false;
+  return new Promise((done) => {
+    let timer = 0;
+    // A tab that is still starting may answer before it holds its lock: its answer counts all the same.
+    const take = (e) => {
+      const m = e.data; if (!m || m.re !== ask) return;
+      if (typeof m.from === 'string') from.add(m.from);
+      if (m.busy === true) busy = true;
+      if (Array.isArray(m.ids)) for (const id of m.ids) if (typeof id === 'string') ids.push(id);
+      if (open && !waiting()) end();
+    };
+    const end = () => { clearTimeout(timer); otherTabs.removeEventListener('message', take); done({ ids, busy, silent: waiting() }); };
+    otherTabs.addEventListener('message', take);
+    otherTabs.postMessage({ ask });
+    timer = setTimeout(end, open ? max : wait);
+  });
+}
+/**
+ * The photos in use here or in another open composer tab, worked out once the other tabs have answered; whether a
+ * project file is opening here or there (`busy`); and how many open tabs did not answer (`silent`).
+ */
+async function photosInUseAnywhere() {
+  const there = await photosInOtherTabs(), ids = photosInUse();
+  for (const id of there.ids) ids.add(id);
+  return { ids, busy: opening || there.busy, silent: there.silent };
+}
+let storedSeq = 0, removing = false;
+/** The "Photos in this browser" line and its list of photos not in use. */
+async function renderStored() {
+  const box = $('cx-stored'); if (!box) return;
+  const seq = ++storedSeq;
+  let all, use;
+  try { [all, use] = await Promise.all([listImages(), photosInUseAnywhere()]); } catch { box.hidden = true; return; }
+  if (seq !== storedSeq) return;
+  const spare = all.filter((p) => !use.ids.has(p.id)).sort((a, b) => a.added - b.added);
+  const total = all.reduce((n, p) => n + p.bytes, 0), spareBytes = spare.reduce((n, p) => n + p.bytes, 0);
+  box.hidden = !all.length;
+  $('cx-stored-sum').textContent = `${all.length} · ${bytesText(total)}${spare.length ? ` · ${T('cx.storedSpare')}: ${spare.length}` : ''}`;
+  const body = $('cx-stored-body');
+  body.replaceChildren(h('p', { class: 'cx-muted' }, T('cx.storedNote')),
+    h('p', { class: 'cx-stored__counts' }, `${T('cx.storedUsed')}: ${all.length - spare.length} · ${T('cx.storedSpare')}: ${spare.length}${spare.length ? ` (${bytesText(spareBytes)})` : ''}`));
+  if (!spare.length) { body.append(h('p', { class: 'cx-muted' }, T('cx.storedNone'))); return; }
+  if (use.silent) body.append(h('p', { class: 'cx-muted', 'data-stored-silent': '' }, T('cx.storedSilentNote')));
+  const SHOW = 30;
+  // The list scrolls when it is long, so it takes focus: a keyboard can scroll it too.
+  body.append(h('ul', { class: 'cx-stored__list', tabindex: '0', 'aria-label': T('cx.storedList') }, ...spare.slice(0, SHOW).map((p) => {
+    const im = h('img', { alt: '', width: '48', height: '36' });
+    imageUrls(p).then((u) => { if (u) im.src = u.src; });
+    return h('li', { 'data-stored-id': p.id }, im, h('span', { dir: 'auto' }, p.name || p.id), h('small', {}, `${ltr(`${p.w} × ${p.h}`)} · ${bytesText(p.bytes)}${p.added ? ` · ${ltr(fmtWhen(p.added))}` : ''}`));
+  }), ...(spare.length > SHOW ? [h('li', { class: 'cx-muted' }, T('cx.storedMore').replace('{n}', spare.length - SHOW))] : [])));
+  const btn = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-stored-remove': '' }, T('cx.storedRemove').replace('{n}', spare.length));
+  btn.addEventListener('click', () => removeStored(spare));
+  body.append(btn);
+}
+/**
+ * Remove photos nothing uses, after asking. What is in use, here and in other tabs, is worked out again before the
+ * question and after it, so a photo that came into use meanwhile stays. Nothing goes while a project file is
+ * opening, here or in another tab: its photos are stored before its site replaces the one being edited, and
+ * until then they would look unused. From the last check to the removal only promise steps run, no events, so
+ * nothing can start storing a photo in between.
+ */
+async function removeStored(list) {
+  if (removing) return;
+  removing = true;
+  try {
+    commitHist();
+    // Nothing goes while a file is opening or while an open tab has not said what it uses.
+    const stop = (use) => (use.busy ? 'cx.storedBusy' : use.silent ? 'cx.storedSilent' : '');
+    let use = await photosInUseAnywhere(), go = list.filter((p) => !use.ids.has(p.id));
+    if (stop(use)) { page.report(T(stop(use))); return; }
+    if (go.length) {
+      // The answer no changes nothing, and focus stays on the button.
+      if (!confirm(T(go.length === 1 ? 'cx.storedConfirmOne' : 'cx.storedConfirm').replace('{n}', go.length))) return;
+      commitHist();
+      use = await photosInUseAnywhere(); go = go.filter((p) => !use.ids.has(p.id));
+      if (stop(use)) { page.report(T(stop(use))); return; }
+    }
+    if (!go.length) page.report(T('cx.storedNone'));
+    else {
+      let n = 0;
+      try { n = await deleteImages(go.map((p) => p.id)); }
+      catch { page.report(T('cx.storedFailed')); return; }
+      page.report(T(n === 1 ? 'cx.storedRemovedOne' : 'cx.storedRemoved').replace('{n}', n).replace('{size}', bytesText(go.reduce((s, p) => s + p.bytes, 0))));
+    }
+    // The list is made again without the button that was pressed, so focus goes to the line that names it.
+    await renderStored();
+    const sum = document.querySelector('#cx-stored > summary'); if (sum) sum.focus();
+  } finally { removing = false; }
+}
+
 function fillAddTypes() {
   // Other pages share the home page's header and footer, so they cannot add their own (D-040).
   const sel = $('cx-add-type'); const v = sel.value;
@@ -1463,13 +1709,15 @@ function fillAddTypes() {
   if (v && order.includes(v)) sel.value = v;
 }
 
-page = initControls({ onDir: () => { fillAddTypes(); fillPageTypes(); renderPages(); renderPageSettings(); renderList(); renderEditor(); renderAudit(); renderSaved(); renderFileState(); }, onTheme: () => {} });
+page = initControls({ onDir: () => { fillAddTypes(); fillPageTypes(); renderPages(); renderPageSettings(); renderList(); renderEditor(); renderAudit(); renderSaved(); renderFileState(); renderStored(); }, onTheme: () => {} });
 fillAddTypes(); fillPageTypes(); wireSettings(); wirePages(); wireList(); wirePreviewLinks(); wireBusiness(); wireWizard(); wireProject(); fillBusiness(); renderPages(); renderPageSettings(); renderList(); renderEditor(); rebuildPreview(); histButtons(); renderFileState();
+$('cx-stored').addEventListener('toggle', () => { if ($('cx-stored').open) renderStored(); });
+renderStored();
 if (linkState === 'loaded') { save(); page.report(T('cx.shareLoaded')); }
 else if (linkState === 'bad') page.report(T('cx.shareBad'));
 window.studioComposer = {
   get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: buildExport, audit: runAudit, get lastAudit() { return lastAudit; },
   get page() { return currentPage; }, showPage, addPage, removePage, movePage, goTo,
-  saveProject: saveProjectFile, openFile, get fileState() { return fileMark; },
+  saveProject: saveProjectFile, openFile, get fileState() { return fileMark; }, refreshStored: renderStored,
 };
 document.documentElement.dataset.ready = 'true';

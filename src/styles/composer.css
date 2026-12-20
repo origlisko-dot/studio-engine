@@ -121,6 +121,42 @@
 .cx-imgfield__ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0;position:relative}
 .cx-imgfield__ctl label.cx-btn{display:inline-block;line-height:1.2}
 .cx-imgfield input[type=file]:focus-visible+label{outline:2px solid var(--accent);outline-offset:3px}
+/* v0.20 (D-061): a photo's focal point. The pad is exactly its photo's size (no border or padding), because the
+   point is worked out from the photo's box and the mark is placed in per cent of the pad. The photo is never mirrored */
+.cx-focus{border:1px solid var(--line);border-radius:12px;padding:0 10px}
+.cx-focus[open]{padding-bottom:12px}
+.cx-focus>summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;font:600 12.5px/1.3 Arial,Helvetica,sans-serif}
+.cx-focus__now{font-weight:400;color:var(--muted,#9a9a90)}
+.cx-focus>:not(summary){margin:0}
+.cx-focus>:not(summary)+:not(summary){margin-top:10px}
+.cx-focus>.cx-focus__pad{position:relative;width:fit-content;max-width:100%;margin-inline:auto;border-radius:10px;overflow:hidden;cursor:crosshair;touch-action:manipulation;user-select:none;-webkit-user-select:none;box-shadow:0 0 0 1px var(--line)}
+.cx-focus__pad>img{display:block;max-width:100%;max-height:260px;width:auto;height:auto;-webkit-user-drag:none}
+.cx-focus__mark{position:absolute;width:24px;height:24px;border-radius:50%;translate:-50% -50%;pointer-events:none;border:2px solid #fff;box-shadow:0 0 0 2px rgb(0 0 0 / .7),inset 0 0 0 2px rgb(0 0 0 / .45)}
+.cx-focus__mark::after{content:"";position:absolute;inset:50% auto auto 50%;width:6px;height:6px;border-radius:50%;translate:-50% -50%;background:#fff;box-shadow:0 0 0 1.5px rgb(0 0 0 / .7)}
+.cx-focus__nums{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:end}
+.cx-focus__nums .cx-field{flex:1 1 110px;max-width:150px}
+.cx-focus__vh{margin:0;font-size:12px;color:var(--muted,#9a9a90)}
+.cx-focus__views{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+.cx-focus__view{margin:0;display:grid;gap:4px;justify-items:center}
+.cx-focus__frame{position:relative;height:120px;width:auto;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.cx-focus__frame>img{display:block;width:100%;height:100%;object-fit:cover}
+.cx-focus__words{position:absolute;border-radius:4px;background:rgb(0 0 0 / .62);box-shadow:inset 0 0 0 1px rgb(255 255 255 / .3)}
+.cx-focus__view figcaption{font-size:11.5px;color:var(--muted,#9a9a90)}
+/* v0.20 (D-062): photos kept in this browser */
+.cx-stored{border:1px solid var(--line);border-radius:12px;padding:0 10px}
+.cx-stored[open]{padding-bottom:12px}
+.cx-stored>summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:9px 0;font:600 12.5px/1.3 Arial,Helvetica,sans-serif}
+.cx-stored__sum{font-weight:400;color:var(--muted,#9a9a90)}
+.cx-stored__body{display:grid;gap:8px}
+.cx-stored__body p{margin:0}
+.cx-stored__counts{font-size:12.5px}
+.cx-stored__list{list-style:none;margin:0;padding:2px;display:grid;gap:6px;max-height:260px;overflow:auto}
+.cx-stored__list>li{display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:10px;align-items:center;font-size:12.5px}
+.cx-stored__list>li>img{grid-row:span 2;width:48px;height:36px;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.cx-stored__list>li>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cx-stored__list>li>small{color:var(--muted,#9a9a90);font-size:11.5px}
+.cx-stored__list>li.cx-muted{display:block}
+.cx-stored__body>.cx-btn{justify-self:start}
 /* v0.15 (D-051): the switch between the 3D opening and the photo opening */
 .cx-heroswitch{gap:8px}
 .cx-heroswitch .cx-btn{justify-self:start}
