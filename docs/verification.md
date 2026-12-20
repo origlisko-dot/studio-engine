@@ -22,6 +22,8 @@ Run on 19 and 20 Dec 2026, in the same environments as v0.18 (local: Windows, Pl
 | Local, `film`, `story3d`, `composer` and `quality`, with the fix | **139/139**, in 8 minutes |
 | CI, commit 9c287b6 (push run 50656162196 and pull-request run 50656202229, PR #22) | **success, 737/737** each |
 | Local, the whole suite again on 9c287b6 | Stopped after 315 checks, all passed (in the `studio3d` step), when the coding tool's server restarted. Not run again: since the whole run above, only the film's first frame and its check had changed, and CI had passed the whole suite twice on this commit |
+| CI, commit c8dc5e3 (documents only; push run 50658854374 and pull-request run 50658857999) | Push: **737/737**. Pull request: 736/737. "Every frame of the wide shape loads, each asked for once" counted 120 requests instead of 121 (`film.json` and 120 frames), although all 120 frames loaded and none failed. The test held the opening's frame back and let it go by removing its route while other frames were on their way; Playwright can then lose the event of a request made at that moment. The test now keeps the route until every frame has loaded, and holds only the first request |
+| Local, `film`, with that change | **42/42** |
 
 What was found and fixed:
 - **The film could open on another chapter's frame, found by the whole suite:** until the frame for the position arrived, the nearest loaded frame stood in, and at the very start that could be any chapter frame that happened to load first. On a slow connection a visitor at the top of the story would have seen, for a moment, the parts apart (frame 60) before the opening. The first frame shown is now the chapter frame nearest the position; after that, the nearest loaded frame stands in as before.

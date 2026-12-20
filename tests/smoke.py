@@ -4563,14 +4563,15 @@ def test_film(browser):
     page.evaluate("window.studioCatalog.handles.forEach(h=>h.destroy()); document.querySelector('main').style.display='none'")
     before = page.evaluate('__fe.snap()')
     # The opening's frame is held back until other chapters' frames have arrived: the film must still open on it.
+    # Only its first request is held. The route stays until every frame has loaded: taking it away while frames are on
+    # their way can lose a request event in Playwright (one went missing on CI), and the count below would be short.
     held, hold = [], '**/' + FILM_DIR + film_frame(m, 'wide', 0)
-    page.route(hold, lambda r: held.append(r))
+    page.route(hold, lambda r: held.append(r) if not held else r.continue_())
     page.evaluate(STORY_JS, [{'film': FILM_DIR}, 1100, 640, None])
     wait_js(page, "(i => !!i && i.loaded >= 3)(window.__story && window.__story.info().film)", 30000)
     early = page.evaluate("[document.querySelector('#story').dataset.filmFrame || null, window.__story.info().film.shown, window.__story.info().film.loaded]")
     for r in held:
         r.continue_()
-    page.unroute(hold)
     wait_js(page, DRAWN, 30000)
     s0 = page.evaluate(FILM_STATE_JS)
     check("film: the 3D story plays the film on a 2D canvas, the wide shape in a wide box; the stage is a described image, the canvas is hidden from screen readers, and the first frame replaces the loading note: the opening's, even when other chapters' frames arrive first",
@@ -4582,6 +4583,7 @@ def test_film(browser):
           bool(first) and first[0] == 'film.json' and sorted(first[1:]) == sorted(film_frame(m, 'wide', f) for f in chapters), str(reqs[:8]))
     wait_js(page, ALL_LOADED, 90000)
     info = page.evaluate("window.__story.info().film")
+    page.unroute(hold)
     check('film: then every frame of the wide shape loads, each asked for once, none failing',
           info['loaded'] == m['frames'] and info['failed'] == 0 and info['size'] == m['sets']['wide']['size'] and len(reqs) == 1 + m['frames'] and len(set(reqs)) == len(reqs), str([info, len(reqs)]))
     px0 = page.evaluate(FILM_PIXELS_JS)
