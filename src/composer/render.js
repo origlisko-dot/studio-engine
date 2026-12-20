@@ -4,7 +4,7 @@ import { SECTION_TYPES, configOptions, LINK_RE, HERO_TYPES } from './sections.js
 import { accentVars, bandVars } from './color.js';
 import { styleOf, STYLE_BG } from './styles.js';
 import { enterOf, lookValue, motionOf, progressOf, scrollOf, titleOf } from './look.js';
-import { imageRef, imageFiles } from './imageref.js';
+import { imageRef, imageFiles, focusOf } from './imageref.js';
 import { h } from '../core.js';
 
 // Literal paths so an exported site only ships the modules its sections use (the exporter
@@ -199,6 +199,20 @@ function edgeSvg(kind) {
 }
 
 /**
+ * Where the words of a "cover" opening go (D-061): away from the photo's focal point. x: the other side on wide
+ * screens when the point is in the left or right 40% ('right' or 'left', physical, as the photo is never
+ * mirrored); y: 'top' when the point is in the lower 40%. '' keeps the usual place (the start, at the bottom).
+ * @param {{x:number, y:number}|null} fp
+ */
+export const wordsAway = (fp) => ({ x: !fp ? '' : fp.x < 40 ? 'right' : fp.x > 60 ? 'left' : '', y: fp && fp.y > 60 ? 'top' : '' });
+/** Put a cover opening's words away from its focal point (attributes, so the page without JavaScript has it too). */
+export function coverWords(el, fp) {
+  const w = wordsAway(fp);
+  if (w.x) el.dataset.wordsX = w.x; else delete el.dataset.wordsX;
+  if (w.y) el.dataset.wordsY = w.y; else delete el.dataset.wordsY;
+}
+
+/**
  * Build one section. Returns immediately; the component mounts when its module has loaded.
  * opts.posterFirst (exported sites, D-037): a hero with a poster shows that image first and loads
  * its 3D view when it is near the viewport and the browser is idle, or on request under reduced
@@ -226,10 +240,12 @@ export function renderSection(sec, lang, opts = {}) {
   // for phones. The composer shows the stored file. The static copy keeps the addresses in data-static-*
   // (renderStatic() renames them), so building it does not request files that exist only in the export.
   // `first` (D-051): the page's largest image, at the top: fetched at once and before other images.
+  // Its focal point (D-061) is what the frame keeps in view where it crops the photo (site.css).
   const picture = (value, alt, sizes, { first = false } = {}) => {
     const ref = imageRef(value); if (!ref) return null;
-    const f = imageFiles(ref);
-    const img = h('img', { class: 'cx-img', alt: alt || '', width: String(ref.w), height: String(ref.h), ...(first ? { fetchpriority: 'high' } : { loading: 'lazy' }), decoding: 'async', sizes });
+    const f = imageFiles(ref), fp = focusOf(value);
+    const img = h('img', { class: 'cx-img', alt: alt || '', width: String(ref.w), height: String(ref.h), ...(first ? { fetchpriority: 'high' } : { loading: 'lazy' }), decoding: 'async', sizes,
+      style: fp ? `--cx-focus:${fp.x}% ${fp.y}%` : false });
     if (opts.preview) {
       img.dataset.img = ref.id;
       if (typeof opts.imageUrls === 'function') {
@@ -291,7 +307,10 @@ export function renderSection(sec, lang, opts = {}) {
       const text = hd || (btn ? h('div', { class: 'cx-head cx-hero__text' }) : null);
       if (text && btn) text.append(btn);
       const media = img || opts.preview ? h('div', { class: 'cx-hero__media' }, img || h('div', { class: 'cx-img-empty' }, ui.imgEmpty)) : null;
-      inner.append(h('div', { class: `cx-hero cx-hero--${layout}${img ? '' : ' cx-hero--nophoto'}` }, ...(text ? [text] : []), ...(media ? [media] : [])));
+      const hero = h('div', { class: `cx-hero cx-hero--${layout}${img ? '' : ' cx-hero--nophoto'}` }, ...(text ? [text] : []), ...(media ? [media] : []));
+      // On "cover" the words keep away from the photo's focal point (D-061), so they do not hide what it is for.
+      if (layout === 'cover' && img) coverWords(hero, focusOf(c.image));
+      inner.append(hero);
       break;
     }
     case 'image': {

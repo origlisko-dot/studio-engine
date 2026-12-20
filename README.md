@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.19
+# FORM / Studio Engine v0.20
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -86,6 +86,20 @@ blender -b --factory-startup -P tools/blender/build_film.py -- --out renders/fil
 This needs Blender 4.x (tested with 4.5 LTS, CPU); `build_film.py` was made and tested with Blender 5.3.0 only. It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it. `build_film.py` renders the scroll film of D-060: 120 frames in two shapes, which took 6.6 hours on a 4-core laptop with no graphics card that Cycles can use (about 2¼ minutes a wide frame and 1 minute a tall one). `--frames 5` renders one frame per chapter for a quick look. A stopped run goes on where it stopped.
 
 ## Status / limitations
+v0.20 adds a focal point for photos, and a way to clear the photos kept in the browser (D-061, D-062):
+- **Focal point:** where a section crops a photo (the opening's photo across the top, and each gallery photo), the owner chooses what stays in view. A click or a tap on the photo, or two number fields from the keyboard. Frames show about what a phone and a computer keep.
+- **The words keep away from it:** on the opening across the top, the words move to the other side of a point near an edge (on a computer) and to the top when the point is low. This is in the page's HTML, so it holds without JavaScript.
+- **Kept everywhere:** the export, project files and share links keep the point. Only numbers from 0 to 100 reach the page.
+- **Photos in this browser:** a panel under the project buttons says how many photos are kept and how much room they take. Opened, it lists the ones nothing uses (not the site, Undo or Redo, or another open tab of the composer) and removes them after asking.
+- **Hebrew:** sizes, names and times in Hebrew text keep their left-to-right order ("1600 × 960").
+
+בעברית: גרסה 0.20 מוסיפה נקודת מיקוד לתמונות, ודרך לנקות תמונות שנשמרו בדפדפן:
+- נקודת מיקוד: איפה שמקטע חותך תמונה (תמונת הפתיחה לרוחב, וכל תמונה בגלריה), בעל האתר בוחר מה יישאר בתמונה. לוחצים או מקישים על התמונה, או מקלידים שני מספרים במקלדת. מסגרות מראות בערך מה ייראה בטלפון ובמחשב.
+- הטקסט מתרחק מהנקודה: בפתיחה עם תמונה לרוחב, במחשב הטקסט עובר לצד השני כשהנקודה קרובה לקצה, ולמעלה כשהנקודה נמוכה. זה כתוב ב-HTML של העמוד, כך שזה עובד גם בלי JavaScript.
+- נשמר בכל מקום: הייצוא, קובצי הפרויקט וקישורי השיתוף שומרים את הנקודה. רק מספרים מ-0 עד 100 מגיעים לעמוד.
+- תמונות בדפדפן הזה: שורה מתחת לכפתורי הפרויקט אומרת כמה תמונות שמורות וכמה מקום הן תופסות. כשפותחים אותה, היא מראה את התמונות שאף אחד לא משתמש בהן (לא האתר, לא ביטול או חזרה, ולא לשונית אחרת של הבונה שפתוחה) ומסירה אותן אחרי שאלה.
+- עברית: מידות, שמות קבצים ושעות בתוך טקסט בעברית נשארים בסדר משמאל לימין ("1600 × 960").
+
 v0.19 adds 3D that moves with the scroll, as a film rendered in Blender (D-060):
 - **The film:** a gas cylinder that the camera comes down to, circles, takes apart and puts back together, every frame rendered in Cycles (`tools/blender/build_film.py`). It is transparent around the product, so the site's background shows, in a wide shape and a tall one for phones held upright.
 - **In the 3D story:** the scroll picks the frame, on a 2D canvas, with no Three.js and no WebGL. The chapter frames load first, then the rest, nearest first. On wide screens the product moves beside the text.

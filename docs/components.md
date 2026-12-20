@@ -1,4 +1,4 @@
-# Component registry v0.19
+# Component registry v0.20
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -40,14 +40,14 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 
 ## Photos (v0.14, D-049)
 - **Sections:** `image` (heading, text, the photo, its description, caption, layout `wide` / `start` / `end`) and `gallery` (up to 12 photos as a list).
-- **`src/composer/imageref.js`** (shipped with exports): `imageRef()` checks a reference, `imageFiles()` gives its file names and `srcset`, and `refsIn()` finds references in copy.
-- **`src/composer/images.js`** (composer only): `addImage()` resizes to WebP (at most 1600 × 2400 px, plus an 800 px wide copy when wider) and stores in IndexedDB. Its errors carry a `code` (`big`, `decode`, `store`) for the composer's message. `getImage()` and `imageUrls()` read it back.
+- **`src/composer/imageref.js`** (shipped with exports): `imageRef()` checks a reference, `imageFiles()` gives its file names and `srcset`, and `refsIn()` finds references in copy. Since v0.20, `focusOf()` and `withFocus()` (D-061, below).
+- **`src/composer/images.js`** (composer only): `addImage()` resizes to WebP (at most 1600 × 2400 px, plus an 800 px wide copy when wider) and stores in IndexedDB. Its errors carry a `code` (`big`, `decode`, `store`) for the composer's message. `getImage()` and `imageUrls()` read it back. Since v0.20, `listImages()` and `deleteImages()` (D-062, below).
 - **`imageInput()`** in `composer.js`: the visually hidden file input behind a button-like label, a thumbnail, Remove, and a description with the file name and size.
 - **Rendering:** `picture()` in `renderSection()` writes `width` and `height`, `srcset` and `sizes`, and lazy loading. The preview uses object URLs; the static copy uses `data-static-*`.
 - **Fallback:**
   - a missing photo shows a placeholder in the composer, and the export leaves it out;
   - an empty image section shows nothing on the published page.
-- **Cleanup:** stored images are kept for Undo. Object URLs live as long as the composer tab.
+- **Cleanup:** stored images are kept for Undo. Object URLs live as long as the composer tab. Since v0.20 the photos nothing uses can be removed, which releases their object URLs (D-062).
 - **Tests:** the `images` step.
 
 ## Photo opening (v0.15, D-051)
@@ -58,6 +58,33 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - **Export:** `previewImage()` gives each page's preview image: the 3D poster, else the photo.
 - **Fallback:** an opening without a photo shows a marked place in the composer and only the words on the published page.
 - **Tests:** the `hero` step.
+
+## Focal point (v0.20, D-061)
+- **`src/composer/imageref.js`** (shipped with exports): `focusOf(ref)` gives the point, `{x, y}` in whole per cent from 0 to 100, or null for the centre; anything but numbers in that range is null. `withFocus(ref, from)` copies the point onto a reference made again from the stored photo (export, project files).
+- **`src/composer/sections.js`:** an image field's `crop` names the frame that crops it: `cover` (the photo opening, only in its `cover` layout) or `gallery` (4:3).
+- **`src/composer/render.js`:** `picture()` writes `style="--cx-focus:X% Y%"` on the photo; `wordsAway(point)` gives `{x: 'left' | 'right' | '', y: 'top' | ''}`; `coverWords(el, point)` writes `data-words-x` and `data-words-y` on a cover opening.
+- **`site.css`:** `.cx-img` has `object-position: var(--cx-focus, 50% 50%)`; `.cx-hero--cover[data-words-y=top]`, and `[data-words-x]` on wide screens only.
+- **Composer:**
+  - `focusPicker(id, value, {frames, onPoint, note}, thumb, shared)` returns `{el, load(src)}`: the panel `[data-focus]` (closed at first, shown once the photo is found on this device) with the photo `[data-focus-pad]`, the fields `[data-focus-axis=x|y]`, the button `[data-focus-centre]` and the frames;
+  - `CROPS` lists each crop's frames, and `wordsBox()` places the words' dark box in them (`WORDS`, measured on the demo);
+  - `setFocus(sec, holder, key, point)` keeps the point on the reference (null takes it off) and updates the preview in place;
+  - `focusOpen` remembers which panels are open while the composer is open.
+- **Fallback:** a reference without a point, or with anything but numbers, shows the centre. The exported HTML carries the style and the attributes, so it holds without JavaScript. In `split` the point is kept, not used.
+- **Cleanup:** none needed: the panel is built with the editor. A drag ends on `pointerup`, `pointercancel` or `lostpointercapture`.
+- **Tests:** the `focus` step.
+
+## Photos in this browser (v0.20, D-062)
+- **`src/composer/images.js`:** `listImages()` lists the stored photos without reading the files: `{id, w, h, ext, name, added, bytes}`, `bytes` counting both copies. `deleteImages(ids)` deletes them, releases the preview's object URLs for them, and returns how many it deleted. `imageUrls()` now also returns `small`, the phone copy's object URL, so it can be released.
+- **Composer:**
+  - the panel `#cx-stored` (a `details`, hidden while no photo is stored) with its line `#cx-stored-sum` and its body `#cx-stored-body`, drawn by `renderStored()`; the list `.cx-stored__list` has `[data-stored-id]` items, and the button `[data-stored-remove]`;
+  - `photosInUse()`: every reference anywhere in the site, in every Undo and Redo step and the current one, and in the site saved in `localStorage`;
+  - each tab holds a Web Lock named `studio-composer:tab:<random>` while it is open; `tabsOpen()` lists the other tabs' locks (null without Web Locks);
+  - `photosInOtherTabs({wait = 250, max = 3000})` asks the composer's other tabs on `BroadcastChannel('studio-composer:photos')`; each tab answers with its lock name, its own `photosInUse()`, and `busy` while it is opening a project file. It waits until every open tab has answered, up to `max` ms (`wait` ms without Web Locks), and counts the tabs that did not as `silent`. `photosInUseAnywhere()` joins both: `{ids, busy, silent}`;
+  - `removeStored(list)` asks with `confirm()`, works out what is in use before and after the question, removes nothing while a file is opening (`cx.storedBusy`) or an open tab is silent (`cx.storedSilent`), deletes, reports, draws the panel again and puts focus on its line;
+  - `studioComposer.refreshStored()` draws the panel again (for tests).
+- **Fallback:** where IndexedDB cannot be read, the panel stays hidden. Without `BroadcastChannel`, only this tab counts; without Web Locks, the answers that come within 250 ms.
+- **Cleanup:** removed photos' object URLs are revoked. The channel and the tab's lock live as long as the tab; the answers' listener and timer end with each question.
+- **Tests:** the `stored` step.
 
 ## Review: marks and notes (v0.15, D-052)
 - **`src/composer/review.js`** (composer only):

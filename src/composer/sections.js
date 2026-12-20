@@ -85,7 +85,8 @@ export const SECTION_TYPES = {
       { name: 'eyebrow', kind: 'text', label: 'Eyebrow' },
       { name: 'heading', kind: 'text', label: 'Heading' },
       { name: 'body', kind: 'textarea', label: 'Body' },
-      { name: 'image', kind: 'image', label: 'Photo' },
+      // crop: the frame that crops the photo, so the composer offers its focal point (D-061); only "cover" crops it.
+      { name: 'image', kind: 'image', label: 'Photo', crop: 'cover' },
       { name: 'alt', kind: 'text', label: 'What the photo shows, for screen readers (required)' },
       { name: 'layout', kind: 'select', label: 'Layout', values: ['split', 'cover'],
         valueLabels: { split: ['Photo beside the text', 'תמונה ליד הטקסט'], cover: ['Photo across the top, text on a dark panel', 'תמונה לרוחב, הטקסט על רקע כהה'] } },
@@ -288,7 +289,7 @@ const LISTS = {
   'marquee.items': { label: 'Items', labelHe: 'פריטים', max: 12, itemKind: 'text', itemLabel: 'Item', itemLabelHe: 'פריט' },
   'configurator.options': { label: 'Options', labelHe: 'אפשרויות', max: 8, item: [sub('label', 'text', 'Name', 'שם'), sub('color', 'color', 'Colour', 'צבע'), sub('material', 'select', 'Finish', 'גימור', { values: ['', ...MATERIAL_NAMES] })] },
   'gallery.items': { label: 'Images', labelHe: 'תמונות', max: 12, itemLabel: 'Image', itemLabelHe: 'תמונה',
-    item: [sub('image', 'image', 'Image', 'תמונה'), sub('alt', 'text', 'What the image shows (required)', 'מה רואים בתמונה (חובה)'), sub('caption', 'text', 'Caption (optional)', 'כיתוב (רשות)')] },
+    item: [sub('image', 'image', 'Image', 'תמונה', { crop: 'gallery' }), sub('alt', 'text', 'What the image shows (required)', 'מה רואים בתמונה (חובה)'), sub('caption', 'text', 'Caption (optional)', 'כיתוב (רשות)')] },
   'access.adjustments': { label: 'Adjustments made (keep only what is true for this site)', labelHe: 'התאמות שבוצעו (השאירו רק מה שנכון לאתר הזה)', max: 30, itemKind: 'text', multiline: true, itemLabel: 'Sentence', itemLabelHe: 'משפט' },
 };
 for (const def of Object.values(SECTION_TYPES)) {

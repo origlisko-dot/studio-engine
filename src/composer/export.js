@@ -9,7 +9,7 @@ import { motionOf } from './look.js';
 import { inkOn, parseColor } from './color.js';
 import { HOME, pagesOf, pageView, allSections } from './pages.js';
 import { styleOf, styleBg, STYLE_FONTS } from './styles.js';
-import { imageRef, imageFiles, refsIn } from './imageref.js';
+import { imageRef, imageFiles, refsIn, withFocus } from './imageref.js';
 import { getImage } from './images.js';
 import { withoutReview } from './review.js';
 
@@ -239,7 +239,8 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
     if (f.small) files.set(f.small, new Uint8Array(await rec.small.arrayBuffer()));
     stored.set(ref.id, own);
   }
-  const fix = (v) => (Array.isArray(v) ? v.map(fix) : v && typeof v === 'object' ? (imageRef(v) ? stored.get(v.id) || null : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fix(x)]))) : v);
+  // A reference keeps its focal point (D-061); withFocus() lets only numbers through.
+  const fix = (v) => (Array.isArray(v) ? v.map(fix) : v && typeof v === 'object' ? (imageRef(v) ? withFocus(stored.get(v.id) || null, v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fix(x)]))) : v);
   // Review notes and marks (D-052) belong to the team, never to the published site or its site.json.
   const withPosters = (list) => list.map((s0) => {
     const s = { ...withoutReview(s0), copy: fix(s0.copy || {}) };

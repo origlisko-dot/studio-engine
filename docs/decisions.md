@@ -357,10 +357,10 @@ A real business site needs real photos: the team, the trucks, the work. Until no
 **The store is the browser's.** Clearing the browser's data for the composer deletes the stored photos, so the owner keeps the originals.
 
 Not done:
-- **Cropping and focal points:** the gallery crops to 4:3 with `object-fit`.
-- **A photo instead of the 3D hero.**
-- **Moving photos to another device:** the site JSON and share links carry no images; a future step could put them in the ZIP of a saved project.
-- **Removing stored images that no site uses any more.**
+- **Cropping and focal points:** the gallery crops to 4:3 with `object-fit`. A focal point came in v0.20 (D-061).
+- **A photo instead of the 3D hero.** Done in v0.15 (D-051).
+- **Moving photos to another device:** the site JSON and share links carry no images; a future step could put them in the ZIP of a saved project. Done in v0.16: project files (D-054).
+- **Removing stored images that no site uses any more.** Done in v0.20 (D-062).
 
 ## D-050 — The phone preview shows the phone layout (v0.14)
 The composer's "Mobile" button narrows the preview to a 390 px frame, but the window stays wide. The site's wide-screen rules (`@media (min-width:860px)`) and its type sizes (`clamp(…, 6vw, …)`) follow the window, so the frame showed the desktop layout squeezed into a phone. Screenshots of the photo sections found it: a photo shrank to a thumbnail beside its heading, the gallery kept three columns, and headings were about twice their size on a phone. Features, the call to action, the configurator and the 3D story had the same problem.
@@ -396,7 +396,7 @@ A local business often has no product to turn in 3D; its strongest picture is th
 - **The worst case still passes:** over a white photo, the panel behind the text is about #616161, and white on it is about 6.2:1, above the 4.5:1 that small text needs. So the automatic contrast result, which composites the panel over the section's colour, also holds over any photo.
 - **The friendly style's eyebrow pill:** it is lighter, and over a white photo it would bring its small text to about 4.3:1. On the panel it becomes an outline instead.
 
-Not done: choosing the photo's focal point for `cover` (it is centred), and a video opening.
+Not done: choosing the photo's focal point for `cover` (it is centred; done in v0.20, D-061), and a video opening.
 
 ## D-052 — Notes, replies and status marks for review (v0.15)
 Building a site for a client is a conversation: "replace this photo", "confirm the prices", "waiting for the owner". Until now that lived in WhatsApp and memory. Each section can now carry review data, `sec.review = {mark?, notes[]}`:
@@ -494,7 +494,7 @@ Before anything changes, a dialog says what the file holds: the site's name, pag
 Considered and left out:
 - **Saving back to the same file** (the File System Access API): it is Chrome-only, and its permission prompts cannot be tested here. Each save is a new download.
 - **Merging** a file into the open site: opening replaces it, as a share link does (D-052).
-- **Removing stored photos that no site uses** (D-049) is still not done.
+- **Removing stored photos that no site uses** (D-049) is still not done. Done in v0.20 (D-062).
 
 ## D-055 — Letter shortcuts follow the key, whatever the keyboard layout (v0.16)
 With a Hebrew layout, Ctrl+Z reports the key "ז". The composer compared `e.key` with "z", so Undo did nothing for someone typing in Hebrew, and the new Ctrl+S would have fallen through to the browser's own "Save page". `keyIs()` accepts the letter, or, when the key is not a Latin letter, the physical key (`KeyZ`). A Latin layout such as Dvorak keeps its own letters. Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y and Ctrl+S use it. The list keys (arrows, Home, End, Delete) never depended on the layout.
@@ -698,3 +698,73 @@ I recommended the model; the owner chose the film.
 - **The prototype's real-time model:** the live 3D view stays as it was, drawing its own product.
 - **Filling the box with the frame, cropping what is outside it:** a cut would then fall on the screen's edge. But on a 1440 x 900 screen it puts the top of the lifted valve (frame 60) behind the site's header. On a screen wider in shape than the frame (21:9), it would crop the top and bottom of the product.
 - **Aligning the frame to the bottom of the box:** the close-up's cut would fall on the screen's edge, but on a 4:3 screen every other chapter would sit low, with empty space above it.
+
+## D-061 - A photo's focal point, where its section crops it (v0.20)
+The owner asked to choose what a cover photo keeps in view. The cover opening and the gallery cropped every photo around its centre (D-049, D-051), so a photo of a truck could lose the truck on a phone.
+
+**What is kept.** The point is kept on the photo's reference, as `focus: {x, y}`: whole per cent from the left and from the top, 0 to 100. No `focus`, or 50/50, is the centre. The point follows the photo: the Hebrew page that shows the English photo shows and edits the same point, and gets no photo of its own.
+
+**Where it is offered.** Only where a section crops the photo; such image fields are marked `crop` in `sections.js`.
+- **The opening with a photo, in the `cover` layout** (`crop: 'cover'`). Beside the text (`split`) the photo is shown whole, so the picker is not offered there. The point stays in the data and comes back with `cover`.
+- **Each photo of a gallery,** which crops to 4:3 (`crop: 'gallery'`).
+- **The image section** shows its photo whole, so it has no point.
+
+**On the page.**
+- **The crop:** the photo carries `style="--cx-focus:X% Y%"`, and `site.css` gives `.cx-img` `object-position: var(--cx-focus, 50% 50%)`.
+- **Only numbers:** `focusOf()` takes only numbers from 0 to 100, rounded. So a share link or a file cannot put other CSS on the page.
+- **The cover's words keep away from the point,** so they do not hide what the photo is for:
+  - on wide screens they go to the other side when the point is in the left or right 40% of the photo (`data-words-x`: `right` or `left`). These are physical sides, as a photo is never mirrored;
+  - on every screen they go to the top when the point is in the lower 40% (`data-words-y=top`);
+  - these are attributes in the HTML, so the page holds without JavaScript.
+- **Kept everywhere:** the export, project files and share links keep the point. `withFocus()` copies it onto a reference made again from the stored photo.
+
+**The picker** (`focusPicker()`) is a panel under the photo field, closed at first. Its line says where the point is: "the centre", or "10% from the left, 80% from the top".
+- **A click or a tap on the photo** puts the point there, and a mouse or a pen can drag it. A finger only taps, so dragging a finger still scrolls the panel, as everywhere else.
+- **Two number fields** (0–100) set it exactly, by keyboard. A value outside the range is not taken, and leaving the field shows the point again.
+- **"Back to the centre"** takes the point off the photo, and focus moves to the first field. The button is off while the point is the centre.
+- **Previews:** frames of about what a phone (350 × 658) and a computer (1100 × 680) show of the cover, sizes measured on the demo at 390 × 844 and 1440 × 900. A dark box in each marks about where the words sit for this point. A gallery photo gets one 4:3 frame, without words. The thumbnail beside the field crops to the point too.
+- **The site's preview** follows at once, without rendering the section again (`setFocus()`). Undo brings a point back.
+- **Open stays open:** when the editor is drawn again (after Undo, a change of the composer's language, or a visit to another section), the panel is open if it was. This lasts until the composer is closed. Each language of the page has its own panel.
+
+**Measured on the exported site** (headless Chromium), with test photos:
+- at 1440 × 900 the photo is cropped at its point, and the words sit on the right;
+- on a 390 × 844 phone, a point at the left keeps the red left part of a test photo in view, where the centred crop showed only blue (read from screenshots).
+
+**Not done:**
+- **Zoom or a crop box:** the point only moves the crop. How much of the photo shows is still set by the frame.
+- **Touch:** a tap with a finger was not tested on a touch screen, only a mouse click in headless Chromium.
+
+## D-062 - Photos kept in this browser, and removing the ones nothing uses (v0.20)
+Photos stay in this browser (IndexedDB) after they leave the site, so Undo can bring them back (D-049). Nothing ever removed them, so every photo ever tried stayed and took room. D-049 and D-054 left this undone.
+
+**The line.** Under the project-file line, a panel, "Photos in this browser", says how many photos are kept, how much room they take, and how many are not in use, for example "12 · 18.4 MB · not in use: 3". It is hidden while there are none.
+
+**In use** is any photo used anywhere in:
+- the site, on any of its pages;
+- a step that Undo or Redo can bring back, and the current one;
+- the site last saved in this browser (`localStorage`);
+- another open tab of the composer. The composer asks the other tabs on a `BroadcastChannel`, before the list is made and before a removal. Each answers with the photos that its site and its Undo steps use.
+  - **Which tabs are open:** each tab holds a lock named for it while it is open (Web Locks). A frozen tab keeps its lock, and a closed or discarded one loses it. So the composer knows which tabs must answer, and waits for each, up to 3 seconds.
+  - **A tab that does not answer** (one the browser has frozen, for example) stops the removal. The status line says to switch to that tab or close it.
+  - **Without Web Locks,** the answers that come within 250 ms are used, and a tab that does not answer in time is not counted.
+  - **With no other tab open,** nothing is waited for.
+
+**Opened,** the panel lists the photos not in use, oldest first: a thumbnail, the file name, the size in pixels and in bytes, and when it was added. It shows 30, then "…and N more". The list scrolls when it is long, and takes focus so a keyboard can scroll it.
+
+**Removing.** "Remove the photos not in use (N)…" asks first. The question says that Undo cannot bring them back, that a share link made earlier that uses them will open here without them, and that a project file keeps its own copies.
+- **Worked out again:** what is in use is worked out again before the question and after it. A photo that came into use meanwhile, here or in another tab, stays. When none is left, nobody is asked.
+- **Not while a project file opens,** here or in another tab. Opening stores the file's photos before its site replaces the one being edited, so until then they look unused. The status line says why nothing was removed. From the last check to the removal no event can run, so an open cannot start storing photos in between.
+- **Not while an open tab is silent:** see above.
+- **Afterwards:** the status line says how many photos went and how much room they took, the list is made again, and focus returns to the panel's line. The composer releases their object URLs.
+- **The answer no** changes nothing, and focus stays on the button.
+
+**Hebrew.** Sizes, file names and times inside Hebrew text are isolated left to right (Unicode LRI … PDI), so "1600 × 960" and "34 KB" keep their order. The photo field's description and the "Image added" message use it too.
+
+**The back-forward cache and the tab's lock** (from the Web Locks issue https://github.com/w3c/web-locks/issues/81, read on 20 Dec 2026; not tested here, because the test browser kept not even a plain page in that cache):
+- **Chrome 146 and later:** a page that holds a lock can stay in the cache, and is dropped from it when another page asks about locks. So when another tab makes the list, a composer page kept there (after going to another page in the same tab) is dropped, and its old Undo steps cannot bring back a removed photo. Going back to it loads it again.
+- **Older Chrome:** a page that holds a lock is not kept in that cache. Going back to the composer loads it again, with the saved site and a fresh Undo.
+
+**Not done:**
+- **Choosing which photos go:** the button removes every photo not in use. A project file saved first keeps the site's photos.
+- **Share links:** a link carries references, not photos (D-049), so the composer cannot know which old links still need a photo. The question warns instead.
+- **Asking the browser to keep the photos** (`navigator.storage.persist()`) and showing the space left (`navigator.storage.estimate()`).

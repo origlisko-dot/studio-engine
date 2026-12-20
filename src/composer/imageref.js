@@ -13,6 +13,24 @@ export function imageRef(v) {
   return { id: v.id, w, h, ext: v.ext };
 }
 
+const pct = (n) => (typeof n === 'number' && n >= 0 && n <= 100 ? Math.round(n) : null);
+/**
+ * The part of a photo to keep in view where a section crops it (v0.20, D-061): {x, y}, whole per cent from
+ * the left and from the top, or null for the centre. It is kept on the reference, so it follows the photo:
+ * the Hebrew page that shows the English photo keeps its point too. Only numbers from 0 to 100 count,
+ * because the point becomes CSS on the page.
+ */
+export function focusOf(v) {
+  const f = v && typeof v === 'object' && v.focus && typeof v.focus === 'object' ? v.focus : null;
+  const x = f ? pct(f.x) : null, y = f ? pct(f.y) : null;
+  return x === null || y === null || (x === 50 && y === 50) ? null : { x, y };
+}
+/** `ref` with the focal point of `from`, for a reference made again from the stored photo (null stays null). */
+export function withFocus(ref, from) {
+  const f = ref ? focusOf(from) : null;
+  return f ? { ...ref, focus: f } : ref;
+}
+
 /**
  * The image's files in the exported folder and its srcset: full size, and an 800 px wide copy for phones
  * when the image is wider than that (`small` is null otherwise).
