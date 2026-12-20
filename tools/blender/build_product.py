@@ -272,4 +272,5 @@ def main():
         print('TURNTABLE', a.turntable)
 
 
-main()
+if __name__ == '__main__':
+    main()

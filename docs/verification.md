@@ -2,6 +2,64 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.19 (branch `v0.19`)
+
+Run on 19 and 20 Dec 2026, in the same environments as v0.18 (local: Windows, Playwright's Chromium 151, software WebGL). Blender 5.3.0 on this computer's processor (Intel i7-1185G7, 4 cores); CI does not run Blender.
+
+| Run | Result |
+|---|---|
+| Blender, a quick film: 5 frames at 8 samples | The pipeline ran end to end: the frames, `film.json`, and the closing check of every frame |
+| Blender, the 5 chapter frames at the final settings (24 samples) | Clean frames, 30–44 KB each, about a minute per frame. Reviewed on a contact sheet over a dark and a light background |
+| Blender, the cylinder film: 120 frames in each shape, 24 samples | `CHECK OK`: every frame is a transparent WebP of its shape's size. 6.6 hours at low priority, with other programs and this project's tests running: 136 s per wide frame and 63 s per tall frame on average. 4.1 MB wide, 4.8 MB tall |
+| Local, `film`, against a draft film (48 frames, rendered small: 480 × 270 and 270 × 480) | 39/40. The one failure was a warning from Chrome caused by the test itself: it read the film's canvas back repeatedly. The test now reads a copy. Then **40/40** |
+| Local, `catalog`, `lifecycle`, `editor`, `story3d`, `composer` and `quality`, with the draft film | **226/226**, in 9.1 minutes |
+| Local, `film`, `story3d`, `composer` and `quality`, with the cylinder film | **137/137**, in 7.9 minutes |
+| Screenshots and screen recordings in Hebrew: the composer, and the exported site on a computer (1440 x 900) and a phone (390 x 844), each chapter, and with less motion (`review/v019/`, not in the repository) | Two faults: the close-up ended in a straight line in mid-air, and the composer's header still said 0.18. Both are fixed (below) |
+| Local, `film`, with the soft edges, the stills' cards and their checks | **41/41**, then **41/41** again with the stills' fade |
+| A probe: one jump of the scroll on an exported page, with every frame loaded (headless Chromium; the processor fully busy with other programs) | To half way, the film reached its frame 0.9 s after the jump on a computer and 0.7 s on a phone, easing as the story's 0.14 s smoothing does, with 9 to 11 frames drawn on the way. To the end it reached its frame in 1.1 s and 1.0 s. Chromium drew 55 to 60 frames a second meanwhile. This is not a measurement of a real phone |
+| Local, the whole suite: 737 checks (the 701 of v0.18, the 35 of the new `film` step, and a static check of the films) | 735/737, in 31 minutes, both failures in `film`. **1.** The film opened on frame 60, not on the opening's frame 0. The chapter frames load four at a time, and the one that arrived first was drawn. Fixed below. **2.** `net::ERR_NETWORK_CHANGED`: this computer's network changed during the run, and Chromium cancelled requests to the local server (modules of the live 3D view), as it had once during the screenshots. The page did not cause it |
+| Local, `film` with a check that holds the opening's frame back until other chapters' frames have arrived, without the fix | 41/42: the check fails, with frame 16 on screen |
+| Local, `film`, `story3d`, `composer` and `quality`, with the fix | **139/139**, in 8 minutes |
+| CI, commit 9c287b6 (push run 50656162196 and pull-request run 50656202229, PR #22) | **success, 737/737** each |
+| Local, the whole suite again on 9c287b6 | Stopped after 315 checks, all passed (in the `studio3d` step), when the coding tool's server restarted. Not run again: since the whole run above, only the film's first frame and its check had changed, and CI had passed the whole suite twice on this commit |
+| CI, commit c8dc5e3 (documents only; push run 50658854374 and pull-request run 50658857999) | Push: **737/737**. Pull request: 736/737. "Every frame of the wide shape loads, each asked for once" counted 120 requests instead of 121 (`film.json` and 120 frames), although all 120 frames loaded and none failed. The test held the opening's frame back and let it go by removing its route while other frames were on their way; Playwright can then lose the event of a request made at that moment. The test now keeps the route until every frame has loaded, and holds only the first request |
+| Local, `film`, with that change | **42/42** |
+
+What was found and fixed:
+- **The film could open on another chapter's frame, found by the whole suite:** until the frame for the position arrived, the nearest loaded frame stood in, and at the very start that could be any chapter frame that happened to load first. On a slow connection a visitor at the top of the story would have seen, for a moment, the parts apart (frame 60) before the opening. The first frame shown is now the chapter frame nearest the position; after that, the nearest loaded frame stands in as before.
+- **A cut in mid-air, found in the screenshots:** in the close-up the cylinder runs past the frame's bottom edge, and a frame fitted whole into a box of another shape left that edge in mid-air: a straight line 45 px above the bottom of a 1440 x 900 screen, and just above the heading on a phone. The still pictures had it inside their cards. All 240 frames were measured, and where the frame's edges lie inside the box they now fade out (6% at the bottom, 2.5% elsewhere). The stills' cards take the frame's shape and the pictures fade the same way (D-060). The new check fails without the fade: frame 89 drawn the same way without it is 255 at the point the check reads.
+- **A film's name was looked up on a plain object (found in a review of the diff):** a site from a share link or a project file keeps any `film` value that resolves on this origin, and names such as `constructor` or `toString` matched what every object inherits. The page's render of the story would then throw, and the export would ask for `undefinedfilm.json`. `filmOf()` now accepts only the films in `FILMS`, in the composer, the render, the export and the quality check, and a check runs five such names through the link's check and the story.
+- **Who reviewed the diff:** the independent review and design agents were not available ("Model unavailable"), so the diff was reviewed only by the agent that wrote it. That review found the lookup above.
+- **The composer's header said 0.18, found in a screenshot:** the version is written in `composer.html` and in both languages in `src/i18n.js`, apart from `VERSION`; all three now say 0.19.
+- **Blank pictures in the first capture of the list (the page was not at fault):** one capture of the whole list showed its last two pictures blank. When each picture was first shown in the window, all five appeared. Probably Chromium had not yet decoded them for a capture taken beyond the window. The screenshot script now shows each picture first. The test already checked that every picture loads.
+- **A film player without a 2D canvas** would have left the loading note on screen. `createFilmPlayer` now stops when the browser gives no 2D canvas, and the story shows its chapters as text.
+- **The test's own warning:** reading the film's canvas back many times made Chrome warn in the console, which the test counts as an error. The test reads a copy of the canvas now; the film never reads its canvas back.
+- **Rounding in a check:** an exported story with three chapters spreads them over the film's five parts, so half way is the film's middle frame give or take one. The check allows that one frame.
+- **An untested claim:** the Blender script said it needs Blender 4.2 or later. Only 5.3.0 was tried, and the script, README and D-060 now say so.
+- **Files left beside the scripts:** importing `build_product.py` from the film script wrote a `__pycache__` folder into `tools/blender`; the film script now turns that off.
+
+What the new step covers:
+- **`film`:**
+  - **Playing:** the film on a 2D canvas, the wide shape in a wide box and the tall shape in a tall one; the stage is a described image and the canvas is hidden from screen readers; it opens on the opening's frame even when that frame is held back until other chapters' frames have arrived; `film.json` first, then the chapter frames, then every frame once, none failing; the scroll picks the frame (half way, a quarter, the end), each with its chapter's text.
+  - **Placement:** beside the copy column, right of the middle in English and left in Hebrew; centred on a phone held upright, with the text below.
+  - **Soft edges:** in a box where the frame's top, bottom and left edges lie inside it, those three fade. In the close-up, the product's alpha at the frame's bottom row is under 25, while 12% above it the product is solid. On a phone the frame fills the width, so only the top and bottom fade.
+  - **Cleanup:** `destroy()` restores the host and leaves listeners, frame callbacks, observers and timers as they were; destroyed while loading, it asks for nothing more.
+  - **Fallbacks:** a missing film gives the chapters as text, with the reason. Reduced motion and Save-Data give the chapter frames as described pictures, loaded lazily, and nothing else of the film is downloaded. The pictures sit in cards of the frame's shape and fade at the bottom. Turning reduced motion off plays the film again.
+  - **The composer:** "What the scroll moves", labelled and described; choosing the film plays it in the preview, keeps the focus, says so, and hides the live view's settings; the line under the choice gives the frames and weight from `film.json`, and says while typing when the chapters do not match; the quality check; the Hebrew labels.
+  - **The export:** the film shipped whole with its module and a README line. The exported page plays the film with the page's scroll, names the stage by the film's description, and loads no 3D code, with and without reduced motion. No console errors or failed requests anywhere.
+- **The static checks:** every frame each `film.json` lists is there, a WebP of its shape's size with transparency.
+
+## Not verified (v0.19)
+- **Browsers:** Chromium 151 only; Safari and Firefox were not tested.
+- **Devices and smoothness:** no real phones. Neither the frame rate while scrolling nor the memory a phone uses was measured. On a slow connection the film should show coarser frames until the rest arrive; the loading order is tested, but no slow connection was tried.
+- **Save-Data:** the test sets `navigator.connection.saveData` itself; no browser's own data-saving setting was used.
+- **Large screens:** on a large high-density screen the 1600-pixel frames are enlarged; this was not looked at.
+- **Screen readers:** only the attributes and the accessibility tree were checked; no screen reader was used.
+- **Reduced motion:** tested with Chromium's emulation, not with the setting of a real operating system.
+- **Blender:** only 5.3.0, on this computer's processor.
+- **The soft edges:** sized and checked on the cylinder film only. A film whose product comes nearer the frame's edges outside a close-up would be dimmed there; the sizes are fixed in `film.js`.
+- **Hebrew:** the new labels and lines have not been proofread.
+
 ## v0.18 (branch `v0.18`)
 
 Run on 19 Dec 2026, in the same environments as v0.17 (local: Windows, Playwright's Chromium 151, software WebGL).

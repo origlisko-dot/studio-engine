@@ -5,7 +5,7 @@ export const LANGS = { ltr: 'en', rtl: 'he' };
 
 const ui = {
   en: {
-    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.18', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
+    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.19', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
     'cx.sections': 'Sections', 'cx.addType': 'Section type', 'cx.add': 'Add section', 'cx.export': 'Export site (.zip)', 'cx.json': 'Download site.json', 'cx.reset': 'Apply template', 'cx.template': 'Template', 'cx.tplDemo': 'Product page (demo)', 'cx.tplLaunch': 'Dark launch', 'cx.tplLocal': 'Local business (5 pages, Hebrew first)', 'cx.undo': 'Undo', 'cx.redo': 'Redo', 'cx.history': 'History', 'cx.undone': 'Undone', 'cx.redone': 'Redone', 'cx.share': 'Copy share link', 'cx.shareLabel': 'Share link (the whole page is inside the link; nothing is uploaded)', 'cx.shareCopied': 'Share link copied', 'cx.shareReady': 'Share link ready (copy it from the field)', 'cx.shareLoaded': 'Page loaded from a share link', 'cx.shareBad': 'The share link could not be read; your saved page was kept', 'cx.shareLong': 'The link is long; some apps may cut it',
     'cx.exportNote': 'The ZIP is a static folder: unzip it and serve it with any static server (python3 -m http.server). Nothing is uploaded or deployed.',
     'cx.preview': 'Live preview', 'cx.width': 'Preview width', 'cx.desktop': 'Desktop', 'cx.mobile': 'Mobile', 'cx.up': 'Move up', 'cx.down': 'Move down', 'cx.remove': 'Remove',
@@ -45,6 +45,12 @@ const ui = {
     'cx.heroIs3d': 'The top of this page shows a 3D view. A photo of your work, your team or your vehicles often suits a local business better. The words stay when you switch.',
     'cx.heroIsPhoto': 'The top of this page shows a photo. You can switch back to the 3D view; the words stay.',
     'cx.heroUsePhoto': 'Use a photo instead', 'cx.heroUse3d': 'Use the 3D view instead', 'cx.heroToPhoto': 'The top of the page now shows a photo. Choose it below.', 'cx.heroTo3d': 'The top of the page now shows the 3D view.',
+    'cx.film': 'What the scroll moves', 'cx.filmLive': 'A live 3D view, drawn in the browser',
+    'cx.filmLiveHint': "Drawn on the visitor's device: quick to load, and each chapter sets its own light, material and camera (in the chapters' JSON).",
+    'cx.filmHint': 'A film rendered in Blender, as realistic as a product photo; the scroll plays it. It loads only when the section comes near, its chapter pictures first.',
+    'cx.filmSize': '{frames} frames: about {wide} MB on a wide screen, {tall} MB on a phone held upright. With less motion or data saving asked for, only its {chapters} chapter pictures load.',
+    'cx.filmChapters': 'The film has {film} parts and this story has {story} chapters, so the text is spread evenly over the film. With {film} chapters, each one shows with its part.',
+    'cx.filmTo': 'The 3D story now shows: {name}.',
     'cx.imgChoose': 'Choose an image…', 'cx.imgReplace': 'Replace the image…', 'cx.imgOwn': 'Choose one for this page…', 'cx.imgHint': 'JPEG, PNG or WebP. It is resized and kept in this browser only, so keep your original.',
     'cx.imgRemove': 'Remove image', 'cx.imgRemoved': 'Image removed', 'cx.imgWorking': 'Preparing the image…', 'cx.imgAdded': 'Image added', 'cx.imgBad': 'The browser cannot read this file as an image. Try a JPEG, PNG or WebP file.',
     'cx.imgBig': 'This file is larger than 40 MB. Choose a smaller photo.', 'cx.imgStore': 'The browser could not keep the image on this device (private browsing, or no space left).', 'cx.imgMissingHere': 'This image is not on this device. Open the project file that has it, or choose it again.', 'cx.imgInherited': 'From the English page',
@@ -125,7 +131,7 @@ const ui = {
     'cat.destroy': 'Destroy', 'cat.mount': 'Mount', 'cat.mounted': 'mounted', 'cat.destroyed': 'destroyed',
   },
   he: {
-    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.18', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
+    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.19', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
     'cx.sections': 'מקטעים', 'cx.addType': 'סוג מקטע', 'cx.add': 'הוספת מקטע', 'cx.export': 'ייצוא אתר (zip)', 'cx.json': 'הורדת site.json', 'cx.reset': 'החלת תבנית', 'cx.template': 'תבנית', 'cx.tplDemo': 'עמוד מוצר (הדגמה)', 'cx.tplLaunch': 'השקה כהה', 'cx.tplLocal': 'עסק מקומי (5 עמודים, בעברית)', 'cx.undo': 'ביטול פעולה', 'cx.redo': 'חזרה על פעולה', 'cx.history': 'היסטוריה', 'cx.undone': 'הפעולה בוטלה', 'cx.redone': 'הפעולה שוחזרה', 'cx.share': 'העתקת קישור לשיתוף', 'cx.shareLabel': 'קישור לשיתוף (כל העמוד נמצא בתוך הקישור; שום דבר לא מועלה)', 'cx.shareCopied': 'הקישור הועתק', 'cx.shareReady': 'הקישור מוכן (אפשר להעתיק מהשדה)', 'cx.shareLoaded': 'העמוד נטען מקישור שיתוף', 'cx.shareBad': 'לא ניתן לקרוא את קישור השיתוף; העמוד השמור נשאר', 'cx.shareLong': 'הקישור ארוך; אפליקציות מסוימות עלולות לקצר אותו',
     'cx.exportNote': 'קובץ ה-ZIP הוא תיקייה סטטית: חלצו אותה והריצו עם כל שרת סטטי (python3 -m http.server). שום דבר לא מועלה או נפרס.',
     'cx.preview': 'תצוגה חיה', 'cx.width': 'רוחב תצוגה', 'cx.desktop': 'מחשב', 'cx.mobile': 'נייד', 'cx.up': 'הזזה למעלה', 'cx.down': 'הזזה למטה', 'cx.remove': 'הסרה',
@@ -165,6 +171,12 @@ const ui = {
     'cx.heroIs3d': 'בראש העמוד מוצגת תצוגת תלת-ממד. לעסק מקומי מתאימה לרוב יותר תמונה של העבודה, הצוות או הרכבים. הטקסט נשאר כשמחליפים.',
     'cx.heroIsPhoto': 'בראש העמוד מוצגת תמונה. אפשר לחזור לתצוגת התלת-ממד; הטקסט נשאר.',
     'cx.heroUsePhoto': 'להחליף לתמונה', 'cx.heroUse3d': 'להחליף לתלת-ממד', 'cx.heroToPhoto': 'בראש העמוד מוצגת עכשיו תמונה. בחרו אותה למטה.', 'cx.heroTo3d': 'בראש העמוד מוצגת עכשיו תצוגת התלת-ממד.',
+    'cx.film': 'מה זז בגלילה', 'cx.filmLive': 'תצוגת תלת-ממד חיה, שמצוירת בדפדפן',
+    'cx.filmLiveHint': 'מצוירת במכשיר של המבקר: נטענת מהר, וכל פרק קובע לעצמו תאורה, חומר ומצלמה (ב-JSON של הפרקים).',
+    'cx.filmHint': 'סרט שרונדר בבלנדר, ריאליסטי כמו צילום מוצר; הגלילה מנגנת אותו. הוא נטען רק כשהמקטע מתקרב, ותמונות הפרקים קודם.',
+    'cx.filmSize': '{frames} פריימים: כ-{wide} מגה-בייט במסך רחב, ו-{tall} מגה-בייט בטלפון שמוחזק לאורך. למי שביקש פחות תנועה או חיסכון בנתונים נטענות רק {chapters} תמונות הפרקים.',
+    'cx.filmChapters': 'בסרט יש {film} חלקים ובסיפור הזה {story} פרקים, ולכן הטקסט מתפרס באופן שווה על הסרט. עם {film} פרקים, כל פרק מופיע עם החלק שלו.',
+    'cx.filmTo': 'סיפור התלת-ממד מציג עכשיו: {name}.',
     'cx.imgChoose': 'בחירת תמונה…', 'cx.imgReplace': 'החלפת התמונה…', 'cx.imgOwn': 'בחירת תמונה לעמוד הזה…', 'cx.imgHint': 'JPEG,\u200f PNG או WebP. התמונה מוקטנת ונשמרת רק בדפדפן הזה, אז שמרו את המקור.',
     'cx.imgRemove': 'הסרת התמונה', 'cx.imgRemoved': 'התמונה הוסרה', 'cx.imgWorking': 'מכינים את התמונה…', 'cx.imgAdded': 'התמונה נוספה', 'cx.imgBad': 'הדפדפן לא מצליח לקרוא את הקובץ כתמונה. נסו קובץ JPEG,\u200f PNG או WebP.',
     'cx.imgBig': 'הקובץ גדול מ-40MB. בחרו תמונה קטנה יותר.', 'cx.imgStore': 'הדפדפן לא הצליח לשמור את התמונה במכשיר הזה (גלישה בסתר, או שאין מקום).', 'cx.imgMissingHere': 'התמונה לא נמצאת במכשיר הזה. פתחו את קובץ הפרויקט שבו היא נמצאת, או בחרו אותה שוב.', 'cx.imgInherited': 'מהעמוד באנגלית',

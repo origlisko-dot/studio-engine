@@ -252,6 +252,12 @@
 .fe-story3d__still img{display:block;width:100%;height:100%;object-fit:cover}
 .fe-story3d__item .fe-story3d__card{opacity:1;max-width:none}
 .fe-story3d__offscreen{position:absolute;left:-10000px;top:0;width:960px;height:600px;overflow:hidden;visibility:hidden}
+/* v0.19 (D-060): a film rendered in Blender, on a 2D canvas; its frames are transparent around the product. */
+.fe-film{position:absolute;inset:0;display:block;width:100%;height:100%}
+/* A film's stills take the frame's shape (set from film.json) and fade out at the bottom as the film does (film.js FADE),
+   so a close-up's product dissolves instead of ending in a line. */
+.fe-story3d[data-engine=film] .fe-story3d__still{aspect-ratio:16/9}
+.fe-story3d[data-engine=film] .fe-story3d__still img{object-fit:contain;-webkit-mask-image:linear-gradient(to top,transparent,#00000028 1.5%,#00000080 3%,#000000d7 4.5%,#000 6%);mask-image:linear-gradient(to top,transparent,#00000028 1.5%,#00000080 3%,#000000d7 4.5%,#000 6%)}
 /* Inside the composer's phone preview ([data-narrow], see site.css) the window is wide but the frame is not. */
 @media (min-width:860px){
   .fe-story3d__copy:where(:not([data-narrow] *)){inset-inline-end:auto;top:0;bottom:0;width:min(46%,560px);align-content:center;padding:0 clamp(28px,5vw,72px);background:linear-gradient(to right,color-mix(in srgb,var(--fe-story-bg) 88%,transparent),transparent)}

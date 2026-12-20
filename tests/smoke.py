@@ -1,4 +1,4 @@
-"""Studio Engine v0.17 browser tests.
+"""Studio Engine v0.19 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -11,6 +11,7 @@ Nothing here deploys or contacts any external service.
 """
 import base64
 import http.server
+import json
 import os
 import re
 import socketserver
@@ -102,6 +103,33 @@ def static_checks():
     clash = {c: [s for s in sels if not re.match(r'(\.cx-preview|\.cx-frame|\.cx-panel|\.cx-stage)\b', s)] for c, sels in comp_cls.items() if c in site_cls}
     clash = {c: s for c, s in clash.items() if s}
     check('composer styles never restyle the site: a class shared with site.css appears only in rules scoped to the preview', not clash, str(clash))
+    # v0.19 (D-060): a film in the repo is whole: every frame its film.json lists, a WebP of its shape's size, with transparency.
+    films, film_bad = sorted((ROOT / 'assets/films').glob('*/film.json')), []
+    for fj in films:
+        m = json.loads(fj.read_text(encoding='utf-8'))
+        for s in m['sets'].values():
+            for f in range(m['frames']):
+                p = fj.parent / s['path'] / f"{str(f).zfill(m['digits'])}.{m['ext']}"
+                info = webp_info(p) if p.exists() else None
+                if not info or list(info[:2]) != s['size'] or not info[2]:
+                    film_bad.append(f'{p.relative_to(ROOT)}: {info}')
+    check('films: every frame each film.json lists is there, a WebP of its shape\'s size with transparency', films and not film_bad, str([f.parent.name for f in films]) + ' ' + str(film_bad[:4]))
+
+
+def webp_info(path):
+    """Width, height and transparency of a WebP file, from its header (VP8X, VP8L or VP8)."""
+    b = Path(path).read_bytes()[:40]
+    if b[:4] != b'RIFF' or b[8:12] != b'WEBP':
+        return None
+    kind = b[12:16]
+    if kind == b'VP8X':
+        return 1 + int.from_bytes(b[24:27], 'little'), 1 + int.from_bytes(b[27:30], 'little'), bool(b[20] & 0x10)
+    if kind == b'VP8L':
+        bits = int.from_bytes(b[21:25], 'little')
+        return 1 + (bits & 0x3FFF), 1 + ((bits >> 14) & 0x3FFF), bool((bits >> 28) & 1)
+    if kind == b'VP8 ':
+        return int.from_bytes(b[26:28], 'little') & 0x3FFF, int.from_bytes(b[28:30], 'little') & 0x3FFF, False
+    return None
 
 
 # ---------------------------------------------------------------- instrumentation (leak tracking)
@@ -4476,6 +4504,329 @@ def test_configurator(browser):
     lctx.close()
 
 
+# ---------------------------------------------------------------- v0.19: a film rendered in Blender (D-060)
+FILM_DIR = 'assets/films/cylinder/'
+FILM_LABEL_EN = 'A red gas cylinder, seen from above and all around, taken apart and put back together as the page scrolls'
+FILM_STATE_JS = """() => { const s = document.querySelector('#story'), i = window.__story && window.__story.info(), st = s.querySelector('.fe-story3d__stage'), cv = s.querySelector('canvas.fe-film'), ps = s.querySelector('.fe-story3d__poster');
+  return { engine: s.dataset.engine || null, mode: s.dataset.mode || null, set: s.dataset.filmSet || null, frame: s.dataset.filmFrame === undefined ? null : +s.dataset.filmFrame,
+    chapter: s.dataset.chapter === undefined ? null : +s.dataset.chapter, reason: s.dataset.fallbackReason || null, still: s.dataset.stillReason || null,
+    poster: ps ? ps.hidden : null, film: i ? i.film : null, label: st ? st.getAttribute('aria-label') : null, role: st ? st.getAttribute('role') : null,
+    canvases: s.querySelectorAll('canvas').length, hidden: cv ? cv.getAttribute('aria-hidden') : null }; }"""
+# What the film's canvas shows: the share the picture covers, where its middle is (0 left … 1 right), and a fingerprint.
+# It is read from a copy, so the film's own canvas is never read back (Chrome warns about repeated readbacks).
+FILM_PIXELS_JS = """(sel) => { const c = document.querySelector(sel || '#story canvas.fe-film'); if (!c || !c.width) return null;
+  const w = c.width, h = c.height, t = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = t.getContext('2d', { willReadFrequently: true });
+  g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, w, h).data; let n = 0, on = 0, sx = 0, sum = 0;
+  for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) { const i = (y * w + x) * 4; n++; if (d[i + 3] > 24) { on++; sx += x; } sum = (sum * 31 + d[i] + 7 * d[i + 3]) >>> 0; }
+  return { cover: Math.round(on / n * 1000) / 1000, mid: on ? Math.round(sx / on / w * 1000) / 1000 : null, sum }; }"""
+# The film's canvas at the frame's bottom edge and 12% above it, on the frame's middle column (read from a copy).
+FILM_EDGE_JS = """() => { const c = document.querySelector('#story canvas.fe-film'), i = window.__story.info().film, [x, y, fw, fh] = i.rect, k = i.dpr;
+  const t = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }), g = t.getContext('2d', { willReadFrequently: true });
+  g.drawImage(c, 0, 0); const a = (px, py) => g.getImageData(Math.floor(px * k), Math.floor(py * k), 1, 1).data[3], cx = x + fw / 2;
+  return { fade: i.fade, rect: i.rect, edge: a(cx, y + fh - 1), inner: a(cx, y + fh * 0.88) }; }"""
+FILM_PICKER_JS = """(uid) => { const sel = document.querySelector('#cx-editor [data-film]'), s = document.querySelector(`#cx-site [data-uid=${uid}] .fe-story3d`);
+  return { value: sel.value, options: [...sel.options].map((o) => [o.value, o.textContent]), label: sel.labels[0] && sel.labels[0].textContent,
+    hint: document.querySelector('#cx-editor [data-film-hint]').textContent, described: sel.getAttribute('aria-describedby') === document.querySelector('#cx-editor [data-film-hint]').id,
+    params: [...document.querySelectorAll('#cx-editor [data-param]')].map((n) => n.dataset.param), engine: s ? s.dataset.engine || null : null,
+    focus: document.activeElement === sel, status: document.getElementById('status').textContent, stored: studioComposer.site.sections.find((x) => x.uid === uid).params.film || null }; }"""
+
+
+def film_frame(m, set_name, f):
+    return f"{m['sets'][set_name]['path']}{str(f).zfill(m['digits'])}.{m['ext']}"
+
+
+def wait_js(page, js, timeout):
+    try:
+        page.wait_for_function(js, timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
+ALL_LOADED = "(i => !!i && i.loaded + i.failed === i.frames)(window.__story.info().film)"
+DRAWN = "document.querySelector('#story').dataset.filmFrame !== undefined"
+
+
+def test_film(browser):
+    import io, zipfile, tempfile, shutil
+    m = json.loads((ROOT / FILM_DIR / 'film.json').read_text(encoding='utf-8'))
+    chapters, last = [c['frame'] for c in m['chapters']], m['frames'] - 1
+    snap_js = "(()=>{const h=document.querySelector('#story'); return {children:h.children.length, cls:h.className, data:Object.keys(h.dataset).length, style:h.getAttribute('style'), canvases:document.querySelectorAll('canvas').length}})()"
+    restored = {'children': 0, 'cls': '', 'data': 0, 'style': None, 'canvases': 0}
+
+    # The story with the film, in a wide box: the chapter frames first, then the rest; the scroll picks the frame.
+    errors = []
+    ctx, page = new_page(browser, 1280, 900, errors)
+    reqs = []
+    page.on('request', lambda r: reqs.append(r.url.split(FILM_DIR, 1)[1]) if FILM_DIR in r.url else None)
+    open_page(page, 'catalog.html')
+    page.evaluate("window.studioCatalog.handles.forEach(h=>h.destroy()); document.querySelector('main').style.display='none'")
+    before = page.evaluate('__fe.snap()')
+    # The opening's frame is held back until other chapters' frames have arrived: the film must still open on it.
+    # Only its first request is held. The route stays until every frame has loaded: taking it away while frames are on
+    # their way can lose a request event in Playwright (one went missing on CI), and the count below would be short.
+    held, hold = [], '**/' + FILM_DIR + film_frame(m, 'wide', 0)
+    page.route(hold, lambda r: held.append(r) if not held else r.continue_())
+    page.evaluate(STORY_JS, [{'film': FILM_DIR}, 1100, 640, None])
+    wait_js(page, "(i => !!i && i.loaded >= 3)(window.__story && window.__story.info().film)", 30000)
+    early = page.evaluate("[document.querySelector('#story').dataset.filmFrame || null, window.__story.info().film.shown, window.__story.info().film.loaded]")
+    for r in held:
+        r.continue_()
+    wait_js(page, DRAWN, 30000)
+    s0 = page.evaluate(FILM_STATE_JS)
+    check("film: the 3D story plays the film on a 2D canvas, the wide shape in a wide box; the stage is a described image, the canvas is hidden from screen readers, and the first frame replaces the loading note: the opening's, even when other chapters' frames arrive first",
+          early[0] is None and early[1] == -1 and early[2] >= 3 and len(held) == 1
+          and s0['engine'] == 'film' and s0['mode'] == 'scroll' and s0['set'] == 'wide' and s0['frame'] == 0 and s0['poster'] is True and s0['role'] == 'img'
+          and s0['label'] == '3D product story' and s0['canvases'] == 1 and s0['hidden'] == 'true', str([early, len(held), s0]))
+    first = reqs[:1 + len(chapters)]
+    check('film: film.json is read first, then the chapter frames, before any other frame',
+          bool(first) and first[0] == 'film.json' and sorted(first[1:]) == sorted(film_frame(m, 'wide', f) for f in chapters), str(reqs[:8]))
+    wait_js(page, ALL_LOADED, 90000)
+    info = page.evaluate("window.__story.info().film")
+    page.unroute(hold)
+    check('film: then every frame of the wide shape loads, each asked for once, none failing',
+          info['loaded'] == m['frames'] and info['failed'] == 0 and info['size'] == m['sets']['wide']['size'] and len(reqs) == 1 + m['frames'] and len(set(reqs)) == len(reqs), str([info, len(reqs)]))
+    px0 = page.evaluate(FILM_PIXELS_JS)
+    seen = []
+    for frac, want in ((0.5, chapters[2]), (1, last), (0.25, chapters[1])):
+        story_scroll(page, frac)
+        wait_js(page, f"+document.querySelector('#story').dataset.filmFrame === {want}", 15000)
+        s = page.evaluate(FILM_STATE_JS)
+        seen.append([frac, s['frame'], s['chapter'], want])
+    check("film: the scroll picks the frame: half way, the third chapter's; the end, the last; a quarter, the second chapter's, each with its chapter's text",
+          [x[1] for x in seen] == [x[3] for x in seen] and [x[2] for x in seen] == [2, 4, 1], str(seen))
+    px1 = page.evaluate(FILM_PIXELS_JS)
+    check('film: the canvas shows the frame (a picture over part of it, changing with the scroll), moved beside the text: the copy is a column at the start, so the product is right of the middle',
+          bool(px0 and px1) and 0.01 < px1['cover'] < 0.9 and px1['sum'] != px0['sum'] and px1['mid'] > 0.58 and info['offset']['x'] > 0, str([px0, px1, info['offset']]))
+    # The close-up (the fourth chapter) cuts the product at the frame's bottom edge, which lies inside this box.
+    story_scroll(page, 0.75)
+    wait_js(page, f"+document.querySelector('#story').dataset.filmFrame === {chapters[3]}", 15000)
+    fe = page.evaluate(FILM_EDGE_JS)
+    check("film: the frame's edges that lie inside the box fade out (here the top, the bottom and the left, as the frame is moved right), so the close-up's product dissolves at the bottom instead of ending in a line",
+          fe['fade'] == ['top', 'bottom', 'left'] and fe['edge'] < 25 and fe['inner'] > 230, str(fe))
+    # A box turned taller than wide switches to the tall shape.
+    page.evaluate("document.querySelector('.storyhost-wrap').style.cssText += ';width:520px;height:820px'")
+    switched = wait_js(page, "document.querySelector('#story').dataset.filmSet === 'tall' && (i => i.set === 'tall' && i.shown >= 0)(window.__story.info().film)", 30000)
+    wait_js(page, ALL_LOADED, 90000)
+    tall = page.evaluate("window.__story.info().film")
+    check('film: a box turned taller than wide switches to the tall shape and shows its frames', switched and tall['size'] == m['sets']['tall']['size'] and tall['failed'] == 0, str(tall))
+    page.evaluate("window.__story.destroy(); window.__story.destroy()")
+    left = page.evaluate(snap_js)
+    page.evaluate("document.querySelectorAll('.storyhost-wrap').forEach(n=>n.remove())")
+    page.wait_for_timeout(150)
+    after = page.evaluate('__fe.snap()')
+    check('film: destroy() restores the host and removes the canvas, and leaves listeners, frame callbacks, observers and timers as they were',
+          left == restored and after == before, str([left, before, after]))
+    # Right to left: the copy column is on the right, so the product moves left.
+    page.evaluate(STORY_JS, [{'film': FILM_DIR}, 1100, 640, 'rtl'])
+    wait_js(page, ALL_LOADED, 90000)
+    story_scroll(page, 0.25)
+    wait_js(page, f"+document.querySelector('#story').dataset.filmFrame === {chapters[1]}", 15000)
+    pr = page.evaluate(FILM_PIXELS_JS)
+    check('film, right to left: the copy column is on the right, so the product is left of the middle', bool(pr) and pr['mid'] < 0.42, str(pr))
+    page.evaluate("window.__story.destroy()")
+    # Destroyed while loading: nothing more is asked for, and the frames on their way are cancelled.
+    n0 = len(reqs)
+    page.evaluate(STORY_JS, [{'film': FILM_DIR}, 1100, 640, None])
+    wait_js(page, DRAWN, 30000)
+    page.evaluate("window.__story.destroy()")
+    n1 = len(reqs)
+    page.wait_for_timeout(800)
+    n2 = len(reqs)
+    cancelled = [e for e in errors if e.startswith('requestfailed:')]
+    check('film: destroyed while loading, it stops: no frame is asked for after that, and only frames on their way are cancelled',
+          n2 == n1 and n1 - n0 < 1 + m['frames'] and all(FILM_DIR in e for e in cancelled), str([n0, n1, n2, cancelled[:3]]))
+    errors[:] = [e for e in errors if not (e.startswith('requestfailed:') and FILM_DIR in e)]
+    # A film that is not there: the chapters as text.
+    page.evaluate(STORY_JS, [{'film': 'assets/films/no-such-film/'}, 900, 600, None])
+    wait_js(page, "document.querySelector('#story').dataset.fallbackReason === 'film-unavailable'", 15000)
+    sm = page.evaluate(FILM_STATE_JS)
+    check('film: a film that is not there gives the chapters as text, with the reason',
+          sm['mode'] == 'text' and sm['engine'] == 'none' and sm['reason'] == 'film-unavailable' and page.locator('#story .fe-story3d__item').count() == 5 and sm['canvases'] == 0, str(sm))
+    page.evaluate("window.__story.destroy()")
+    errors[:] = [e for e in errors if 'no-such-film' not in e and 'status of 404' not in e]
+    check('film: no console errors or failed requests', not errors, str(errors[:5]))
+    ctx.close()
+
+    # A phone held upright: the tall shape, centred, with the text below it.
+    errors = []
+    ctx, page = new_page(browser, 390, 844, errors)
+    open_page(page, 'catalog.html?dir=rtl')
+    page.evaluate("window.studioCatalog.handles.forEach(h=>h.destroy()); document.querySelector('main').style.display='none'")
+    page.evaluate(STORY_JS, [{'film': FILM_DIR}, 390, 700, 'rtl'])
+    wait_js(page, ALL_LOADED, 90000)
+    wait_js(page, DRAWN, 15000)
+    sp, pp = page.evaluate(FILM_STATE_JS), page.evaluate(FILM_PIXELS_JS)
+    check('film, phone: the tall shape, centred (the text is under it), every frame loaded; it fills the width, so only its top and bottom edges fade',
+          sp['set'] == 'tall' and sp['film']['offset'] == {'x': 0, 'y': 0} and sp['film']['loaded'] == m['frames'] and bool(pp) and 0.4 < pp['mid'] < 0.6
+          and sp['film']['fade'] == ['top', 'bottom'], str([sp['film'], pp]))
+    page.evaluate("window.__story.destroy()")
+    check('film, phone: no console errors or failed requests', not errors, str(errors[:5]))
+    ctx.close()
+
+    # Less motion asked for: the chapter frames as stills, nothing else of the film.
+    errors = []
+    ctx, page = new_page(browser, 1280, 900, errors)
+    reqs = []
+    page.on('request', lambda r: reqs.append(r.url.split(FILM_DIR, 1)[1]) if FILM_DIR in r.url else None)
+    open_page(page, 'catalog.html')
+    page.evaluate("window.studioCatalog.handles.forEach(h=>h.destroy())")
+    set_reduced(page, True)
+    page.evaluate(STORY_JS, [{'film': FILM_DIR}, 1000, 640, None])
+    wait_js(page, "document.querySelector('#story').dataset.stills === '5'", 15000)
+    page.evaluate("document.querySelectorAll('#story .fe-story3d__still img').forEach((i) => { i.loading = 'eager'; })")
+    wait_js(page, "[...document.querySelectorAll('#story .fe-story3d__still img')].every((i) => i.complete && i.naturalWidth > 0)", 20000)
+    st = page.evaluate("(dir) => [...document.querySelectorAll('#story .fe-story3d__still img')].map((i) => [i.getAttribute('src').split(dir)[1], i.alt, i.naturalWidth > 0])", FILM_DIR)
+    sr = page.evaluate(FILM_STATE_JS)
+    ratios = page.evaluate("[...document.querySelectorAll('#story .fe-story3d__still')].map((f) => { const r = f.getBoundingClientRect(); return r.width / r.height; })")
+    masks = page.evaluate("[...document.querySelectorAll('#story .fe-story3d__still img')].map((i) => { const s = getComputedStyle(i); return (s.maskImage || s.webkitMaskImage || '').startsWith('linear-gradient'); })")
+    shape = m['sets']['wide']['size'][0] / m['sets']['wide']['size'][1]
+    check("film, reduced motion: the chapters as a list with the film's chapter frames as pictures, each described, in cards of the frame's shape, fading out at the bottom; no canvas",
+          sr['mode'] == 'stills' and sr['engine'] == 'film' and sr['canvases'] == 0 and [x[0] for x in st] == [film_frame(m, 'wide', f) for f in chapters]
+          and st[0][1].startswith('Still of chapter 1:') and all(x[2] for x in st) and len(ratios) == 5 and all(abs(r - shape) < 0.02 for r in ratios) and masks == [True] * 5, str([sr, st, ratios, masks]))
+    check('film, reduced motion: only film.json and the chapter frames are asked for', sorted(reqs) == sorted(['film.json'] + [film_frame(m, 'wide', f) for f in chapters]), str(reqs[:8]))
+    page.evaluate("window.__story.destroy()")
+    page.evaluate(STORY_JS, [{'film': FILM_DIR}, 1000, 640, None])
+    wait_js(page, "document.querySelector('#story').dataset.stills === '5'", 15000)
+    lazy = page.evaluate("[...document.querySelectorAll('#story .fe-story3d__still img')].map((i) => i.getAttribute('loading'))")
+    check('film, reduced motion: the pictures load as they come near (lazy)', lazy == ['lazy'] * 5, str(lazy))
+    set_reduced(page, False)
+    wait_js(page, DRAWN, 30000)
+    check('film: turning reduced motion off plays the film again', page.evaluate(FILM_STATE_JS)['mode'] == 'scroll', str(page.evaluate(FILM_STATE_JS)))
+    wait_js(page, ALL_LOADED, 90000)
+    page.evaluate("window.__story.destroy()")
+    # The list is rebuilt when motion is allowed again, which cancels pictures still on their way.
+    errors[:] = [e for e in errors if not (e.startswith('requestfailed:') and FILM_DIR in e)]
+    check('film, reduced motion: no console errors or failed requests', not errors, str(errors[:5]))
+    ctx.close()
+
+    # Save-Data: a film weighs megabytes, so its chapter frames are shown instead.
+    errors = []
+    ctx, page = new_page(browser, 1280, 900, errors)
+    ctx.add_init_script("Object.defineProperty(Navigator.prototype, 'connection', { configurable: true, get: () => ({ saveData: true, effectiveType: '4g', addEventListener() {}, removeEventListener() {} }) });")
+    open_page(page, 'catalog.html')
+    page.evaluate("window.studioCatalog.handles.forEach(h=>h.destroy())")
+    page.evaluate(STORY_JS, [{'film': FILM_DIR}, 1000, 640, None])
+    wait_js(page, "document.querySelector('#story').dataset.stills === '5'", 15000)
+    sd = page.evaluate(FILM_STATE_JS)
+    check('film, Save-Data on: the chapter frames as stills instead of the film, with the reason', sd['mode'] == 'stills' and sd['still'] == 'save-data' and sd['canvases'] == 0, str(sd))
+    page.evaluate("document.querySelectorAll('#story .fe-story3d__still img').forEach((i) => { i.loading = 'eager'; })")
+    wait_js(page, "[...document.querySelectorAll('#story .fe-story3d__still img')].every((i) => i.complete)", 20000)
+    page.evaluate("window.__story.destroy()")
+    check('film, Save-Data: no console errors or failed requests', not errors, str(errors[:5]))
+    ctx.close()
+
+    # The composer: "What the scroll moves" in the 3D story's editor.
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    uid = page.evaluate("studioComposer.site.sections.find((s) => s.type === 'story').uid")
+    page.evaluate(f"studioComposer.select('{uid}')")
+    page.wait_for_selector('#cx-editor [data-film]', timeout=10000)
+    c0, a0 = page.evaluate(FILM_PICKER_JS, uid), page.evaluate(AUDIT_JS)['by']
+    check('composer: the 3D story offers "What the scroll moves": the live 3D view (chosen) or the film, labelled and described; the live view\'s settings are offered',
+          c0['label'] == 'What the scroll moves' and c0['value'] == '' and c0['options'] == [['', 'A live 3D view, drawn in the browser'], ['cylinder', 'Gas cylinder: a film rendered in Blender']]
+          and c0['described'] and c0['hint'].startswith("Drawn on the visitor's device") and all(k in c0['params'] for k in ('shape', 'color', 'quality')), str(c0))
+    page.locator('#cx-editor [data-film]').select_option('cylinder')
+    wait_js(page, f"(document.querySelector('#cx-site [data-uid={uid}] .fe-story3d') || {{dataset: {{}}}}).dataset.engine === 'film'", 20000)
+    wait_js(page, "document.querySelector('#cx-editor [data-film-hint]').textContent.includes('frames')", 10000)
+    c1, a1 = page.evaluate(FILM_PICKER_JS, uid), page.evaluate(AUDIT_JS)['by']
+    check('composer: choosing the film plays it in the preview, keeps the focus on the choice, says so, and hides the settings that do not apply (shape, colour, quality)',
+          c1['value'] == 'cylinder' and c1['stored'] == 'cylinder' and c1['engine'] == 'film' and c1['focus'] and c1['status'] == 'The 3D story now shows: Gas cylinder: a film rendered in Blender.'
+          and not any(k in c1['params'] for k in ('shape', 'color', 'quality')) and 'chapterLength' in c1['params'], str(c1))
+    mb = lambda s: f"{m['sets'][s]['bytes'] / 1048576:.1f} MB"
+    check("composer: the line under the choice gives the film's frames and weight, from its own film.json",
+          f"{m['frames']} frames: about {mb('wide')} on a wide screen, {mb('tall')[:-3]} MB on a phone" in c1['hint'] and f"only its {len(chapters)} chapter pictures load" in c1['hint'], c1['hint'])
+    check('composer: the quality check does not count a story with a film as a 3D view, and says how a film loads',
+          '2 3D section(s)' in json.dumps(a0['webgl']) and '1 3D section(s)' in json.dumps(a1['webgl']) and 'engine-film' in a1 and 'engine-film' not in a0, str([a0['webgl'], a1['webgl'], 'engine-film' in a1]))
+    page.locator('#cx-editor [data-copy=chapters][data-lang=en]').fill(json.dumps([{'title': 'One', 'body': 'Sample copy.'}, {'title': 'Two', 'body': 'Sample copy.'}, {'title': 'Three', 'body': 'Sample copy.'}]))
+    mismatch = wait_js(page, "document.querySelector('#cx-editor [data-film-hint]').textContent.includes('this story has 3 chapters')", 10000)
+    check('composer: with a different number of chapters, the line says the text is spread over the film, while typing', mismatch, page.evaluate("document.querySelector('#cx-editor [data-film-hint]').textContent"))
+    # A site from a link or a file may name any film; the link's check keeps these names (they resolve on this origin).
+    odd = page.evaluate("""async () => { const s = await import('/src/composer/sections.js'), sh = await import('/src/composer/share.js');
+      const names = ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'assets/films/cylinder/'];
+      const site = sh.validateSite({ sections: names.map((n, i) => ({ type: 'story', uid: 'f' + i, copy: {}, params: { film: n } })) });
+      return names.map((n, i) => { const p = site.sections[i].params; let out;
+        try { out = s.SECTION_TYPES.story.toParams({}, p, 'en'); } catch (e) { out = { error: String(e) }; }
+        return [n, p.film === n, s.filmOf(n), out.film, out.label || out.error, s.SECTION_TYPES.story.hideParams(p).length]; }); }""")
+    check("composer: a film named by a link or a file must be one of the films; a name every object inherits (constructor, toString, __proto__) or a folder is not one, and the story keeps its live view",
+          all(r[1] and r[2] is None and r[3] == '' and r[4] == '3D product story' and r[5] == 0 for r in odd), str(odd))
+    # Only the story: the exported page has nothing else that moves in 3D.
+    page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (s.type !== 'story') studioComposer.remove(s.uid); })()")
+    with page.expect_download(timeout=300000) as dl:
+        page.locator('#cx-export').click()
+    z = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    names = z.namelist()
+    shipped = sorted(n.split('studio-site/' + FILM_DIR, 1)[1] for n in names if n.startswith('studio-site/' + FILM_DIR))
+    want_files = sorted(['film.json'] + [film_frame(m, s, f) for s in m['sets'] for f in range(m['frames'])])
+    check('export: the film is shipped whole (film.json and every frame of both shapes), with its module, and the README says what it is',
+          shipped == want_files and 'studio-site/src/render/film.js' in names and 'rendered in Blender' in z.read('studio-site/README.txt').decode() and not zip_relative_imports_ok(z, 'studio-site/'),
+          str([len(shipped), len(want_files)]))
+    # Typing and choosing rebuild the preview's story, which cancels the frames still on their way.
+    errors[:] = [e for e in errors if not (e.startswith('requestfailed:') and FILM_DIR in e)]
+    check('composer, film: no console errors or failed requests', not errors, str(errors[:5]))
+    tmp = tempfile.mkdtemp(prefix='studio-film-'); z.extractall(tmp)
+    root = Path(tmp) / 'studio-site'
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(root), **k)
+
+        def log_message(self, *a):
+            pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    ctx.close()
+    for reduced in (False, True):
+        serrors, sreqs = [], []
+        sctx, sp = new_page(browser, 1440, 900, serrors, **({'reduced_motion': 'reduce'} if reduced else {}))
+        sp.on('request', lambda r: sreqs.append(r.url))
+        sp.goto(url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=45000)
+        sp.locator('.cx-sec--story').scroll_into_view_if_needed()
+        if reduced:
+            ok = wait_js(sp, "(s => !!s && s.dataset.stills === '3')(document.querySelector('.cx-sec--story .fe-story3d'))", 30000)
+            sp.evaluate("document.querySelectorAll('.cx-sec--story img').forEach((i) => { i.loading = 'eager'; })")
+            ok = ok and wait_js(sp, "[...document.querySelectorAll('.cx-sec--story .fe-story3d__still img')].every((i) => i.complete && i.naturalWidth > 0)", 30000)
+        else:
+            ok = wait_js(sp, "(s => !!s && s.dataset.filmFrame !== undefined)(document.querySelector('.cx-sec--story .fe-story3d'))", 30000)
+            # Three chapters over a film of five parts: spread evenly, so half way is the film's middle frame (±1 for rounding).
+            sp.evaluate("(() => { const s = document.querySelector('.cx-sec--story .fe-story3d'), r = s.getBoundingClientRect(); scrollTo(0, scrollY + r.top + (r.height - innerHeight) / 2); })()")
+            ok = ok and wait_js(sp, f"Math.abs(document.querySelector('.cx-sec--story .fe-story3d').dataset.filmFrame - {last / 2}) <= 1", 15000)
+        three = [u for u in sreqs if 'three.module' in u or '/render/stage.js' in u]
+        ex = sp.evaluate("(() => { const s = document.querySelector('.cx-sec--story .fe-story3d'); return s && { engine: s.dataset.engine, mode: s.dataset.mode, frame: s.dataset.filmFrame, label: (s.querySelector('.fe-story3d__stage') || { getAttribute: () => null }).getAttribute('aria-label') }; })()")
+        if reduced:
+            check('exported site, reduced motion: the film\'s chapter frames as pictures, and no 3D code is loaded', ok and ex['mode'] == 'stills' and not three, str([ex, three[:2]]))
+        else:
+            check("exported site: the film plays with the page's scroll (half way through the story, the film's middle frame), the stage is named by the film's description, and no 3D code is loaded",
+                  ok and ex['engine'] == 'film' and ex['label'] == FILM_LABEL_EN and not three, str([ex, three[:2]]))
+        sp.wait_for_timeout(300)
+        serrors[:] = [e for e in serrors if not (e.startswith('requestfailed:') and FILM_DIR in e)]
+        check(f"exported site{', reduced motion' if reduced else ''}: no console errors, no failed requests", not serrors, str(serrors[:4]))
+        sctx.close()
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+    # The film choice in Hebrew.
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    open_page(page, 'composer.html?dir=rtl')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html?dir=rtl')
+    uid = page.evaluate("studioComposer.site.sections.find((s) => s.type === 'story').uid")
+    page.evaluate(f"studioComposer.select('{uid}')")
+    page.wait_for_selector('#cx-editor [data-film]', timeout=10000)
+    page.locator('#cx-editor [data-film]').select_option('cylinder')
+    wait_js(page, "document.querySelector('#cx-editor [data-film-hint]').textContent.includes('פריימים')", 10000)
+    ch = page.evaluate(FILM_PICKER_JS, uid)
+    check('composer in Hebrew: the film choice, its options and the line under it are in Hebrew',
+          ch['label'] == 'מה זז בגלילה' and [o[1] for o in ch['options']] == ['תצוגת תלת-ממד חיה, שמצוירת בדפדפן', 'בלון גז: סרט שרונדר בבלנדר'] and f"{m['frames']} פריימים" in ch['hint'] and ch['status'].startswith('סיפור התלת-ממד מציג עכשיו'), str(ch))
+    wait_js(page, f"(document.querySelector('#cx-site [data-uid={uid}] .fe-story3d') || {{dataset: {{}}}}).dataset.filmFrame !== undefined", 30000)
+    page.wait_for_timeout(300)
+    errors[:] = [e for e in errors if not (e.startswith('requestfailed:') and FILM_DIR in e)]
+    check('composer in Hebrew, film: no console errors', not errors, str(errors[:5]))
+    ctx.close()
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -4497,7 +4848,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

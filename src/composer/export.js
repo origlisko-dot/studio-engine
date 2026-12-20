@@ -1,8 +1,9 @@
 // "Export site": turns a composed site into a standalone static folder (as a ZIP) that runs
 // from any static file server. Files are fetched from the running Studio Engine origin and
 // the module graph is crawled so only what the chosen sections need is included.
-import { SECTION_TYPES } from './sections.js';
+import { SECTION_TYPES, filmOf } from './sections.js';
 import { zipFiles } from './zip.js';
+import { checkFilm, filmFiles } from '../render/film.js';
 import { copyOf, renderStatic, telDigits, EMAIL_RE, businessValue, siteVars } from './render.js';
 import { motionOf } from './look.js';
 import { inkOn, parseColor } from './color.js';
@@ -156,7 +157,7 @@ then open http://localhost:8000/
 
 Opening index.html directly (file://) does not work: browsers block ES modules there.
 There is no build step and no network dependency; ${files.some((f) => f.startsWith('vendor/three/')) ? 'Three.js (MIT, see vendor/three/LICENSE) is included for the 3D sections.' : 'no third-party code is included.'}
-${files.some((f) => f.startsWith('vendor/fonts/')) ? 'The fonts in vendor/fonts/ are under the SIL Open Font License 1.1; each licence is the -OFL.txt file next to its font.\n' : ''}
+${files.some((f) => f.startsWith('vendor/fonts/')) ? 'The fonts in vendor/fonts/ are under the SIL Open Font License 1.1; each licence is the -OFL.txt file next to its font.\n' : ''}${files.some((f) => f.startsWith('assets/films/')) ? 'assets/films/ holds a film rendered in Blender by Studio Engine (tools/blender/build_film.py): original work, with no third-party models, textures or HDRIs.\n' : ''}
 ${files.includes('accessibility-report.html') ? `
 accessibility-report.html is the quality check of this page at export time (automated checks
 against SI 5568 level AA, plus the checks a person still has to do). It is evidence for a review,
@@ -208,6 +209,17 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
     if (u.origin !== root.origin || !u.pathname.startsWith(root.pathname)) continue;
     let path; try { path = decodeURIComponent(u.pathname.slice(root.pathname.length)); } catch { continue; }
     if (path && !path.split('/').some((seg) => !seg || seg === '.' || seg === '..' || /[\\:]/.test(seg))) files.set(path, await get(path));
+  }
+  // A film chosen in a 3D story (D-060) is shipped whole, at the same place below the site folder: its
+  // film.json and every frame of both shapes, listed from that film.json.
+  for (const id of new Set(every.filter((s) => s.type === 'story' && s.params && filmOf(s.params.film)).map((s) => s.params.film))) {
+    const dir = filmOf(id).src, manifest = await get(`${dir}film.json`);
+    files.set(`${dir}film.json`, manifest);
+    const names = filmFiles(checkFilm(JSON.parse(dec.decode(manifest))));
+    for (let i = 0; i < names.length; i += 8) {
+      const batch = names.slice(i, i + 8), data = await Promise.all(batch.map((n) => get(dir + n)));
+      batch.forEach((n, k) => files.set(dir + n, data[k]));
+    }
   }
   // Posters ride along in the page data, so the exported page can paint an image before any 3D code.
   const ok = (p) => p && /^assets\/poster-[\w-]+\.(webp|jpg|png)$/.test(p.name) && p.data && p.data.length;

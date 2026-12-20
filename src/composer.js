@@ -2,7 +2,7 @@
 // and component params, preview live, and export a standalone static site as a ZIP.
 // v0.9 (D-040): a site can have several pages; the composer edits one page at a time.
 import { registry } from './composer/registry-lite.js';
-import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES } from './composer/sections.js';
+import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES, FILMS, filmOf } from './composer/sections.js';
 import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue, markPieces, enterNow, sectionLook, splitTitle, unsplitTitle, syncProgress } from './composer/render.js';
 import { lookFields, lookOptions, motionOf, progressOf, autoEnter, autoTitle, autoScroll } from './composer/look.js';
 import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
@@ -858,8 +858,9 @@ function paramsEditor(sec) {
   const box = h('div', { class: 'cx-group' }, h('div', { class: 'cx-grouphead' }, h('h3', {}, T('cx.params')), h('code', {}, meta.id)));
   sec.params = sec.params || {};
   const effective = { ...Object.fromEntries(meta.params.map((s) => [s.name, s.default])), ...def.toParams(copyOf(sec, site.lang, site.business), sec.params, site.lang) };
+  const hidden = def.hideParams ? def.hideParams(sec.params) : [];
   for (const s of meta.params) {
-    if (s.kind === 'function' || def.copyParams.includes(s.name) || s.kind === 'array' || s.kind === 'object') continue;
+    if (s.kind === 'function' || def.copyParams.includes(s.name) || hidden.includes(s.name) || s.kind === 'array' || s.kind === 'object') continue;
     const id = `cx-p-${sec.uid}-${s.name}`;
     const v = effective[s.name];
     let ctrl;
@@ -899,6 +900,56 @@ function heroSwitch(sec) {
   const b = h('button', { type: 'button', class: 'cx-btn', 'data-hero-switch': '' }, T(photo ? 'cx.heroUse3d' : 'cx.heroUsePhoto'));
   b.addEventListener('click', () => switchHero(sec));
   return h('div', { class: 'cx-group cx-heroswitch' }, h('p', { class: 'cx-muted' }, T(photo ? 'cx.heroIsPhoto' : 'cx.heroIs3d')), b);
+}
+
+// ------------------------------------------------------------------ the 3D story: live 3D or a film (D-060)
+const fillIn = (s, o) => String(s).replace(/\{(\w+)\}/g, (_, k) => (o[k] ?? ''));
+const filmJson = new Map(); // film id → its film.json, read once
+function readFilm(key) {
+  if (!filmJson.has(key)) {
+    const p = fetch(new URL('film.json', new URL(filmOf(key).src, location.href)).href).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+    filmJson.set(key, p); p.catch(() => filmJson.delete(key));
+  }
+  return filmJson.get(key);
+}
+/**
+ * What a 3D story shows as the page scrolls: its live 3D view, or a film rendered in Blender (FILMS). The line
+ * under the choice gives the film's frames and weight, from its own film.json, and says when the story's
+ * chapters do not match the film's parts; refresh() updates it while the chapters are typed.
+ */
+function filmPicker(sec) {
+  const id = `cx-film-${sec.uid}`, hint = h('p', { class: 'cx-muted', id: `${id}-hint`, 'data-film-hint': '' });
+  const sel = h('select', { id, 'data-film': '', 'aria-describedby': hint.id }, h('option', { value: '' }, T('cx.filmLive')),
+    ...Object.entries(FILMS).map(([k, f]) => h('option', { value: k }, f.name[L() === 'he' ? 1 : 0])));
+  sel.value = filmOf(sec.params && sec.params.film) ? sec.params.film : '';
+  const describe = () => {
+    const key = sel.value;
+    if (!filmOf(key)) { setNote(hint, T('cx.filmLiveHint')); return; }
+    if (!hint.textContent) setNote(hint, T('cx.filmHint'));
+    readFilm(key).then((m) => {
+      if (sel.value !== key || !sel.isConnected) return;
+      const mb = (set) => (m.sets && m.sets[set] ? (m.sets[set].bytes / 1048576).toFixed(1) : '?');
+      const parts = Array.isArray(m.chapters) ? m.chapters.length : 0;
+      const c = copyOf(sec, editLang, site.business), def = registry.story3d.params.find((s) => s.name === 'chapters').default;
+      const story = (Array.isArray(c.chapters) && c.chapters.length ? c.chapters : def).length;
+      const lines = [T('cx.filmHint'), fillIn(T('cx.filmSize'), { frames: m.frames, wide: mb('wide'), tall: mb('tall'), chapters: parts })];
+      if (parts && story !== parts) lines.push(fillIn(T('cx.filmChapters'), { film: parts, story }));
+      setNote(hint, lines.join(' '));
+    }, () => setNote(hint, T('cx.filmHint')));
+  };
+  sel.addEventListener('change', () => {
+    sec.params = sec.params || {};
+    if (sel.value) sec.params.film = sel.value; else delete sec.params.film;
+    changed(sec.uid, true);
+    // The settings below change with the choice (a film has no shape or colour to set).
+    renderEditor();
+    const n = document.getElementById(id); if (n) n.focus();
+    page.report(fillIn(T('cx.filmTo'), { name: sel.selectedOptions[0].textContent }));
+  });
+  describe();
+  const group = h('div', { class: 'cx-group cx-film' }, field(T('cx.film'), sel, id), hint);
+  group.refresh = describe;
+  return group;
 }
 
 // ------------------------------------------------------------------ look and motion (D-056, D-057)
@@ -1029,7 +1080,12 @@ function renderEditor() {
   if (!sec) { box.append(h('p', { class: 'cx-muted' }, T('cx.none'))); return; }
   box.append(h('h2', { class: 'cx-edtitle' }, secLabel(sec)));
   if (HERO_TYPES.includes(sec.type)) box.append(heroSwitch(sec));
-  box.append(reviewPanel(sec), copyEditor(sec));
+  const filmBox = sec.type === 'story' ? filmPicker(sec) : null;
+  if (filmBox) box.append(filmBox);
+  const copyBox = copyEditor(sec);
+  box.append(reviewPanel(sec), copyBox);
+  // Typing the story's chapters updates the line under the film choice (how they match the film's parts).
+  if (filmBox) copyBox.addEventListener('input', (e) => { if (e.target.dataset && e.target.dataset.copy === 'chapters') filmBox.refresh(); });
   const le = lookEditor(sec); if (le) box.append(le);
   const pe = paramsEditor(sec); if (pe) box.append(pe);
 }

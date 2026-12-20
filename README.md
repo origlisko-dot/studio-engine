@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.18
+# FORM / Studio Engine v0.19
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -80,10 +80,28 @@ Use Python 3 with Playwright and a Chromium: `pip install playwright` then `play
 ```sh
 blender -b -P tools/blender/build_product.py -- --product cylinder --out renders --glb assets/models/gas-cylinder.glb --samples 128 --res 1600x1200 --views hero,front,close --turntable 24
 blender -b -P tools/blender/build_product.py -- --product bottle --out renders --samples 160 --views hero,close
+blender -b --factory-startup -P tools/blender/build_film.py -- --out assets/films/cylinder
+blender -b --factory-startup -P tools/blender/build_film.py -- --out renders/film-test --frames 5 --samples 8 --sets wide
 ```
-This needs Blender 4.x (tested with 4.5 LTS, CPU). It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it.
+This needs Blender 4.x (tested with 4.5 LTS, CPU); `build_film.py` was made and tested with Blender 5.3.0 only. It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it. `build_film.py` renders the scroll film of D-060: 120 frames in two shapes, which took 6.6 hours on a 4-core laptop with no graphics card that Cycles can use (about 2¼ minutes a wide frame and 1 minute a tall one). `--frames 5` renders one frame per chapter for a quick look. A stopped run goes on where it stopped.
 
 ## Status / limitations
+v0.19 adds 3D that moves with the scroll, as a film rendered in Blender (D-060):
+- **The film:** a gas cylinder that the camera comes down to, circles, takes apart and puts back together, every frame rendered in Cycles (`tools/blender/build_film.py`). It is transparent around the product, so the site's background shows, in a wide shape and a tall one for phones held upright.
+- **In the 3D story:** the scroll picks the frame, on a 2D canvas, with no Three.js and no WebGL. The chapter frames load first, then the rest, nearest first. On wide screens the product moves beside the text.
+- **In the composer:** "What the scroll moves" in the 3D story's editor: the live 3D view or the film, with the film's frames and weight under the choice.
+- **Accessibility and data:** with reduced motion or Save-Data the chapters are a list with the chapter frames as described pictures, and the film is not downloaded. A film that does not load leaves the chapters as text.
+- **Weight:** 4.1 MB on a wide screen, 4.8 MB on a phone, loaded only when the section comes near. The export ships both shapes.
+- **Open:** the two Blender scripts use Blender's Python API, which Blender's FAQ ties to the GPL when they are published; the owner decides their licence (D-060).
+
+בעברית: גרסה 0.19 מוסיפה תלת-ממד שזז בגלילה, כסרט שרונדר בבלנדר:
+- הסרט: בלון גז שהמצלמה יורדת אליו, מקיפה אותו, מפרקת ומחברת אותו בחזרה. כל פריים רונדר ב-Cycles. הרקע שקוף, כך שרואים את הרקע של האתר, ויש צורה רחבה וצורה גבוהה לטלפון שמוחזק לאורך.
+- בסיפור התלת-ממד הגלילה בוחרת את הפריים, על קנבס דו-ממדי, בלי Three.js ובלי WebGL. פריימי הפרקים נטענים קודם, ואחריהם השאר, הקרובים קודם. במסך רחב המוצר זז לצד הטקסט.
+- בעורך: "מה זז בגלילה" בסיפור התלת-ממד, תצוגת תלת-ממד חיה או הסרט, ומתחת לבחירה מספר הפריימים והמשקל של הסרט.
+- נגישות ונתונים: למי שביקש פחות תנועה או חיסכון בנתונים, הפרקים מוצגים כרשימה עם תמונת הפרק ותיאור שלה, והסרט לא יורד. אם הסרט לא נטען, הפרקים מוצגים כטקסט.
+- משקל: 4.1 מגה-בייט במסך רחב, 4.8 מגה-בייט בטלפון, ורק כשמגיעים קרוב למקטע. הייצוא כולל את שתי הצורות.
+- פתוח להחלטה: שני הסקריפטים של בלנדר משתמשים בממשק הפייתון של בלנדר, ולפי השאלות הנפוצות של בלנדר הם צריכים להיות ברישיון GPL כשמפרסמים אותם; הבעלים מחליט על הרישיון שלהם (D-060).
+
 v0.18 adds motion graphics, built without animation libraries (D-058, D-059):
 - **Headings that enter:** word by word, letter by letter (a Hebrew letter keeps its vowel points) or rising from behind a line. Word by word is automatic when the site's motion is lively. Screen readers always get the whole heading.
 - **On scroll:** photos in depth or settling into place, the opening photo growing, big headings gliding toward where reading starts. CSS scroll-driven animations, no script; where the browser does not run them, nothing moves.

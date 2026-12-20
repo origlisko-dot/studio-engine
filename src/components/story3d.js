@@ -6,8 +6,13 @@
 // Reduced motion: no scrubbing. Each chapter is rendered once to a still image and the
 // chapters are shown as a plain vertical list (image + text). Without Three.js / WebGL 2 the
 // same list is shown without images. See docs/decisions.md D-024..D-026.
+//
+// v0.19 (D-060): with `film`, the stage shows a film rendered in Blender instead (src/render/film.js):
+// the scroll picks its frame, on a 2D canvas, and no Three.js is loaded. Its chapter frames are the
+// stills under reduced motion, and with Save-Data on, since a film weighs megabytes.
 import { createComponent, createRenderLoop, createScope, motion, coarsePointer, h } from '../core.js';
 import { createTimeline, linkScroll, scrollParent } from '../core/timeline.js';
+import { loadFilm, createFilmPlayer, frameAt, frameUrl } from '../render/film.js';
 
 const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|basic render/i; // same list as studio3d
 
@@ -37,6 +42,7 @@ const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|basic render/i; // s
  * @property {string} sampleLabel     Badge shown on the stage; keep it while the copy is sample copy ('' hides it).
  * @property {Object} ui              UI strings: loading, nav, chapter, still.
  * @property {string} engine          'auto' | 'text' — 'text' skips WebGL and shows the chapter list.
+ * @property {string} film            Folder of a film rendered in Blender (tools/blender/build_film.py); '' = the live 3D view.
  * @property {Function} onChapter     Called with (index, chapter) when the active chapter changes.
  */
 
@@ -58,11 +64,11 @@ export const meta = {
   id: 'form/story3d',
   key: 'story3d',
   rootClass: 'fe-story3d',
-  technology: 'Scroll-linked timeline (src/core/timeline.js) driving the vendored Three.js studio stage: keyframed spherical camera path, exploded parts, per-chapter lighting (cached PMREM environments) and materials',
-  interaction: 'Page (or container) scroll scrubs the camera through chapters with optional inertia; chapter dots jump to a chapter; text overlays cross-fade per chapter',
-  fallback: 'Reduced motion → one rendered still per chapter in a vertical list; no Three.js / WebGL 2 (or engine:"text") → the same list without images',
-  cleanup: 'Scroll/resize listeners, render loop, IntersectionObserver, ResizeObserver, motion subscription, still-image object URLs; disposes every GPU resource and the WebGL context',
-  limitation: 'Lighting and material switch at the chapter midpoint (they are not blended); exploded view moves only multi-part shapes (cylinder, bottle); stills are rendered on the client, so reduced-motion users still download Three.js',
+  technology: 'Scroll-linked timeline (src/core/timeline.js) driving the vendored Three.js studio stage: keyframed spherical camera path, exploded parts, per-chapter lighting (cached PMREM environments) and materials. Or (film) a frame sequence rendered in Blender, drawn on a 2D canvas (src/render/film.js)',
+  interaction: 'Page (or container) scroll scrubs the camera (or the film) through chapters with optional inertia; chapter dots jump to a chapter; text overlays cross-fade per chapter',
+  fallback: 'Reduced motion → one still per chapter in a vertical list (a film: its chapter frames, also with Save-Data on); no Three.js / WebGL 2, a film that does not load, or engine:"text" → the same list without images',
+  cleanup: 'Scroll/resize listeners, render loop, IntersectionObserver, ResizeObserver, motion subscription, still-image object URLs; disposes every GPU resource and the WebGL context; a film: aborts its manifest request and pending frames, and empties its canvas',
+  limitation: 'Lighting and material switch at the chapter midpoint (they are not blended); exploded view moves only multi-part shapes (cylinder, bottle); live stills are rendered on the client, so reduced-motion users still download Three.js. A film is fixed when rendered (shape, colour, light and camera), weighs megabytes, and shows the nearest loaded frame until each one arrives',
   params: [
     { name: 'label', kind: 'string', type: 'string', default: '3D product story', description: 'Accessible name of the 3D stage.' },
     { name: 'chapters', kind: 'array', type: 'Story3dChapter[]', default: SAMPLE_CHAPTERS, description: 'Chapters: {eyebrow, title, body, lighting, material, explode, camera:{az,el,dist,ty}, ease}. Angles in degrees.' },
@@ -76,12 +82,14 @@ export const meta = {
     { name: 'sampleLabel', kind: 'string', type: 'string', default: 'Sample copy', description: "Badge on the stage. Keep it while the chapters hold sample text; '' hides it." },
     { name: 'ui', kind: 'object', type: 'object', default: {}, description: 'UI strings merged over the English defaults (loading, nav, chapter, still, rendering).' },
     { name: 'engine', kind: 'enum', type: "'auto' | 'text'", values: ['auto', 'text'], default: 'auto', description: "'text' skips WebGL and shows the chapter list (also the automatic fallback)." },
+    { name: 'film', kind: 'string', type: 'string', default: '', description: "Folder of a film rendered in Blender (tools/blender/build_film.py), e.g. 'assets/films/cylinder/'. '' = the live 3D view. A film replaces it: shape, color, quality and each chapter's lighting, material, explode and camera do not apply." },
     { name: 'onChapter', kind: 'function', type: '(index, chapter) => void', default: null, description: 'Called when the active chapter changes.' },
   ],
 };
 
 const fmt = (s, o) => String(s).replace(/\{(\w+)\}/g, (_, k) => (o[k] ?? ''));
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const saveData = () => !!(typeof navigator !== 'undefined' && navigator.connection && navigator.connection.saveData);
 
 function normaliseChapters(list) {
   const src = Array.isArray(list) && list.length ? list : SAMPLE_CHAPTERS;
@@ -119,7 +127,7 @@ export function mount(el, params) {
     const chapters = normaliseChapters(p.chapters);
     const N = chapters.length;
     const tl = chapterTimeline(chapters);
-    let mode = null, inner = null, active = -1, stage = null, link = null, loop = null;
+    let mode = null, inner = null, active = -1, stage = null, link = null, loop = null, player = null;
     let progress = 0;
     el.dataset.chapters = String(N);
 
@@ -154,6 +162,22 @@ export function mount(el, params) {
       el.append(...(badge ? [badge] : []), list);
       setActive(0);
       if (!withStills) { el.dataset.engine = reason === 'engine=text' ? 'text' : 'none'; return; }
+      if (p.film) {
+        // A film's stills are its chapter frames: plain images that load as they come near, and no 3D code.
+        el.dataset.engine = 'film';
+        const ac = new AbortController();
+        s.add(() => ac.abort());
+        loadFilm(p.film, { signal: ac.signal }).then((film) => {
+          if (s.disposed) return;
+          const set = film.sets.wide ? 'wide' : 'tall', size = film.sets[set];
+          figs.forEach((fig, i) => {
+            fig.style.aspectRatio = `${size.w} / ${size.h}`;
+            fig.append(h('img', { src: frameUrl(film, set, Math.round(frameAt(film, i, N))), alt: fmt(ui.still, { n: i + 1, title: chapters[i].title }), width: String(size.w), height: String(size.h), loading: 'lazy', decoding: 'async' }));
+          });
+          el.dataset.stills = String(N);
+        }).catch(() => { if (!s.disposed) { el.dataset.engine = 'none'; el.dataset.mode = 'text'; el.dataset.fallbackReason = 'film-unavailable'; } });
+        return;
+      }
       // Render one still per chapter, then release the GPU.
       const status = h('p', { class: 'fe-story3d__status', role: 'status' }, ui.rendering);
       el.prepend(status);
@@ -252,6 +276,15 @@ export function mount(el, params) {
           stage.setOrbit({ az: v.az * DEG, el: v.el * DEG, dist: v.dist, ty: v.ty, ...frameShift() });
           if (loop) loop.invalidate();
         }
+        if (player) player.seek(frameAt(player.film, t, N));
+      };
+      // A film's frame is centred on its product. Where the copy is a column at the inline start (wide
+      // screens), the frame moves to the middle of the space beside it; elsewhere it stays centred.
+      const besideCopy = () => {
+        const b = stageBox.getBoundingClientRect(), c = copy.getBoundingClientRect();
+        if (!b.width || c.height < b.height * 0.9 || c.width > b.width * 0.6) return { x: 0, y: 0 };
+        const mid = getComputedStyle(el).direction === 'rtl' ? (c.left - b.left) / 2 : c.right - b.left + (b.right - c.right) / 2;
+        return { x: Math.round(mid - b.width / 2), y: 0 };
       };
       link = linkScroll(tl, el, { onUpdate: apply, smoothing: p.smoothing }, s);
 
@@ -263,8 +296,30 @@ export function mount(el, params) {
       const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
         layout(); link.refresh();
         if (stage) { const b = stageBox.getBoundingClientRect(); if (stage.resize(Math.round(b.width), Math.round(b.height))) { const t = link.progress * Math.max(0, N - 1); apply(tl.sample(t), t); } }
+        if (player) player.resize();
       }) : null;
       if (ro) { ro.observe(el.parentElement || el); ro.observe(stageBox); s.add(() => ro.disconnect()); }
+
+      if (p.film) {
+        el.dataset.engine = 'film';
+        const ac = new AbortController();
+        s.add(() => ac.abort());
+        const failed = () => { if (!s.disposed) { s.dispose(); inner = null; rebuild('film-unavailable'); } };
+        loadFilm(p.film, { signal: ac.signal }).then((film) => {
+          if (s.disposed) return;
+          player = createFilmPlayer(stageBox, film, {
+            maxDpr: p.maxPixelRatio, place: besideCopy,
+            onSet: (name) => { el.dataset.filmSet = name; },
+            onDraw: (f) => { poster.hidden = true; el.dataset.filmFrame = String(f); },
+          });
+          s.add(() => { if (player) { player.dispose(); player = null; } });
+          // No chapter frame loaded: the film is missing or broken, so the chapters are shown as text.
+          player.ready.then((n) => { if (!n) failed(); });
+          const t = link.progress * Math.max(0, N - 1);
+          active = -1; apply(tl.sample(t), t);
+        }).catch(failed);
+        return;
+      }
 
       import('../render/stage.js').then((mod) => {
         if (s.disposed) return;
@@ -324,12 +379,14 @@ export function mount(el, params) {
     function rebuild(reason) {
       if (inner) inner.dispose();
       [...el.childNodes].forEach((n) => n.remove());
-      ['engine', 'mode', 'tier', 'stills', 'progress', 'qualityReason'].forEach((k) => delete el.dataset[k]);
-      stage = null; link = null; loop = null; active = -1; progress = 0;
+      ['engine', 'mode', 'tier', 'stills', 'progress', 'qualityReason', 'filmSet', 'filmFrame', 'stillReason'].forEach((k) => delete el.dataset[k]);
+      stage = null; link = null; loop = null; player = null; active = -1; progress = 0;
       inner = createScope();
       if (p.engine === 'text') { mode = 'list'; buildList(inner, 'engine=text', false); return; }
       if (reason) { mode = 'list'; buildList(inner, reason, false); return; }
       if (motion.reduced) { mode = 'list'; buildList(inner, null, true); return; }
+      // A film weighs megabytes: when the visitor asks to save data, its chapter frames are shown instead.
+      if (p.film && saveData()) { mode = 'list'; el.dataset.stillReason = 'save-data'; buildList(inner, null, true); return; }
       mode = 'scroll'; buildScroll(inner);
     }
     scope.add(() => { if (inner) inner.dispose(); inner = null; });
@@ -340,7 +397,7 @@ export function mount(el, params) {
       chapter: () => active,
       progress: () => progress,
       goTo,
-      info: () => ({ mode, engine: el.dataset.engine, chapters: N, chapter: active, progress, stage: stage ? stage.info() : null }),
+      info: () => ({ mode, engine: el.dataset.engine, chapters: N, chapter: active, progress, stage: stage ? stage.info() : null, film: player ? player.info() : null }),
     };
   });
 }
