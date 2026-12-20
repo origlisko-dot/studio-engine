@@ -3321,6 +3321,12 @@ def test_focus(browser):
 def test_stored(browser):
     """v0.20: the photos kept in this browser, and removing the ones nothing uses (D-062)."""
     errors, dialogs, answer = [], [], {'ok': True}
+
+    def open_panel(pg):
+        # Opening the panel makes its list again. The test waits for the last list before it acts: a list still being
+        # made when the test changes the site would replace the button about to be clicked (as it once did on CI).
+        pg.locator('#cx-stored > summary').click()
+        pg.evaluate("studioComposer.refreshStored()")
     ctx, page = new_page(browser, 1440, 900, errors)
     page.on('dialog', lambda d: (dialogs.append(d.message), d.accept() if answer['ok'] else d.dismiss()))
     open_page(page, 'composer.html')
@@ -3337,7 +3343,7 @@ def test_stored(browser):
     page.wait_for_function(f"(id => !!id && id !== '{a}')({IMG})", timeout=30000)
     b = page.evaluate(IMG)
     page.wait_for_function("/^2 · /.test(document.getElementById('cx-stored-sum').textContent)", timeout=10000)
-    page.locator('#cx-stored > summary').click()
+    open_panel(page)
     page.wait_for_function("!!document.querySelector('#cx-stored .cx-stored__counts')", timeout=10000)
     # Sizes are wrapped in Unicode isolates so they read left to right in Hebrew; the checks read the text without them.
     kept = page.evaluate("""(() => ({ sum: document.getElementById('cx-stored-sum').textContent.replace(/[\\u2066-\\u2069]/g, ''), counts: document.querySelector('#cx-stored .cx-stored__counts').textContent,
@@ -3348,7 +3354,7 @@ def test_stored(browser):
     page.wait_for_timeout(600)  # the site is saved 200 ms after a change
     open_page(page, 'composer.html')
     page.wait_for_function("/not in use: 1$/.test(document.getElementById('cx-stored-sum').textContent)", timeout=10000)
-    page.locator('#cx-stored > summary').click()
+    open_panel(page)
     page.wait_for_function("!!document.querySelector('#cx-stored [data-stored-remove]')", timeout=10000)
     spare = page.evaluate("""(() => ({ ids: [...document.querySelectorAll('#cx-stored [data-stored-id]')].map((li) => li.dataset.storedId), text: (document.querySelector('#cx-stored [data-stored-id]') || {}).textContent || '',
       button: document.querySelector('#cx-stored [data-stored-remove]').textContent, list: document.querySelector('#cx-stored .cx-stored__list').getAttribute('aria-label') }))()""")
@@ -3363,7 +3369,7 @@ def test_stored(browser):
     check('photos in this browser: a photo the site started using after the list was made is not removed, and nobody is asked', safe == [True, True] and not dialogs, str([safe, dialogs]))
     # That change was never saved, and a reload clears Undo: the first photo is not in use again.
     open_page(page, 'composer.html')
-    page.locator('#cx-stored > summary').click()
+    open_panel(page)
     page.wait_for_function("!!document.querySelector('#cx-stored [data-stored-remove]')", timeout=10000)
     answer['ok'] = False
     with page.expect_event('dialog', timeout=10000):
@@ -3390,7 +3396,7 @@ def test_stored(browser):
     other.on('pageerror', lambda e: errors.append('other tab, pageerror: ' + str(e)))
     other.on('console', lambda m: errors.append(f'other tab, console.{m.type}: {m.text}') if m.type in ('error', 'warning') and not any(s in m.text for s in IGNORED_CONSOLE) else None)
     open_page(other, 'composer.html')
-    other.locator('#cx-stored > summary').click()
+    open_panel(other)
     other.wait_for_function("!!document.querySelector('#cx-stored .cx-stored__counts')", timeout=10000)
     there = other.evaluate("""(() => ({ ids: [...document.querySelectorAll('#cx-stored [data-stored-id]')].map((li) => li.dataset.storedId),
       counts: document.querySelector('#cx-stored .cx-stored__counts').textContent }))()""")

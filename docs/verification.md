@@ -22,6 +22,9 @@ Run on 20 Dec 2026, in the same environments as v0.19 (local: Windows, Playwrigh
 | Screenshots of the photos panel, after the text changes, in English and Hebrew | As intended |
 | Local, the whole suite: 758 checks (the 737 of v0.19, 14 in `focus` and 7 in `stored`) | 757/758, in 38 minutes. The one failure, in the `fallback` step: `net::ERR_NETWORK_CHANGED` on a request for a 3D file. This computer's network changed during the run, as it did twice in v0.19; the page did not cause it |
 | Local, `fallback` and `stored` again. `stored` now waits until the lock of its stand-in for a silent tab is released before the last removal, so a late release cannot fail the check for the wrong reason | **21/21** |
+| CI, commit 71ec511 (pull-request run 50670853030 and push run 50670839959, PR #23) | Pull request: **758/758**. Push: `stored` stopped after 2 checks, a race in the test. Opening the panel makes its list again; that list was still being made when the test changed the site, so it came out without the button the test was about to click, and the click waited 30 s. The test now waits for the panel's last list after opening it |
+| Local, `stored`, with the panel's list made 1.5 s slower on purpose | The previous test fails (it timed out waiting); the new one passes **14/14** |
+| Local, `stored`, as it is | **14/14** |
 
 What was found and fixed:
 - **Sizes read backwards in Hebrew, found in a screenshot:** inside Hebrew text, "1600 × 960" showed as "960 × 1600" and "34 KB" as "KB 34". Sizes, file names and times are now isolated left to right (Unicode LRI … PDI): in the panel, in the photo field's description and in the "Image added" message.
