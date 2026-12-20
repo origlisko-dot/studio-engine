@@ -153,6 +153,20 @@ export const LAUNCH_TEMPLATE = {
 // The values are placeholders on purpose: the quality check reports them until they are replaced.
 const textSample = (uid, en, he) => ({ uid, type: 'text', params: {}, copy: { en, he } });
 export const SECTION_SAMPLES = {
+  // v0.21 (D-064): expandable questions and answers. Sample copy only; replace before publishing.
+  faq: { uid: 'q1', type: 'faq', params: {}, copy: {
+    en: { heading: 'Common questions (sample)', body: 'Sample copy: answer the questions customers ask most often before they call.',
+      items: [
+        { q: 'Sample question one: how does it work?', a: 'Sample copy: write a clear, specific answer in one or two short sentences.' },
+        { q: 'Sample question two: what is included?', a: 'Sample copy: list only what is actually included, with no unsupported promises.' },
+        { q: 'Sample question three: how long does it take?', a: 'Sample copy: give a realistic range, or explain what it depends on.' },
+      ] },
+    he: { heading: 'שאלות נפוצות (לדוגמה)', body: 'טקסט לדוגמה: ענו כאן על השאלות שלקוחות שואלים הכי הרבה לפני שהם פונים אליכם.',
+      items: [
+        { q: 'שאלה לדוגמה אחת: איך זה עובד?', a: 'טקסט לדוגמה: כתבו תשובה ברורה וספציפית במשפט אחד או שניים.' },
+        { q: 'שאלה לדוגמה שתיים: מה כלול בשירות?', a: 'טקסט לדוגמה: פרטו רק מה שבאמת כלול, בלי הבטחות שאי אפשר לעמוד מאחוריהן.' },
+        { q: 'שאלה לדוגמה שלישית: כמה זמן זה לוקח?', a: 'טקסט לדוגמה: תנו טווח מציאותי, או הסבירו במה זה תלוי.' },
+      ] } } },
   // v0.11 (D-042): sample finishes for the configurator. The names are labelled; the colours are only examples.
   configurator: { uid: 'g1', type: 'configurator', params: { shape: 'bottle', material: 'carpaint', lighting: 'softbox', camera: 'threequarter' }, copy: {
     en: { heading: 'Choose your finish', body: 'Sample copy: pick a finish and see it on the product, then ask about it.', product: 'Sample product', optionsLabel: '',

@@ -93,6 +93,14 @@ export function headMeta(site, lang, { path = '', poster: pagePoster, contact: p
       telephone: telDigits(c.phone) ? String(c.phone).trim() : undefined, email: EMAIL_RE.test(mail) && !/@example\.(com|org|net)$/i.test(mail) ? mail : undefined, address: String(c.address || '').trim() || undefined };
     lines.push(`<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`);
   }
+  const faqItems = site.sections.filter((s) => s.type === 'faq').flatMap((s) => {
+    const items = copyOf(s, lang, site.business).items;
+    return (Array.isArray(items) ? items : []).slice(0, 20);
+  }).map((it) => ({ q: String((it && it.q) ?? '').trim(), a: String((it && it.a) ?? '').trim() })).filter((it) => it.q && it.a);
+  if (faqItems.length) {
+    const faq = { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqItems.map((it) => ({ '@type': 'Question', name: it.q, acceptedAnswer: { '@type': 'Answer', text: it.a } })) };
+    lines.push(`<script type="application/ld+json">${JSON.stringify(faq).replace(/</g, '\\u003c')}</script>`);
+  }
   return lines.filter(Boolean).join('\n');
 }
 

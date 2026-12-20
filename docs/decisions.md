@@ -768,3 +768,33 @@ Photos stay in this browser (IndexedDB) after they leave the site, so Undo can b
 - **Choosing which photos go:** the button removes every photo not in use. A project file saved first keeps the site's photos.
 - **Share links:** a link carries references, not photos (D-049), so the composer cannot know which old links still need a photo. The question warns instead.
 - **Asking the browser to keep the photos** (`navigator.storage.persist()`) and showing the space left (`navigator.storage.estimate()`).
+
+## D-063 - Full-screen photo lightbox for galleries and single photos (v0.21)
+Gallery photos are cropped to 4:3 on the page (D-049, D-061), and single photos beside text sit at half width. Visitors want to tap or click a photo to see it whole and uncropped.
+
+**Where it is offered.** Every photo in a `gallery` section and every photo in an `image` section.
+- **Progressive enhancement:** when JavaScript runs (`!opts.static`), the photo's `.cx-pic` container is a `<button type="button" class="cx-pic cx-pic__btn">` with a clear accessible name (`View full photo: {alt}` / `הצגת תמונה מלאה: {alt}`). Using the `.cx-pic` element itself as the button preserves the `.cx-pic > .cx-img` selector used by scroll-driven animations (D-059) and hover transitions.
+- **Without JavaScript (`opts.static`):** `.cx-pic` stays a plain `<div>`, so static HTML never has inert buttons.
+
+**The viewer (`src/composer/lightbox.js`, zero dependencies):**
+- **Native `<dialog class="cx-lightbox">`** opened with `showModal()`: top-layer stacking, inert background, dark frosted backdrop, full-resolution uncropped image (`object-fit: contain`), caption and `n / total` counter (isolated LTR via `dir="ltr"`).
+- **Controls and keyboard:** Close button (`×`) focused on open; Previous / Next buttons shown only when a gallery has more than one photo. `Escape` or clicking the dark backdrop closes it. `ArrowLeft` / `ArrowRight` step through photos in the reading direction (in Hebrew RTL, `ArrowLeft` advances to Next and `ArrowRight` returns to Previous); `Home` and `End` jump to the first and last photo. Unicode `‹` / `›` rely on native Bidi mirroring in `dir="rtl"` so arrows point outward in both LTR and RTL.
+- **Focus restoration:** closing (via Close button, `Escape`, or backdrop click) restores focus synchronously to the photo button of whichever photo was being viewed, if still in the DOM.
+- **Announcements and reduced motion:** a visually hidden `aria-live="polite"` region (`.cx-lightbox__sr`) announces photo changes; entrance animation turns off under `prefers-reduced-motion: reduce` or `.reduced`.
+- **Cleanup:** `renderSite().destroy()` calls `destroyLightbox()` so no dialog leaks across re-renders or page switches.
+
+**Not done:** pinch-to-zoom inside the lightbox and swipe gestures on touch screens (not tested on a real touch device).
+
+## D-064 - Expandable questions & answers section (v0.21)
+Real service and product sites routinely need a compact Questions & Answers section.
+
+**Markup and zero-JS behaviour:**
+- Section type `faq` (`Questions & answers` / `שאלות ותשובות`), listed in `SECTION_ORDER` after `quote`, with `heading`, optional `body` intro, and up to 20 `{q, a}` items edited through the composer's list editor (with full Hebrew labels and Undo/Redo).
+- Rendered with native `<details class="cx-faq__item">` and `<summary class="cx-faq__q">`, with blank lines in answers split into paragraphs. It works 100% without JavaScript, is natively keyboard-accessible (`Enter`/`Space`), and announces expanded/collapsed state to screen readers.
+- Styled across all visual styles (hairline dividers by default, rounded cards in `friendly`, display serif questions in `editorial`), with a `+` / `−` indicator whose transition disables under reduced motion.
+- Supports `sec.look.title` (heading reveal), `enter`, `bg`, `edge`, and `space`; left/start-aligned like `specs` and `form` (D-057).
+
+**Structured data (`export.js`):**
+- When an exported page includes a `faq` section with non-empty question/answer pairs, `headMeta()` emits a `schema.org/FAQPage` JSON-LD block alongside `LocalBusiness`, escaping `<` as `\u003c`.
+
+**Sample copy:** `SECTION_SAMPLES.faq` provides clearly labelled English and Hebrew sample questions and answers so the quality check flags them until replaced.
