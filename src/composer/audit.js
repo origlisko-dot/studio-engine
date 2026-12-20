@@ -6,7 +6,7 @@
 // review, not a certificate: automated checks cover only part of the standard, and every result
 // lists the checks a person still has to do. Nothing here claims compliance.
 import { parseColor, over, contrast } from './color.js';
-import { SECTION_TYPES } from './sections.js';
+import { SECTION_TYPES, filmOf } from './sections.js';
 import { copyOf, waNumber, telDigits, isStarNumber, formTarget } from './render.js';
 import { allSections, pagesOf } from './pages.js';
 import { styleOf, STYLE_FONTS } from './styles.js';
@@ -324,7 +324,9 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
     ctaBad.length ? M('Add a link (a page of the site such as contact.html, a phone tel:, an email mailto: or an #anchor). A link to a page must name a page of this site.', 'הוסיפו קישור (עמוד באתר כמו contact.html, טלפון tel:, דוא״ל mailto: או #עוגן). קישור לעמוד חייב להיות לעמוד שקיים באתר.') : null, ctaBad));
 
   // ---- loading (D-037)
-  const threeD = secs.filter((s) => s.type === 'hero3d' || s.type === 'story' || s.type === 'configurator');
+  // A story that shows a film (D-060) draws pictures on a 2D canvas: no 3D view on the visitor's device.
+  const film = (s) => s.type === 'story' && !!filmOf(s.params && s.params.film);
+  const threeD = secs.filter((s) => s.type === 'hero3d' || (s.type === 'story' && !film(s)) || s.type === 'configurator');
   items.push(item('webgl', 'perf', '', threeD.length > 2 ? 'warn' : 'pass', M('A reasonable number of 3D views', 'מספר סביר של תצוגות תלת-ממד'),
     M(`${threeD.length} 3D section(s). Each one costs graphics memory and start-up time on phones; two is a sensible limit.`, `${threeD.length} מקטעי תלת-ממד. כל אחד עולה בזיכרון גרפי ובזמן עלייה בטלפון; שניים הם גבול הגיוני.`)));
 
@@ -339,6 +341,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
     ['publish', '', M('The exported page is real HTML that reads without JavaScript, with a description, link-preview tags, business details for search engines, a favicon, robots.txt and (with the site address) a sitemap', 'העמוד המיוצא הוא HTML אמיתי שנקרא גם בלי JavaScript, עם תיאור, תגיות לתצוגה מקדימה, פרטי עסק למנועי חיפוש, סמליל, robots.txt ו(עם כתובת האתר) מפת אתר')],
   ];
   if (acc) engine.push(['statement-link', '35E', M('The header and footer link to the accessibility statement', 'הכותרת העליונה והתחתונה מקשרות להצהרת הנגישות')]);
+  if (every.some(film)) engine.push(['film', '', M('A film made in Blender loads only when its section comes near, its chapter pictures first; with less motion or data saving asked for, only those pictures load, with descriptions', 'סרט מבלנדר נטען רק כשהמקטע שלו מתקרב, ותמונות הפרקים קודם; למי שביקש פחות תנועה או חיסכון בנתונים נטענות רק התמונות האלה, עם תיאור')]);
   if (STYLE_FONTS[styleOf(whole || site)].length) engine.push(['fonts', '', M('The fonts are part of the site (no requests to other servers) and are under the SIL Open Font License', 'הגופנים הם חלק מהאתר (בלי פניות לשרתים אחרים) והם ברישיון SIL Open Font License')]);
   if (refsIn(every.map((s) => s.copy)).size) engine.push(['images', '', M('Images are resized in the browser (WebP, at most 1600 px wide, and an 800 px copy for phones when wider), have their width and height so nothing moves, and load when they come near the screen', 'התמונות מוקטנות בדפדפן (WebP, עד 1600 פיקסלים ברוחב, ועותק ברוחב 800 לטלפונים כשהתמונה רחבה יותר), יש להן רוחב וגובה כך ששום דבר לא זז, והן נטענות כשהן מתקרבות למסך')]);
   // Motion (D-056): what the chosen level does on the exported page.

@@ -617,3 +617,84 @@ v0.17 gave each section an entrance. v0.18 adds headings that enter on their own
 - **Scroll listeners in JavaScript:** they cost battery on phones; CSS does it where the browser can.
 - **Smooth scrolling that takes over the page's scroll:** it changes how the page answers the wheel, keys and assistive technology.
 - **3D that moves with the scroll, made in Blender:** next, in v0.19.
+
+## D-060 - 3D that moves with the scroll: a film rendered in Blender (v0.19)
+The owner asked for 3D made in Blender that moves as the page scrolls and gives the site depth.
+
+**The choice.** On 19 Dec 2026 two ways were built from one Blender scene. In it, the camera comes down from above, circles the product, steps back while the parts come apart, closes in on the valve, and ends on the assembled product.
+- **A real-time model** (GLB, 0.4 MB) that the scroll plays in the browser: light, and sharp at any size and shape, but lit by the browser's renderer, so less like a photo.
+- **A film:** every frame rendered in Cycles, and the scroll picks the frame. It is as realistic as the renders, but weighs megabytes, comes in fixed shapes, and takes hours to render.
+
+I recommended the model; the owner chose the film.
+
+**Making a film** (`tools/blender/build_film.py`, made and tested with Blender 5.3.0 only):
+- **The scene:** the product, its materials and the studio lights come from `build_product.py`, made in code; nothing is downloaded.
+- **The camera:** its path is computed for every frame from five chapters (opening, form, build, detail, ready), eased so it rests at each one. The parts' lift is keyed at the chapters, and timeline markers name them.
+- **The render:** Cycles with 24 samples, adaptive sampling and denoising, AgX.
+- **The background is transparent,** so the site's own background shows around the product. Its shadow falls on a round floor that only catches shadows: the product neither reflects the floor nor takes light from it.
+- **Two shapes of the same film:**
+  - wide: 1600 x 900, a 30° field of view;
+  - tall, for phones held upright: 720 x 1280, 40°, with the picture moved up 12% by a lens shift. The text fits below it, with no change of perspective.
+- **The files:** WebP at quality 80, with transparency. `film.json` lists the frames, each chapter's frame, each shape's size and bytes, the render settings and the generator.
+- **Interruptions and checks:** a run that is stopped goes on where it stopped, keeping the frames already made. At the end it checks that every frame is a transparent WebP of its shape's size.
+- **Measured on this computer** (Intel i7-1185G7, 4 cores, no graphics card that Cycles can use; other programs, and this project's tests, ran at the same time): a wide frame took 136 seconds on average and a tall one 63. A wide frame weighs 22–44 KB, a tall one 30–61 KB.
+- **The cylinder film:** 120 frames in each shape, 4.1 MB wide and 4.8 MB tall. It rendered in 6.6 hours (19–20 Dec 2026) at low priority, so the computer's other work came first.
+
+**Playing it** (`src/render/film.js`, no library, no WebGL):
+- **The frame:** a 2D canvas shows the frame that matches the scroll. The story's chapters land on the film's when there are as many (five in the sample); otherwise the story is spread evenly over the film.
+- **Loading order:**
+  - `film.json`;
+  - the chapter frames;
+  - every 16th, 8th, 4th and 2nd frame, then the rest, those nearest the current position first.
+- **The first frame shown** is the chapter frame nearest the visitor's position, even when another chapter's frame arrives sooner.
+- **After that, until a frame has loaded,** the nearest loaded one is shown, so a fast scroll on a slow connection shows a coarser film, never a blank.
+- **The shape follows the box:** tall when the box is taller than wide.
+- **Placement:** a frame is fitted whole. Where the copy is a column at the start of the line (wide screens), the frame moves to the middle of the space beside it: to the right in English, to the left in Hebrew.
+- **Soft edges:** where an edge of the frame lies inside the box, the frame fades out toward it: over 6% of its height at the bottom and 2.5% at the top and sides, with a smooth (smoothstep) curve. Edges at the box's edge are left as they are.
+- **Memory:** frames stay compressed and are decoded off the main thread just before they are drawn. 120 decoded 1600 x 900 frames would hold 690 MB.
+- **When it loads:** it mounts as the story did, within a screen and a half of the viewport on exported pages.
+
+**Who gets what:**
+- **Less motion asked for, or Save-Data on:** the chapters as a list, each with its chapter frame as a picture, described and loaded as it comes near. The megabytes of film are not downloaded. Each picture's card has the frame's shape, and the picture fades out at the bottom as the film does.
+- **A film that does not load:** the chapters as text.
+- **A page whose only 3D is a film** loads no Three.js.
+- **Screen readers:** the stage is an image, named by the section's heading or by the film's description, and the canvas is hidden from screen readers. The chapters' text is real text, as before.
+
+**Found in the screenshots: a cut in mid-air.** In the close-up the camera is so near that the cylinder runs past the frame's bottom edge (frames 71–110 of the wide shape, 78–103 of the tall one). A frame fitted whole leaves room above and below it when the box is shaped differently, so the product ended in a straight line in mid-air: 45 px above the bottom of a 1440 x 900 screen, and just above the chapter's heading on a phone. The still pictures had the same line inside their cards.
+- **The measurements:** all 240 frames were measured.
+  - **Outside the close-up,** the product stays 5.6% or more of the frame's height above the bottom edge at the chapters. It never comes within 3% of the top or the sides. In the tall close-up it comes within 3.1% of the sides.
+  - **The shadow** reaches the bottom edge in frames 21–119 (up to 27% dark in frame 30), which on a light page would also be a straight line.
+  - **Nothing else** reaches the top or the sides but one corner pixel.
+- **The fix:** the soft edges above, sized to these measurements, and the cards of the stills. A test checks the close-up: the product's alpha at the frame's bottom row drops from 255 to under 25.
+
+**In the composer:**
+- **The choice:** the 3D story's editor starts with "What the scroll moves": the live 3D view or a film.
+- **The line under it** gives the film's frames and weight, read from its `film.json`, and says when the story's chapters do not match the film's parts.
+- **With a film,** the live view's settings (shape, colour, quality) are not offered.
+- **The quality check** does not count a story with a film among the 3D views, and says how a film loads.
+- **Adding a film:** films are listed in `FILMS` (`src/composer/sections.js`), so adding one is a Blender run and an entry there.
+- **A site names a film by its id,** and only the films in `FILMS` count (`filmOf()`). So a site from a link or a file can neither point the page or the export at another folder, nor name something every object has, such as `constructor`.
+
+**The export** ships the film whole: `film.json` and every frame of both shapes (8.9 MB for the cylinder film). The README says what it is. A visitor downloads one shape.
+
+**Licences:**
+- **The frames** are Blender's output: "What you create with Blender is your sole property" (https://www.blender.org/about/license/, read on 20 Dec 2026). Everything in the scene is made in code: no third-party models, textures or HDRIs.
+- **Open: the scripts.** Blender's FAQ says that Python scripts that use Blender's Python API, if shared or published, "have to be made available licensed as GNU GPL as well" (https://www.blender.org/support/faq/). Its licence page asks for "a GPL compliant license", and says that a reported violation starts with a conversation (https://www.blender.org/about/license/; both read on 20 Dec 2026).
+  - `tools/blender/build_product.py` (since 4 Dec 2026) and `build_film.py` use that API.
+  - This repository is public and has no licence.
+  - The owner decides: mark the two scripts GPL, or keep them out of the public repository. Asked on 20 Dec 2026, the owner chose to leave this open for now. Nothing about the scripts was changed.
+  - The exported sites and the rest of the engine use no Blender code.
+
+**Limitations:**
+- **A film is fixed when rendered:** the product, its colour, the light and the camera. A change is a new render, which takes hours on this computer.
+- **Sample content:** the film shows the sample product, not a client's.
+- **Large screens:** on a large high-density screen the wide frames (1600 px) are enlarged.
+- **Testing:** tested in Chromium only, with software rendering; not on phones, Safari or Firefox. How smoothly it scrolls on a phone was not measured.
+
+**Considered and left out:**
+- **A video scrubbed by the scroll:** seeking a video to any frame is smooth only when every frame is a keyframe, which makes the file large, and browsers seek differently. Separate images load in the order we choose.
+- **One sprite sheet:** a single large image is decoded whole.
+- **AVIF frames:** they can be smaller, but they take longer to decode, which matters when frames change as fast as the scroll.
+- **The prototype's real-time model:** the live 3D view stays as it was, drawing its own product.
+- **Filling the box with the frame, cropping what is outside it:** a cut would then fall on the screen's edge. But on a 1440 x 900 screen it puts the top of the lifted valve (frame 60) behind the site's header. On a screen wider in shape than the frame (21:9), it would crop the top and bottom of the product.
+- **Aligning the frame to the bottom of the box:** the close-up's cut would fall on the screen's edge, but on a 4:3 screen every other chapter would sit low, with empty space above it.

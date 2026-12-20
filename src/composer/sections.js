@@ -25,6 +25,23 @@ export function configOptions(c) {
     .filter((o) => o.color || o.material).slice(0, 8);
 }
 export { MATERIAL_NAMES };
+/**
+ * Films rendered in Blender that a 3D story can show instead of its live 3D view (D-060), by id. Each is a
+ * folder made by tools/blender/build_film.py. name: the choice in the composer; label: what the film shows,
+ * for screen readers (the stage's name when the section has no heading). Both [English, Hebrew].
+ */
+export const FILMS = {
+  cylinder: {
+    src: 'assets/films/cylinder/',
+    name: ['Gas cylinder: a film rendered in Blender', 'בלון גז: סרט שרונדר בבלנדר'],
+    label: ['A red gas cylinder, seen from above and all around, taken apart and put back together as the page scrolls', 'בלון גז אדום, מלמעלה ומכל הצדדים, מתפרק לחלקיו ומתחבר בחזרה בזמן הגלילה'],
+  },
+};
+/**
+ * The film a site names, or null. Only FILMS' own entries count: a site from a link or a file may carry any
+ * string, and a name such as "constructor" or "toString" would otherwise find what every object inherits.
+ */
+export const filmOf = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(FILMS, id) ? FILMS[id] : null);
 /** Where a call-to-action may lead: a web address, mailto:, tel:, an #anchor, a path, or a page of the site (contact.html, D-043). */
 export const LINK_RE = /^(https?:|mailto:|tel:|#|\/|\.)|^[\w-]+\.html(#[\w-]+)?$/i;
 
@@ -41,8 +58,9 @@ export const LINK_RE = /^(https?:|mailto:|tel:|#|\/|\.)|^[\w-]+\.html(#[\w-]+)?$
  * @property {string} labelHe
  * @property {string|null} component  Registry key of the component it mounts.
  * @property {CopyField[]} copy
- * @property {string[]} copyParams    Component params filled from copy (hidden from the params editor).
+ * @property {string[]} copyParams    Component params the section fills itself, from its copy or a choice of its own (hidden from the params editor).
  * @property {(copy:Object, params:Object, lang:string)=>Object} toParams
+ * @property {(params:Object)=>string[]} [hideParams]  Params that do not apply with these params (hidden from the params editor).
  */
 
 /** @type {Record<string, SectionType>} */
@@ -79,8 +97,15 @@ export const SECTION_TYPES = {
   story: {
     type: 'story', label: '3D scroll story', labelHe: 'סיפור גלילה בתלת-ממד', component: 'story3d',
     copy: [{ name: 'heading', kind: 'text', label: 'Heading (optional)' }, { name: 'sampleLabel', kind: 'text', label: 'Sample badge' }, { name: 'chapters', kind: 'json', label: 'Chapters (JSON)' }],
-    copyParams: ['chapters', 'sampleLabel', 'ui', 'label'],
-    toParams: (c, p, lang) => ({ ...p, ...(Array.isArray(c.chapters) && c.chapters.length ? { chapters: c.chapters } : {}), sampleLabel: c.sampleLabel || '', label: c.heading || '3D product story', ...(lang === 'he' ? { ui: STORY_UI_HE } : {}) }),
+    // params.film is a FILMS id, chosen in the composer above the copy (D-060); the component gets its folder.
+    copyParams: ['chapters', 'sampleLabel', 'ui', 'label', 'film'],
+    toParams: (c, p, lang) => {
+      const film = filmOf(p.film);
+      return { ...p, film: film ? film.src : '', ...(Array.isArray(c.chapters) && c.chapters.length ? { chapters: c.chapters } : {}), sampleLabel: c.sampleLabel || '',
+        label: c.heading || (film ? film.label[lang === 'he' ? 1 : 0] : '3D product story'), ...(lang === 'he' ? { ui: STORY_UI_HE } : {}) };
+    },
+    // A film is fixed when it is rendered, so the live view's settings are not offered with it.
+    hideParams: (p) => (filmOf(p && p.film) ? ['shape', 'color', 'quality'] : []),
   },
   // v0.11 (D-042): a product in 3D with a choice of finishes. The choice recolours the view, is
   // announced, and goes into an optional "ask about this one" WhatsApp message.
