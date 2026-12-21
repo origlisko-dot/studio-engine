@@ -1,5 +1,54 @@
 # Verification
 
+## v0.21 joins `main` (branch `merge-v0.21`), and GitHub Pages
+
+Run on 21 Dec 2026, in the same environments as v0.22 (local: Windows, Playwright's Chromium, software WebGL). Every local run counts the 8 static checks.
+
+| Run | Result |
+|---|---|
+| The merge of `v0.20` (#24's merge, 203e13d) into `main` (9e684f5) | Conflicts only in the version, the test list and the docs, each hunk checked to differ only there. The code merged without conflicts |
+| Local, `client`, `lightbox` and `faq`, with three new checks in `client`: v0.21's single photo and questions & answers on the client page | **61/62**: one `lightbox` check, a failed request on its exported page (below) |
+| The new check of the client page's photos, with the fix taken out of `render.js` on purpose | Fails as it should, on 3 "View full photo" buttons (one photo alone, two in the gallery). `render.js` was put back afterwards |
+| Local, `lightbox`, twice more, with the reason a request failed now in its message | **17/17**, then **16/17**: `net::ERR_ABORTED` on a photo of the exported page, a download the page itself stopped. Fixed in the test (below) |
+| Local, `lightbox`, twice after that fix (dd2b4df) | **17/17**, **17/17** |
+| Local, the whole suite (dd2b4df), 31 min | Stopped at the new `client` check of questions & answers: the composer, opened again by the reply link, no longer had the part the check had added. A race in the test (below) |
+| GitHub Actions (dd2b4df) | Pull-request run **814/814**. The push run stopped at the same place as the local one |
+| Local, `client`, with that race taken out of the test | **45/45**. A second run stopped earlier, at a check that passed in the first: the composer took over 30 s to open while another browser job ran on this machine |
+| GitHub Pages, switched on for `main` at 9e684f5 | Built in 28 s, with no errors |
+| A probe of the published site from this computer, in Chromium (not in the repository): the files' types; a client link from the composer at the published address; the client page at phone size; a note sent back; the reply link opened in the composer | Pages and scripts came with status 200 and the types browsers need (`text/html`, `application/javascript`, `text/css`). The client link pointed to the published client page (4,776 characters), with no "this computer only" warning. The client page had 10 Notes buttons, and the reply link was 327 characters. The composer said "Notes from Pages check added. New notes: 1 · replies: 0". Neither page logged an error, and the client page asked no other site for anything |
+
+### What the merge needed
+- **The client page's photos, a fault between the two versions.** The client page has no photos, only stand-ins, but v0.21 made every photo of a gallery or image section a "View full photo" button. So on the client page each stand-in was a button that did nothing (the viewer opens only photos that have an address), with a name that promised a photo. It is a plain frame there now, as in the static copy. It was found by reading where v0.21's code meets the client page, not by a test; the `client` step checks it now.
+- **A race in the `lightbox` test.** Its exported page counted a photo download that the page itself stopped as a failed request (`net::ERR_ABORTED`: the viewer moved on to the next photo, or the language switch rebuilt the page, before the photo arrived). On this busy machine it failed 2 runs of 3. Those downloads are not counted now; any other failed request, and any HTTP error, still fails the check. In every step, a failed request's message now says why it failed.
+- **A race in the new `client` checks.** The step keeps a second composer tab open, to check that a reply reaches it. When a reply came in later, that tab saved its own older copy of the site, without the parts the new checks had just added, so they could be gone when the reply link opened the composer again. The second tab is closed once its own checks are done.
+
+### Found while checking the merge, not fixed in it
+- **A reply can make another open composer tab save an older copy of the site (v0.22).** When a reply is added in one tab, the other open composer tabs add the same notes and save. A tab that was opened before newer changes made elsewhere saves its older copy over them. Shown on this computer: one tab adds a part and saves; a reply is opened in it; a few seconds later the part is no longer kept in the browser, and reloading that tab loses it. The tab that made the change still shows it, and writes it again only at its next change. It needs two composer tabs open at once. The fix belongs to v0.22's code, so it is not part of this merge.
+
+### Not verified
+- The published site on real phones, in Safari and Firefox, and opened from WhatsApp.
+- Everything listed under "Not verified (v0.21)" and under v0.22 still holds.
+
+## v0.21 (branch `v0.21`, PR #24)
+
+Run on 21 Dec 2026 (Asia/Jerusalem, UTC+2). Local: Linux, Playwright Chromium 159.0.8154.6 with SwiftShader software WebGL. CI: GitHub Actions `Studio smoke tests` (ubuntu-latest, headless Chromium, SwiftShader).
+
+| Run | Result |
+|---|---|
+| Local, `ONLY=images,focus,composer,motion,graphics` | **122/122** |
+| Local, `ONLY=lightbox,faq` (17 new browser checks + 7 static checks) | **24/24** |
+| Local screenshots (`/workspace/studio-engine-shots/v0.21/`: desktop 1440×900 LTR and mobile 390×844 Hebrew RTL for both lightbox and FAQ) | Visually inspected; caught and fixed a Unicode Bidi double-flip on `‹`/`›` arrows in RTL mobile lightbox, then re-captured and verified |
+| CI (pull_request), commit `a296089`, run [50689503069](https://github.com/origlisko-dot/studio-engine/actions/runs/50689503069) | **775/775** |
+| CI (push), commit `a296089`, run [50689477647](https://github.com/origlisko-dot/studio-engine/actions/runs/50689477647) | **775/775** |
+
+### Not verified (v0.21)
+- **Touchscreens:** pinch-to-zoom and swipe gestures inside the lightbox are not implemented; tapping a photo was only simulated with a mouse click in headless Chromium.
+- **Browsers:** headless Chromium only; Safari, Firefox, iOS Safari, and Android Chrome were not tested.
+- **Screen readers:** only DOM semantics (`<dialog aria-modal="true">`, `<details>`/`<summary>`, `aria-label`, `aria-live="polite"`, focus restoration, and keyboard navigation) were checked; no real screen reader was used.
+- **Hebrew:** the new Hebrew labels, lightbox announcements, and FAQ sample copy have not been proofread by a native speaker.
+- **Real GPU / real client photos:** tested with SwiftShader software GL and existing studio renders / synthetic PNGs.
+
+
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
 ## v0.22 (branch `v0.22`)

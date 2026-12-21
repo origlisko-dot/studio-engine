@@ -5,6 +5,7 @@ import { accentVars, bandVars } from './color.js';
 import { styleOf, STYLE_BG } from './styles.js';
 import { enterOf, lookValue, motionOf, progressOf, scrollOf, titleOf } from './look.js';
 import { imageRef, imageFiles, focusOf } from './imageref.js';
+import { openLightbox, destroyLightbox } from './lightbox.js';
 import { h } from '../core.js';
 
 // Literal paths so an exported site only ships the modules its sections use (the exporter
@@ -20,7 +21,7 @@ const LOADERS = {
 };
 
 // Section types whose copy is not only a heading block in front of the component.
-const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story', 'specs', 'quote', 'access', 'contact']);
+const NO_PATCH = new Set(['header', 'features', 'footer', 'statement', 'story', 'specs', 'quote', 'faq', 'access', 'contact']);
 
 // Fixed page strings of an exported site (v0.7, D-036/D-037; v0.8 contact, D-039; v0.9 pages, D-040), in the page language.
 export const PAGE_UI = {
@@ -33,7 +34,7 @@ export const PAGE_UI = {
     previewOpen: 'Preview only. In the exported site this opens', previewPost: 'Preview only. In the exported site the details are sent to',
     reviewOpen: 'In this review the form does not send. On the site it opens', reviewPost: 'In this review the form does not send. On the site the details go to', photo: 'Photo',
     cfgLegend: 'Choose a finish', cfgChosen: 'Selected', cfgAsk: 'Ask about this one on WhatsApp', cfgText: 'Hello, I would like details about {product}: {option}.',
-    imgEmpty: 'Choose an image for this section in the editor.', imgMissing: 'This image is not on this device (it came in a shared link, or in a file without photos). Open the project file that has it, or choose it again.' },
+    imgEmpty: 'Choose an image for this section in the editor.', imgMissing: 'This image is not on this device (it came in a shared link, or in a file without photos). Open the project file that has it, or choose it again.', viewPhoto: 'View full photo' },
   he: { skip: 'דילוג לתוכן העיקרי', statement: 'הצהרת נגישות', updated: 'עודכן לאחרונה:', adjustments: 'התאמות הנגישות באתר', limitations: 'מגבלות ידועות', arrangements: 'הסדרי נגישות במקום', contact: 'פנייה בנושא נגישות', phone: 'טלפון:', email: 'דוא״ל:', coordinator: 'רכז/ת נגישות:', view3d: 'תצוגה בתלת-ממד',
     whatsapp: 'וואטסאפ', call: 'חיוג', mail: 'דוא״ל', address: 'כתובת', directions: 'ניווט:', hours: 'שעות פתיחה', nav: 'עמודי האתר',
     fName: 'שם', fPhone: 'טלפון', fEmail: 'דוא״ל', fMessage: 'הודעה', required: '(חובה)', optional: '(רשות)',
@@ -43,7 +44,7 @@ export const PAGE_UI = {
     previewOpen: 'תצוגה מקדימה בלבד. באתר המיוצא זה פותח את', previewPost: 'תצוגה מקדימה בלבד. באתר המיוצא הפרטים נשלחים אל',
     reviewOpen: 'בתצוגה הזו הטופס לא נשלח. באתר עצמו הוא פותח את', reviewPost: 'בתצוגה הזו הטופס לא נשלח. באתר עצמו הפרטים נשלחים אל', photo: 'תמונה',
     cfgLegend: 'בחרו גימור', cfgChosen: 'נבחר', cfgAsk: 'שאלו עליו בוואטסאפ', cfgText: 'שלום, אשמח לפרטים על {product}: {option}.',
-    imgEmpty: 'בחרו תמונה למקטע הזה בעורך.', imgMissing: 'התמונה הזו לא נמצאת במכשיר הזה (היא הגיעה בקישור שיתוף, או בקובץ בלי תמונות). פתחו את קובץ הפרויקט שבו היא נמצאת, או בחרו אותה שוב.' },
+    imgEmpty: 'בחרו תמונה למקטע הזה בעורך.', imgMissing: 'התמונה הזו לא נמצאת במכשיר הזה (היא הגיעה בקישור שיתוף, או בקובץ בלי תמונות). פתחו את קובץ הפרויקט שבו היא נמצאת, או בחרו אותה שוב.', viewPhoto: 'הצגת תמונה מלאה' },
 };
 export const STATEMENT_ID = 'accessibility';
 export const EMAIL_RE = /^[^\s@<>()"'?&]+@[^\s@<>()"'?&]+\.[a-z]{2,}$/i;
@@ -299,6 +300,20 @@ export function renderSection(sec, lang, opts = {}) {
       inner.append(h('figure', { class: 'cx-quote' }, h('blockquote', {}, h('p', {}, txt(c.text))), c.cite ? h('figcaption', {}, txt(c.cite)) : ''));
       break;
     }
+    case 'faq': {
+      // Expandable questions and answers (v0.21, D-064): native <details>/<summary>, works with no JS.
+      const hd = head(); if (hd) inner.append(hd);
+      const items = (Array.isArray(c.items) ? c.items : []).slice(0, 20).filter((it) => it && (txt(it.q).trim() || txt(it.a).trim()));
+      if (items.length) {
+        inner.append(h('div', { class: 'cx-faq' }, ...items.map((it) => {
+          const paras = txt(it.a).split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean).slice(0, 20);
+          return h('details', { class: 'cx-faq__item' },
+            h('summary', { class: 'cx-faq__q' }, h('span', {}, txt(it.q).trim()), h('span', { class: 'cx-faq__icon', 'aria-hidden': 'true' })),
+            h('div', { class: 'cx-faq__a' }, ...paras.map((p) => h('p', {}, p))));
+        })));
+      }
+      break;
+    }
     case 'heroimage': {
       // The opening with a photo (D-051): the page's h1, an optional button, and the photo beside the text
       // or across the section. On "cover" the text sits on a panel of 62% black: white text there stays
@@ -320,10 +335,28 @@ export function renderSection(sec, lang, opts = {}) {
     }
     case 'image': {
       // A photo (D-049), wide under the text or beside it. An exported page shows no empty figure.
+      // Clicking the photo opens the full-screen lightbox (v0.21, D-063) when JS runs; static HTML stays plain.
+      // So does the client page (D-065): it has a stand-in, and no photo to show.
       const layout = ['wide', 'start', 'end'].includes(c.layout) ? c.layout : 'wide';
-      const img = picture(c.image, txt(c.alt), layout === 'wide' ? '(min-width: 1180px) 1100px, 100vw' : '(min-width: 860px) 50vw, 100vw');
+      const alt = txt(c.alt), cap = txt(c.caption).trim();
+      const img = picture(c.image, alt, layout === 'wide' ? '(min-width: 1180px) 1100px, 100vw' : '(min-width: 860px) 50vw, 100vw');
+      let pic = null;
+      if (img) {
+        if (opts.static || opts.client) pic = h('div', { class: 'cx-pic' }, img);
+        else {
+          const desc = alt.trim() || cap;
+          const btn = h('button', { type: 'button', class: 'cx-pic cx-pic__btn', 'aria-label': desc ? `${ui.viewPhoto}: ${desc}` : ui.viewPhoto }, img);
+          btn.addEventListener('click', () => {
+            const src = img.isConnected ? (img.getAttribute('src') || img.currentSrc) : '';
+            if (!src) return;
+            const reduced = !!el.closest('.reduced') || document.documentElement.classList.contains('reduced');
+            openLightbox([{ src, alt, caption: cap, trigger: btn }], 0, { lang, dir: lang === 'he' ? 'rtl' : 'ltr', trigger: btn, reduced });
+          });
+          pic = btn;
+        }
+      }
       // The frame clips the photo where it drifts (lively motion, D-056).
-      const fig = img || opts.preview ? h('figure', { class: 'cx-figure' }, img ? h('div', { class: 'cx-pic' }, img) : h('div', { class: 'cx-img-empty' }, ui.imgEmpty), txt(c.caption).trim() ? h('figcaption', {}, txt(c.caption)) : '') : null;
+      const fig = img || opts.preview ? h('figure', { class: 'cx-figure' }, pic || h('div', { class: 'cx-img-empty' }, ui.imgEmpty), cap ? h('figcaption', {}, cap) : '') : null;
       const hd = head();
       if (layout === 'wide') { if (hd) inner.append(hd); if (fig) inner.append(fig); }
       else inner.append(h('div', { class: `cx-split cx-split--${layout}` }, h('div', { class: 'cx-split__text' }, ...(hd ? [hd] : [])), ...(fig ? [fig] : [])));
@@ -332,10 +365,30 @@ export function renderSection(sec, lang, opts = {}) {
     case 'gallery': {
       const hd = head(); if (hd) inner.append(hd);
       const ul = h('ul', { class: 'cx-gallery' });
+      const entries = [];
       for (const it of (Array.isArray(c.items) ? c.items : []).slice(0, 12)) {
-        const img = picture(it && it.image, txt(it && it.alt), '(min-width: 860px) 33vw, 50vw');
+        const alt = txt(it && it.alt), cap = txt(it && it.caption).trim();
+        const img = picture(it && it.image, alt, '(min-width: 860px) 33vw, 50vw');
         if (!img && !opts.preview) continue;
-        ul.append(h('li', {}, h('figure', { class: 'cx-figure' }, img ? h('div', { class: 'cx-pic' }, img) : h('div', { class: 'cx-img-empty' }, ui.imgEmpty), txt(it && it.caption).trim() ? h('figcaption', {}, txt(it.caption)) : '')));
+        let pic = null;
+        if (img) {
+          if (opts.static || opts.client) pic = h('div', { class: 'cx-pic' }, img);
+          else {
+            const desc = alt.trim() || cap;
+            const btn = h('button', { type: 'button', class: 'cx-pic cx-pic__btn', 'aria-label': desc ? `${ui.viewPhoto}: ${desc}` : ui.viewPhoto }, img);
+            const entry = { img, alt, caption: cap, trigger: btn };
+            entries.push(entry);
+            btn.addEventListener('click', () => {
+              const ready = entries.map((e) => ({ src: e.img.isConnected ? (e.img.getAttribute('src') || e.img.currentSrc) : '', alt: e.alt, caption: e.caption, trigger: e.trigger })).filter((e) => e.src);
+              const idx = ready.findIndex((e) => e.trigger === btn);
+              if (idx < 0) return;
+              const reduced = !!el.closest('.reduced') || document.documentElement.classList.contains('reduced');
+              openLightbox(ready, idx, { lang, dir: lang === 'he' ? 'rtl' : 'ltr', trigger: btn, reduced });
+            });
+            pic = btn;
+          }
+        }
+        ul.append(h('li', {}, h('figure', { class: 'cx-figure' }, pic || h('div', { class: 'cx-img-empty' }, ui.imgEmpty), cap ? h('figcaption', {}, cap) : '')));
       }
       if (ul.childNodes.length) inner.append(ul);
       break;
@@ -750,14 +803,14 @@ export function renderSite(root, site, opts = {}) {
     ready: () => Promise.all(parts.map((p) => p.ready)),
     setLang(l) { lang = l; build(); },
     rebuild: build,
-    destroy() { stopSettle(); if (revealIo) { revealIo.disconnect(); revealIo = null; } root.removeEventListener('focusin', onFocusIn); parts.forEach((p) => p.destroy()); parts = []; root.replaceChildren(); },
+    destroy() { destroyLightbox(); stopSettle(); if (revealIo) { revealIo.disconnect(); revealIo = null; } root.removeEventListener('focusin', onFocusIn); parts.forEach((p) => p.destroy()); parts = []; root.replaceChildren(); },
   };
 }
 
 // ------------------------------------------------------------------ entrances (D-056)
 // A section enters piece by piece: its heading block, then each card of a grid, each photo of a gallery,
 // or the text and then the photo of a split. Containers whose children enter one after another:
-const PIECE_GROUPS = '.cx-features, .cx-gallery, .cx-split';
+const PIECE_GROUPS = '.cx-features, .cx-gallery, .cx-split, .cx-faq';
 /**
  * Mark the pieces of a section, in order; the sixth and later share the sixth's delay. When the heading enters
  * on its own (data-title), the heading block's eyebrow, heading and text are pieces of their own.
