@@ -1,4 +1,4 @@
-# Component registry v0.20
+# Component registry v0.21
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -325,3 +325,9 @@ Copies the registry ID (e.g. `form/webgl`), not component source. The clipboard 
 
 ## Not done yet
 No packaging (npm), no TypeScript build (types are JSDoc only), no Storybook, no integration into a real client site. GLB loading exists in `form/studio3d` only (since v0.4), without Draco/KTX2 compression. These are optional later steps, not implied by this build.
+
+## Photo lightbox (v0.21, D-063)
+- **`src/composer/lightbox.js`** (shipped with exports): `openLightbox(items, index, opts)` and `destroyLightbox()`. Zero dependencies; uses native `<dialog>` for uncropped full-screen viewing of `gallery` and `image` photos with caption, counter, RTL-aware keyboard navigation, focus restoration, and reduced-motion support.
+
+## Questions & answers section (v0.21, D-064)
+- **`faq`** in `src/composer/sections.js`, `render.js`, `template.js`, `look.js`, and `export.js`: native `<details>`/`<summary>` accordion (up to 20 items), works without JavaScript, emits `schema.org/FAQPage` JSON-LD on export.
