@@ -3851,6 +3851,9 @@ def test_client(browser):
     page.evaluate(f"location.hash = {json.dumps('#' + frag_code('reply', later))}")
     hc = wait_js(page, "JSON.stringify(studioComposer.site).includes('Opened in this tab') && location.hash === ''", 5000)
     check('composer: a reply link opened in a tab where the composer is already open is added too', hc)
+    # The second composer tab is done with. Left open, it would save its own older copy of the site when the next
+    # reply reaches it, and the parts added below could be gone from this browser when this tab opens that reply.
+    p2.close()
 
     # ---- v0.21's parts on the client page: a single photo (the gallery is above) and questions & answers
     page.evaluate("""(() => {
@@ -3905,7 +3908,6 @@ def test_client(browser):
           str([w['faq'], w['pill'], q_open, over2[:3], faq_title, st6, faq_notes]))
     check('client page with v0.21\'s parts: no console errors', not c2errors, str(c2errors[:4]))
     check('client replies in the composer: no console errors', not errors and not p2errors, str([errors[:4], p2errors[:2]]))
-    p2.close()
     ctx.close()
 
 
