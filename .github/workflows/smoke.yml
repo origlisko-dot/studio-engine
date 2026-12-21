@@ -14,3 +14,22 @@ jobs:
       - run: playwright install --with-deps chromium
       # -u: unbuffered, so each check is logged (and timestamped) when it runs
       - run: python -u tests/smoke.py
+  # The promo video tool (tools/video, D-066): its own Node project, beside the site
+  video:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/video
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+      # the parts that need no install
+      - run: node --test "test/*.test.mjs"
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium-headless-shell
+      # end to end: the composer exports the demo, the tool makes six videos and checks them
+      - run: node --test test/e2e.test.mjs
+        env:
+          FORM_VIDEO_E2E: '1'

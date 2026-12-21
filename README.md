@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.22
+# FORM / Studio Engine v0.23
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -50,6 +50,7 @@ git push -u origin main
 - `src/composer/audit.js`: the quality check (SI 5568 / WCAG 2.0 AA checks, accessibility statement, content) and the exported `accessibility-report.html`. `src/composer/color.js`: contrast maths and readable accent colours.
 - `vendor/three/`: Three.js r187 module build and the addons it uses, with LICENSE and README (imports rewritten to relative paths).
 - `tools/blender/build_product.py`: headless Blender/Cycles script; it builds the demo product, renders stills and a turntable, and exports `assets/models/gas-cylinder.glb`.
+- `tools/video/`: promo videos of an exported site, made on this computer with Remotion (D-066). A Node project of its own; the site and the composer do not depend on it.
 - `src/components/*.js`: the eleven no-dependency ES modules (`webgl`, `magnet`, `morph`, `material`, `type`, `scroll`, `field`, `spotlight`, `compare`, `marquee`, `counter`), each exporting `meta` (documented params) and `mount(el, params) -> { destroy() }`.
 - `src/registry.js`: the component list used by the lab, the catalog and the tests.
 - `src/i18n.js`, `src/controls.js`, `src/lab.js`, `src/catalog.js`: page code (English/Hebrew strings, palette/speed/reduced-motion/direction controls).
@@ -86,7 +87,31 @@ blender -b --factory-startup -P tools/blender/build_film.py -- --out renders/fil
 ```
 This needs Blender 4.x (tested with 4.5 LTS, CPU); `build_film.py` was made and tested with Blender 5.3.0 only. It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it. `build_film.py` renders the scroll film of D-060: 120 frames in two shapes, which took 6.6 hours on a 4-core laptop with no graphics card that Cycles can use (about 2¼ minutes a wide frame and 1 minute a tall one). `--frames 5` renders one frame per chapter for a quick look. A stopped run goes on where it stopped.
 
+## Promo videos (optional, Node)
+```sh
+cd tools/video
+npm ci
+npx playwright-core install chromium-headless-shell
+node make.mjs path/to/studio-site.zip --preview     # a quick look: a few frames of each video, as pictures
+node make.mjs path/to/studio-site.zip               # the videos
+```
+It was tested with Node 26 only. `tools/video/README.md` explains the styles, formats and options, and the licences (Remotion's Free License covers companies of up to 3 people; no licence key is set, so its renderer sends nothing).
+
 ## Status / limitations
+v0.23 adds promo videos of a finished site (D-066), made on this computer by a tool beside the composer (`tools/video/`):
+- **From the site itself:** export the site, and the tool makes short videos of it: an opening line of the site's own words, word by word; a tour of the site in a phone, or of its computer layout in a browser window that a slow camera moves around; and a closing card with the business's name, its call to action and how to reach it. Nothing on screen is written for the video, and a detail the site does not give is left out.
+- **The site moves as it does for a visitor:** it is photographed frame by frame at the video's own pace, so the 3D, the scroll film and the entrances play, not frozen. The tour stops at the site's most telling parts, each with its own heading, and plays a 3D story through, chapter by chapter.
+- **Ready for the apps:** 9:16 for Reels, TikTok, Shorts and Stories, and WhatsApp Status (by default), and the feed's 4:5 and 1:1 and YouTube's 16:9. Our words stay where the apps leave the picture clear, on both sides for Hebrew; a frame with a word outside that area stops the render. Silent, with a cover picture and the post's text.
+- **Honest:** a site that still has sample copy is refused, or every frame says "Sample content".
+- **Private:** nothing is uploaded, there is no account, and no licence key is set, so Remotion sends nothing.
+
+בעברית: גרסה 0.23 מוסיפה סרטוני קידום לאתר גמור, שנוצרים במחשב הזה בכלי שליד הבונה (`tools/video/`):
+- מתוך האתר עצמו: מייצאים את האתר, והכלי יוצר ממנו סרטונים קצרים: משפט פתיחה מהמילים של האתר, מילה אחר מילה; סיור באתר בתוך טלפון, או בגרסת המחשב שלו בחלון דפדפן שמצלמה איטית נעה סביבו; וכרטיס סיום עם שם העסק, הקריאה לפעולה ודרכי ההתקשרות. שום דבר על המסך לא נכתב בשביל הסרטון, ופרט שאין באתר לא מופיע.
+- האתר זז כמו אצל גולש: הוא מצולם פריים אחר פריים בקצב של הסרטון, כך שהתלת-ממד, סרט הגלילה והכניסות מתנגנים ולא קפואים. הסיור עוצר בחלקים החשובים של האתר, כל אחד עם הכותרת שלו, ומנגן את סיפור התלת-ממד פרק אחר פרק.
+- מוכן לאפליקציות: 9:16 לרילס, טיקטוק, שורטס וסטוריז, וסטטוס בוואטסאפ (ברירת המחדל), וגם 4:5 ו-1:1 לפיד ו-16:9 ליוטיוב. המילים שלנו נשארות באזור שהאפליקציות משאירות פנוי, משני הצדדים בעברית; פריים עם מילה מחוץ לאזור עוצר את היצירה. בלי קול, עם תמונת שער וטקסט לפוסט.
+- הוגן: אתר שעדיין יש בו טקסט לדוגמה נדחה, או שבכל פריים כתוב "תוכן לדוגמה".
+- פרטי: שום דבר לא עולה לאינטרנט, אין חשבון, ולא מוגדר מפתח רישיון, כך ש-Remotion לא שולח כלום.
+
 v0.22 adds a page where the client writes their notes on the site (D-065):
 - **A link for the client:** under "Notes and status", "Link for the client" sends the site as its visitors will see it, with a Notes button on each part. Your open notes can go with it, for the client to answer. Photos stay on your device: in their place the page says what each one shows. Forms do not send from it.
 - **The client answers there,** on a phone or a computer, in English or Hebrew: a note on any part, a reply to a question, or "This part is fine as it is". What they write stays on their device until they press "Send my notes". That makes a link, for WhatsApp or to copy, that holds only what they wrote.
