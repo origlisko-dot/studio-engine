@@ -15,6 +15,8 @@ Run on 21 and 22 Dec 2026 on this computer (Windows, Node 26.14.0, Remotion 4.0.
 | No site given and no export in Downloads | It says so and how to give one; `studio.cmd` then waits for a key, so the message stays on screen |
 | Studio, run 4: the demo's folder with the defaults, `--studio --no-open --sample` (every style, every format), after the guard read paths as the Studio does | The photographs kept had no phone tour, so both tours were photographed again: the phone in 3 min 42 s, the computer in 6 min 57 s. **20 videos**, their props 131 KB. **Listening on 127.0.0.1:3000 only.** Asked from this computer as a web page or a device would: another name **403**; the Studio protocol with a web page's origin **403**, also with the path written with `..`, with backslashes and as a full address; with the Studio's own origin 200; `[::1]` and the computer's four IPv4 addresses refused. In the page (ready in 7.5 s): folders `combined`, `phone`, `camera`, `kinetic`, five videos in each; `combined-16x9` at 2, 8 and 14 s showed the phone's photographs 0, 150 and 330, loaded; no error in the console; one other host asked, bugs.remotion.dev |
 | Studio, run 5: `studio.cmd "...\studio-site (2).zip" --sample --style kinetic --formats 9x16 --no-open`, the path quoted as Explorer passes a file dropped on it (a space and brackets in its name) | Read that ZIP, used run 3's photographs, and the Studio built in 1.8 s |
+| The end-to-end test (`FORM_VIDEO_E2E=1`), again, on the code of 727f786 | **6/6**, in 22½ min; the Studio's test took 2 min |
+| CI on 727f786 (pull request #31), push and pull request | **816/816** in the browser job both times (19.3 and 19.8 min). The `video` job passed both times (9.1 and 10.3 min): on Linux, 63/63 unit tests and **6/6** end to end, the Studio's test in 23.5 s, closed with the signal Ctrl+C sends, and "The Studio is closed" printed |
 | The end-to-end test (`FORM_VIDEO_E2E=1`), before the title's fix and the guard's reading of paths (runs 3 to 5 cover those) | **6/6**, in 23½ min. The first five as in v0.23. The Studio's test took 2 min: started by `make.mjs --studio` with the photographs made before, no answer on the computer's IPv4 addresses, 403 by another name, both folders listed, the Render dialog's settings and file name, the video rendered there and checked: as `make.mjs` makes them, as long as `make.mjs`'s own kinetic 9:16, CRF 18, the sample label on its first and middle frames; `post.txt` written |
 
 ### Found while testing, and fixed
@@ -22,13 +24,13 @@ Run on 21 and 22 Dec 2026 on this computer (Windows, Node 26.14.0, Remotion 4.0.
 - **A render started from the Studio would not have found its video.** The Studio gives a render that one video's props, not the list, so compositions made from the list alone would have been missing there. Each video's props now name its composition. Found by reading Remotion's code, before the first run.
 - **The Studio listens on every network interface**, and **a second launch would have shown the Studio already open for another site.** Hence the guard and `--force-new`. Both found by reading Remotion's code.
 - **The note on screen** sent the person to "the blue Render button at the top right"; it is on the right, above the timeline (run 1's screenshots).
+- **The end-to-end test held CI open for a minute** after its last test (CI on 727f786): the wait for the Studio to end kept its one-minute timer running after the Studio had ended. The timer no longer holds the run; the next CI run checks it.
 
 ### Not verified (v0.23.1)
 - `studio.cmd` double-clicked in Explorer, or with a file dropped on it: it was run from a terminal (`cmd /c`), with no site and with a quoted path, as a drop gives one. A path with `&` or `^` in it and no space, which Explorer does not quote, was not tried.
 - Ctrl+C in the Studio's window on Windows, and the Studio opening the default browser by itself (the runs used `--no-open`).
 - What the Studio's update check found: these runs did not show it.
 - The Studio in a browser other than Chromium.
-- CI on Linux: below, when it has run.
 - Nobody but the author reviewed the code: the review agents were not available.
 
 ## v0.23 (branch `v0.23`): promo videos (D-066)

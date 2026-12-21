@@ -214,7 +214,8 @@ test('Remotion\'s Studio: this computer only, the videos by style, and its Rende
     // send Ctrl+C to another console's processes, so there they are ended.
     if (process.platform === 'win32') await run('taskkill', ['/pid', String(child.pid), '/T', '/F']).catch(() => {});
     else try { process.kill(-child.pid, 'SIGINT'); } catch { /* gone already */ }
-    ended = await Promise.race([new Promise((ok) => (child.exitCode !== null ? ok(true) : child.once('exit', () => ok(true)))), sleep(60000, false)]);
+    // The wait does not hold the test run open once the Studio has ended (it did, for a minute, in CI).
+    ended = await Promise.race([new Promise((ok) => (child.exitCode !== null ? ok(true) : child.once('exit', () => ok(true)))), sleep(60000, false, { ref: false })]);
     if (!ended && process.platform !== 'win32') try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ }
   }
   assert.ok(ended, 'the Studio ended');
