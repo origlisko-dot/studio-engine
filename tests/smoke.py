@@ -3911,6 +3911,40 @@ def test_client(browser):
     ctx.close()
 
 
+def test_reply_tabs(browser):
+    """D-065, fixed after v0.22: a reply is saved by the composer tab it was opened in. Another open composer tab adds
+    its notes for its own next save, and does not save then: its copy of the site may be older than the one kept."""
+    errors = []
+    ctx, a = new_page(browser, 1440, 900, errors)
+    open_page(a, 'composer.html')
+    a.evaluate("localStorage.clear()"); open_page(a, 'composer.html')
+    b = ctx.new_page()
+    b.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
+    b.on('console', lambda m: errors.append(f'console.{m.type}: {m.text}') if m.type in ('error', 'warning') and not any(s in m.text for s in IGNORED_CONSOLE) else None)
+    open_page(b, 'composer.html')
+    kept = "JSON.parse(localStorage.getItem('studio-composer:v1') || '{\"sections\": []}').sections.map((x) => x.type)"
+    a.evaluate("studioComposer.select('s3'); studioComposer.add('quote'); studioComposer.flushHistory(); studioComposer.flushSave()")
+    before = a.evaluate(kept)
+    # Every time the other tab saves the site from now on is counted.
+    b.evaluate("""(() => { const set = Storage.prototype.setItem; window.__siteWrites = 0;
+      Storage.prototype.setItem = function (k, v) { if (k === 'studio-composer:v1') window.__siteWrites++; return set.call(this, k, v); }; })()""")
+    on = a.evaluate("studioComposer.site.sections.map((x) => x.uid)")
+    reply = {'v': 1, 'by': 'Dana', 'on': on, 'notes': [{'uid': 's5', 'id': 'ntabs001', 'text': 'Seen in both tabs'}], 'replies': []}
+    a.evaluate(f"location.hash = {json.dumps('#' + frag_code('reply', reply))}")
+    got = [wait_js(a, "JSON.stringify(studioComposer.site).includes('ntabs001')", 5000), wait_js(b, "JSON.stringify(studioComposer.site).includes('ntabs001')", 10000)]
+    # What either tab still has to save is written now, as it would be when the tab closes or goes to the background.
+    a.evaluate("studioComposer.flushSave()")
+    b.evaluate("studioComposer.flushSave()")
+    writes = b.evaluate("window.__siteWrites")
+    after = a.evaluate(kept)
+    open_page(a, 'composer.html')
+    back = a.evaluate("[studioComposer.site.sections.map((x) => x.type), JSON.stringify(studioComposer.site).includes('ntabs001')]")
+    check('composer, a reply while another composer tab is open: both tabs have its notes, and only the tab the reply was opened in saves the site, so the other tab\'s older copy does not replace the part added since',
+          'quote' in before and got == [True, True] and writes == 0 and 'quote' in after and 'quote' in back[0] and back[1], str([before, got, writes, after, back]))
+    check('a reply in two composer tabs: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
+
 def test_workflow(browser):
     """v0.15: duplicate, the keyboard in the section list, the shortcuts list, quick links and the save line (D-053)."""
     errors = []
@@ -5782,7 +5816,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

@@ -654,7 +654,8 @@ function renderInbox() {
 // ------------------------------------------------------------------ the client's reply (D-065)
 // What the client wrote on the client page comes back as a link (#reply=…) or pasted text. It adds their notes
 // and replies, never anything else, as one Undo step. The other open composer tabs add the same: otherwise
-// their next save would write the site without the notes. Adding is by id, so a tab adds each note once.
+// their next save would write the site without the notes. They do not save it then: the tab the reply was
+// opened in has, and their copy of the site may be older. Adding is by id, so a tab adds each note once.
 const siteTabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('studio-composer:site') : null;
 // The ids of what replies brought in, in this browser: a client may send everything again with one new note,
 // and a note the builder has resolved and deleted since must not come back. They are written after the site
@@ -695,7 +696,9 @@ function applyReply(raw, { tell = true, fromTab = false } = {}) {
   }, fromTab ? null : seenIds());
   if (!fromTab) rememberIds(res.handled);
   if (res.notes || res.replies) {
-    save(); commitHist(); renderList(); markSelected(); renderInbox();
+    // From another tab, saving would write this tab's copy of the site over changes made since in other tabs.
+    if (fromTab) renderFileState(); else save();
+    commitHist(); renderList(); markSelected(); renderInbox();
     const cur = secs().find((s) => s.uid === selected); if (cur) renderReview(cur);
   }
   if (!saveTimer) writeSeen(); // nothing waits to be saved: what was handled is remembered now
