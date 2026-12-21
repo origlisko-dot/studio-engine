@@ -1,5 +1,19 @@
 # Verification
 
+## A reply with two composer tabs open (branch `fix-reply-tabs`)
+
+Run on 21 Dec 2026, locally (Windows, Playwright's Chromium). Every local run counts the 8 static checks.
+
+| Run | Result |
+|---|---|
+| The fault shown before the fix, by a script not in the repository: two composer tabs open; one adds a part and saves, then a reply is opened in it | A few seconds after the reply, the part was no longer kept in the browser, and reloading that tab lost it |
+| Local, the new `tabs` step: the other tab's saves are counted, and what either tab still has to save is written | **10/10** |
+| The same, with the fix taken out of `composer.js` | **9/10**: the other tab saved once, and the part added in the first tab was gone, also after a reload. As it should |
+
+### Not verified
+- With three or more tabs, and in Safari and Firefox.
+- What the composer does not do, before or after the fix: two tabs that both change the site still each save their own copy, and the last one kept wins (D-065, "Not done").
+
 ## v0.21 joins `main` (branch `merge-v0.21`), and GitHub Pages
 
 Run on 21 Dec 2026, in the same environments as v0.22 (local: Windows, Playwright's Chromium, software WebGL). Every local run counts the 8 static checks.
@@ -23,7 +37,7 @@ Run on 21 Dec 2026, in the same environments as v0.22 (local: Windows, Playwrigh
 - **A race in the new `client` checks.** The step keeps a second composer tab open, to check that a reply reaches it. When a reply came in later, that tab saved its own older copy of the site, without the parts the new checks had just added, so they could be gone when the reply link opened the composer again. The second tab is closed once its own checks are done.
 
 ### Found while checking the merge, not fixed in it
-- **A reply can make another open composer tab save an older copy of the site (v0.22).** When a reply is added in one tab, the other open composer tabs add the same notes and save. A tab that was opened before newer changes made elsewhere saves its older copy over them. Shown on this computer: one tab adds a part and saves; a reply is opened in it; a few seconds later the part is no longer kept in the browser, and reloading that tab loses it. The tab that made the change still shows it, and writes it again only at its next change. It needs two composer tabs open at once. The fix belongs to v0.22's code, so it is not part of this merge.
+- **A reply can make another open composer tab save an older copy of the site (v0.22).** When a reply is added in one tab, the other open composer tabs add the same notes and save. A tab that was opened before newer changes made elsewhere saves its older copy over them. Shown on this computer: one tab adds a part and saves; a reply is opened in it; a few seconds later the part is no longer kept in the browser, and reloading that tab loses it. The tab that made the change still shows it, and writes it again only at its next change. It needs two composer tabs open at once. The fix belongs to v0.22's code, so it is not part of this merge: it is in the branch `fix-reply-tabs` (above).
 
 ### Not verified
 - The published site on real phones, in Safari and Firefox, and opened from WhatsApp.

@@ -125,7 +125,7 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
   - the reply: `#cx-reply-text` and `#cx-reply-add` (paste), `#reply=…` on opening and on `hashchange`; `applyReply()`, `replyReport()`, `replyFromText()`;
   - the ids replies brought in: `localStorage` `studio-composer:replies-seen` (`seenIds()`, `rememberIds()`, written by `writeSeen()` after the site is saved, `forgetIds()` on Undo);
   - the site's id: `giveId()` on opening, in `restore()` and in `loadSite()`; a template applied and the new-site dialog get a new one; `makeClientLink()` saves the site first (`writeSite()`);
-  - other tabs: `BroadcastChannel('studio-composer:site')`, which carries only the entries a tab added.
+  - other tabs: `BroadcastChannel('studio-composer:site')`, which carries only the entries a tab added. A tab that receives them adds them as an Undo step and does not save: the tab the reply was opened in saves it, and the receiving tab's copy of the site may be older.
 - **Fallback:**
   - **Without CompressionStream:** the links are plain JSON (`j`), longer.
   - **Without `navigator.share`:** no "Share…" button; WhatsApp and Copy remain. When copying fails, the text is selected for the client to copy.
