@@ -31,6 +31,7 @@ export const PAGE_UI = {
     errHead: 'Please check these fields:', errName: 'Enter your name.', errPhone: 'Enter a phone number we can call back.', errEmail: 'Enter a valid email address, or leave it empty.', errMessage: 'Write your message.',
     privacyLink: 'Privacy policy', intro: 'New inquiry from the website', hp: 'Leave this field empty', notSet: 'This form is not set up yet: add a WhatsApp number, an email address or a form service address.',
     previewOpen: 'Preview only. In the exported site this opens', previewPost: 'Preview only. In the exported site the details are sent to',
+    reviewOpen: 'In this review the form does not send. On the site it opens', reviewPost: 'In this review the form does not send. On the site the details go to', photo: 'Photo',
     cfgLegend: 'Choose a finish', cfgChosen: 'Selected', cfgAsk: 'Ask about this one on WhatsApp', cfgText: 'Hello, I would like details about {product}: {option}.',
     imgEmpty: 'Choose an image for this section in the editor.', imgMissing: 'This image is not on this device (it came in a shared link, or in a file without photos). Open the project file that has it, or choose it again.' },
   he: { skip: 'דילוג לתוכן העיקרי', statement: 'הצהרת נגישות', updated: 'עודכן לאחרונה:', adjustments: 'התאמות הנגישות באתר', limitations: 'מגבלות ידועות', arrangements: 'הסדרי נגישות במקום', contact: 'פנייה בנושא נגישות', phone: 'טלפון:', email: 'דוא״ל:', coordinator: 'רכז/ת נגישות:', view3d: 'תצוגה בתלת-ממד',
@@ -40,6 +41,7 @@ export const PAGE_UI = {
     errHead: 'נא לבדוק את השדות האלה:', errName: 'נא לכתוב שם.', errPhone: 'נא לכתוב מספר טלפון לחזרה.', errEmail: 'נא לכתוב כתובת דוא״ל תקינה, או להשאיר ריק.', errMessage: 'נא לכתוב את ההודעה.',
     privacyLink: 'מדיניות פרטיות', intro: 'פנייה חדשה מהאתר', hp: 'נא להשאיר שדה זה ריק', notSet: 'הטופס עדיין לא מוגדר: הוסיפו מספר וואטסאפ, כתובת דוא״ל או כתובת של שירות טפסים.',
     previewOpen: 'תצוגה מקדימה בלבד. באתר המיוצא זה פותח את', previewPost: 'תצוגה מקדימה בלבד. באתר המיוצא הפרטים נשלחים אל',
+    reviewOpen: 'בתצוגה הזו הטופס לא נשלח. באתר עצמו הוא פותח את', reviewPost: 'בתצוגה הזו הטופס לא נשלח. באתר עצמו הפרטים נשלחים אל', photo: 'תמונה',
     cfgLegend: 'בחרו גימור', cfgChosen: 'נבחר', cfgAsk: 'שאלו עליו בוואטסאפ', cfgText: 'שלום, אשמח לפרטים על {product}: {option}.',
     imgEmpty: 'בחרו תמונה למקטע הזה בעורך.', imgMissing: 'התמונה הזו לא נמצאת במכשיר הזה (היא הגיעה בקישור שיתוף, או בקובץ בלי תמונות). פתחו את קובץ הפרויקט שבו היא נמצאת, או בחרו אותה שוב.' },
 };
@@ -243,6 +245,9 @@ export function renderSection(sec, lang, opts = {}) {
   // Its focal point (D-061) is what the frame keeps in view where it crops the photo (site.css).
   const picture = (value, alt, sizes, { first = false } = {}) => {
     const ref = imageRef(value); if (!ref) return null;
+    // The client page (D-065) has the site but not its photos: each is a stand-in in the photo's own frame,
+    // which says what the photo shows. Nothing is requested.
+    if (opts.client) return h('div', { class: 'cx-img cx-img-standin', role: 'img', 'aria-label': alt ? `${ui.photo}: ${alt}` : ui.photo, style: `--cx-ratio:${ref.w} / ${ref.h}` }, h('span', {}, alt ? `${ui.photo}: ${alt}` : ui.photo));
     const f = imageFiles(ref), fp = focusOf(value);
     const img = h('img', { class: 'cx-img', alt: alt || '', width: String(ref.w), height: String(ref.h), ...(first ? { fetchpriority: 'high' } : { loading: 'lazy' }), decoding: 'async', sizes,
       style: fp ? `--cx-focus:${fp.x}% ${fp.y}%` : false });
@@ -464,12 +469,12 @@ export function renderSection(sec, lang, opts = {}) {
         else if (tg.kind === 'email') url = `mailto:${tg.email}?subject=${encodeURIComponent(`${ui.intro}: ${val('name')}`)}&body=${encodeURIComponent(lines.join('\r\n'))}`;
         if (url) {
           form.dataset.lastUrl = url;
-          if (opts.preview) { status.textContent = `${ui.previewOpen} ${tg.kind === 'whatsapp' ? ui.whatsapp : ui.mail}.`; return; }
+          if (opts.preview || opts.client) { status.textContent = `${opts.client ? ui.reviewOpen : ui.previewOpen} ${tg.kind === 'whatsapp' ? ui.whatsapp : ui.mail}.`; return; }
           window.location.href = url;
           return;
         }
         form.dataset.lastUrl = tg.url;
-        if (opts.preview) { status.textContent = `${ui.previewPost} ${tg.host}.`; return; }
+        if (opts.preview || opts.client) { status.textContent = `${opts.client ? ui.reviewPost : ui.previewPost} ${tg.host}.`; return; }
         const data = new FormData(form); data.delete('website');
         btn.disabled = true; status.textContent = ui.sending; delete form.dataset.sent;
         fetch(tg.url, { method: 'POST', body: data, headers: { Accept: 'application/json' } })
@@ -535,7 +540,8 @@ export function renderSection(sec, lang, opts = {}) {
   let dead = false, io = null, mo = null, idleT = null;
   let params = def.component ? def.toParams(c, sec.params || {}, lang) : null;
   // In the composer a call-to-action does not leave the page: it hands its link to the composer (D-043).
-  if (opts.preview && sec.type === 'cta' && params && typeof params.onActivate === 'function') {
+  // The client page (D-065) takes it the same way, to show another page of the site there.
+  if ((opts.preview || opts.client) && sec.type === 'cta' && params && typeof params.onActivate === 'function') {
     const href = txt(c.href).trim();
     params.onActivate = () => { if (href && LINK_RE.test(href)) el.dispatchEvent(new CustomEvent('cx-preview-link', { bubbles: true, detail: { href } })); };
   }
@@ -650,7 +656,10 @@ export function renderPageHead(name, lang) {
  * @param {HTMLElement} root
  * @param {{sections:Object[], lang?:string, accent?:string, theme?:string, title?:Object, nav?:Object[], pageName?:Object, statementHref?:string}} site
  *   One page; pageView() in pages.js adds nav, pageName and statementHref for multi-page sites.
- * @param {{lang?:string, langSwitch?:boolean, setTitle?:boolean, skipLink?:boolean, posterFirst?:boolean, onLang?:(l:string)=>void}} [opts]
+ * @param {{lang?:string, langSwitch?:boolean, setTitle?:boolean, skipLink?:boolean, posterFirst?:boolean, onLang?:(l:string)=>void,
+ *   client?:boolean, onSection?:(part:Object, sec:Object, lang:string)=>void, onBuild?:(lang:string)=>void}} [opts]
+ *   client (the client page, D-065): photos are stand-ins and forms do not send; onSection runs for each section
+ *   as it is built, onBuild after each build (the first, and each change of language).
  */
 export function renderSite(root, site, opts = {}) {
   let lang = opts.lang || site.lang || 'en';
@@ -679,8 +688,10 @@ export function renderSite(root, site, opts = {}) {
     if (ph && !site.sections.some((s) => s.type === 'header')) { parts.push(ph); root.append(ph.el); }
     for (const sec of site.sections) {
       const extra = hasStatement && sec.type !== 'access' ? [statementLink()] : null;
-      const part = renderSection(sec, lang, { business: site.business, nav: sec.type === 'header' ? site.nav : null, langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' && !statementInNav ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst, static: !!opts.static, motion: motionOf(site), theme: site.theme });
+      const part = renderSection(sec, lang, { business: site.business, nav: sec.type === 'header' ? site.nav : null, langSwitch: sec.type === 'header' ? sw : null, headerExtra: sec.type === 'header' && !statementInNav ? extra : null, footerExtra: sec.type === 'footer' ? extra : null, posterFirst: !!opts.posterFirst, static: !!opts.static, client: !!opts.client, motion: motionOf(site), theme: site.theme });
       parts.push(part); root.append(part.el);
+      // The client page (D-065) adds its note button to each section here.
+      if (opts.onSection) opts.onSection(part, sec, lang);
       if (ph && sec.type === 'header' && !parts.includes(ph)) { parts.push(ph); root.append(ph.el); }
     }
     syncProgress(root, site);
@@ -726,6 +737,7 @@ export function renderSite(root, site, opts = {}) {
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
       settleT = setTimeout(soon, 1200);
     }
+    if (opts.onBuild) opts.onBuild(lang);
   }
   function onFocusIn(e) {
     const sec = e.target && e.target.closest && e.target.closest('[data-reveal-item]:not(.is-in)');

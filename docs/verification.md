@@ -2,6 +2,87 @@
 
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
+## v0.22 (branch `v0.22`)
+
+Run on 21 Dec 2026, in the same environments as v0.20 (local: Windows, Playwright's Chromium 151, software WebGL). Every local run counts the 8 static checks that every run makes; one of them is new: the client page's styles never restyle the site.
+
+| Run | Result |
+|---|---|
+| A probe of the whole flow (not in the repository), on the local business template: the composer makes the client link; the client page on a phone (390 x 844) and a computer (1440 x 900), in Hebrew; a reply and a note; the reply link opened in the composer | Worked, with no console errors. The client link was 5,477 characters and the reply link about 450. In the composer: "Notes from דנה added. New notes: 1 · replies: 1"; the reply was under its note, and the mark and the resolved note were kept |
+| Screenshots of the client page at both sizes, and of the composer's block (not in the repository) | One fault: the Notes buttons, in the top corner of each part, could sit on text where a part has little space at its top. Fixed (below) |
+| A probe of where the focus goes when the dialog closes, on a computer and on a phone | Back on the part's button on both. On the computer the first probe had read the focus before the dialog's close event ran. The button is now updated in place, so the browser returns the focus to it at once |
+| Local, `client` (the new step, 29 checks), its first run | 5 checks failed, then the step stopped. One failure came from two faults in the composer, and four from three faults in the test (below) |
+| Local, `client`, after those fixes | **37/37** |
+| A review of the whole change, read line by line here: the independent reviewers could not be reached ("Model unavailable", three times) | One serious fault, sites made from one template taking each other's replies, and four smaller ones. All fixed (below) |
+| Local, `client`, `review` and `workflow`, with those fixes | **61/62**: a site from before site ids said "changed since" its project file. Fixed (below) |
+| Local, `client`, after that fix | **41/41**. A run just before it stopped once: the composer did not finish starting within 15 s, on a reload the next run passed. The machine was busy |
+| Screenshots of the client page with photo stand-ins in an opening across the top (`cover`) and in an image section, the line above the bar and the demo's 3D parts, on a phone and a computer, in English and Hebrew (not in the repository) | One fault: on a computer the opening's words lay over the stand-in's own words. Fixed (below). The same probe found no Notes button over text, no stand-in words under other words, and no console errors |
+| Local, `client`, with a check for that | **42/42** |
+| Local, `workflow` | **16/16** |
+| Local, the whole suite: 794 checks (the 758 of v0.20, the new static check, 34 in the new `client` step and 1 in `workflow`) | **794/794**, in 40.5 minutes |
+| Mutation runs: each breaks a behaviour on purpose, runs the step, and puts the files back | See the list below the table |
+
+Mutation runs. In each, the checks named failed, as they should:
+- **The client link carries resolved notes too:** "only the open notes travel".
+- **The client page asks the server for the photos:** "photos are not in the link". Run alone, it also failed the keyboard check, and the step then stopped at an error on the page.
+- **What just happened is said outside the dialog:** the keyboard check (36/37).
+- **Undo does not forget what a reply added:** "a reply added and then undone is added again" and "nothing is added twice".
+- **No saving as the page goes** (`workflow`): "a change made just before the page closes is kept" (15/16).
+- **The ids of earlier replies are ignored:** "a note the builder deleted does not come back".
+- **The Notes buttons back in the top corner of each part:** "no Notes button covers the site's text". On the phone the footer's button covered the footer's line.
+- **Replies for another site taken, no reply links opened in an open composer, and no word to other tabs,** together: 34/37, each failing its own check ("a reply for another site", "opened in a tab where the composer is already open", "another open composer tab adds them too").
+- **Drafts not kept on the device:** "kept on the device" failed. The step then stopped, as nothing written meant no link to send.
+- **Escape in a reply box closes the whole dialog:** at first the step stopped, as the next box was in the closed dialog. The keyboard check is now two checks, and the first of them fails (37/38).
+- **The focus not on the part's button before the dialog opens:** "the focus is at once on the part's button" (37/38).
+- **The site's id not compared:** "a reply for another site made from the same template" (40/41).
+- **A site from before site ids gets a random id, an applied template gets no new one, or opening a site counts as a change since its project file:** each fails "every site has an id" (40/41).
+- **Links and files drop the site's id:** "every site has an id" and the check of what the reply holds (39/41).
+- **Replies for another site taken** (again, with the id): both checks of a reply for another site (39/41).
+- **A path on the site not handled on the client page:** "a button to a path on the site's own server" (40/41).
+- **The line above the bar never shows:** the same check (40/41). Its first run stopped at an error on the page; the second failed that check only.
+- **A cover stand-in's words back in the middle of the frame:** "the stand-in for the photo across the opening says what it shows where the opening's words are not" (41/42), on the wide screen only, as the screenshots showed.
+
+A probe of the project-file line (not in the repository): a new browser's demo, saved as a project file, then the page reloaded twice. On the code before this version both reloads said "changed since"; on this version neither does.
+
+What was found and fixed:
+- **Notes buttons over text (found in screenshots):** in a part's top corner, a button could cover text where the part has little space at its top, as in the footer. The buttons now sit on each part's top edge, half over the gap between two parts, at the end of the content column. The page's first button stays inside its part, below the sticky header. A check now measures every line of text against every button, on a phone and on a wide screen.
+- **A reply undone could not come back (found by the new step):** the composer remembered the reply's notes as added. So after Undo, the same link added nothing, and once another change had cleared Redo the client's notes were lost. Undo now forgets what it takes away, and Redo remembers it again.
+- **A change lost as the page closed (found by the new step):** saving waits 200 ms for typing to settle. The test opened the reply link again straight after Undo, and the composer loaded the site as it was before. A builder who closed the tab straight after a change lost it the same way. The composer now saves at once on `pagehide` and when the page goes to the background. A new check in `workflow` types and leaves the page at once.
+- **Ids remembered before the notes were kept (found in the code while fixing the above):** a reply's ids were written at once and the site 200 ms later. Had that save failed, or never run, the same link could not have added the notes again. The ids are now written only after the site is saved.
+- **Sites made from one template took each other's replies (found in the review):** a reply was checked against the site by the parts it saw, and every site made from one template starts with the same section ids. So client A's reply, opened while client B's site was open, went onto B's site. If the builder then deleted those notes there, A's site could never take them, as their ids were remembered as seen. Every site now has an id of its own, and a reply names it (D-065). Sites from before this version get an id made from themselves, so the same saved site or file always gets the same one.
+- **Opening counted as a change since the project file (found while adding the id):** an id given to a site as it opens, or the empty page list given to a site that started as the demo, made the project-file line say "changed since". The second case was there before this version (the probe above). Neither counts now.
+- **A path on the site's own server left the client page (found in the review):** a link or a button to `/prices` took the client away from the page, to an address that is not the site. The page now stays and says, in a line above the bar, that the link opens on the site itself.
+- **The stand-in's words under the opening's words (found in screenshots):** in an opening with the photo across it, the stand-in said what the photo shows in the middle of the frame, and on a computer the opening's words lay over it. They now go to the end of the frame that the opening's words are not at. A check measures it on a phone and a wide screen; with a low focal point (the words at the top) it was looked at in the probe only.
+- **Smaller ones (found in the review):**
+  - the warning that a client link opens only on this computer missed addresses that are not http(s), link-local addresses and `.localhost`;
+  - typing a name in "Send my notes" makes the link again on each key; an older one could finish last and be the one sent. Only the newest is kept now;
+  - when the dialog closed, the focus first went back to the button that had it as the dialog opened, up at the top of the page, and only then to the part's button; a screen reader could announce both. The part's button now has the focus before the dialog opens, and a check reads the focus in the moment the dialog closes. A part opened from "All parts" is still in the dialog that list opened, so there the focus goes to "All parts" first.
+- **Three faults in the test, not in the pages:**
+  - Playwright's `wait_for_function` evaluates code on the page, and the client page's policy blocks that; Chromium logged it as a console error. On the client page, the test now reads the page in a loop instead (`poll_js()`).
+  - On the client page, `evaluate()` called the `window.open` stand-in itself once (it was the value of the expression), so the stand-in recorded an opening with "null". The stand-in is now set inside a function that returns nothing (`STUB_OPEN`).
+  - This computer's browser is set to Hebrew, so the page for a broken link spoke Hebrew. The check now expects the browser's language.
+
+What the new step covers (34 checks):
+- **`client`, the site's id:** a new one for a new browser's demo and for each template applied; a site from before site ids gets one made from itself, the same after a reload, and its project file still counts as unchanged; `validateSite()` keeps a well-formed id and drops another.
+- **`client`, the link:** it points to `client.html` next to the composer and carries the open notes only, or none with the box unticked, and the site's id, which is saved in this browser at once. Another address for the client page is remembered and drops the warning, and one that is not http(s) is refused. WhatsApp gets a message in the site's language.
+- **`client`, the client page on a phone:**
+  - the site, with a button on each part but the header; the question said in words; the intro; the photos as stand-ins, in a gallery and across the opening, with nothing requested; no button over text, and no stand-in's words under the opening's words, on a phone or a wide screen;
+  - the keyboard: "Go to the first question", Ctrl+Enter, Escape in a reply box and in the dialog, the focus back on the part's button at once;
+  - approving and deleting; "All parts", with the header; a form that does not send; a button to a path on the site's own server, which keeps the page and says so above the bar; the bar at the end of the page; Hebrew from the site's own switch; the draft after a reload;
+  - sending: only what was written, with the site's id and the parts seen, under 1,500 characters, and WhatsApp; a broken link.
+- **`client`, back in the composer:** the reply link (the note and the reply in place, the mark and the resolved note kept, the link gone from the address bar); one Undo step, and Redo; a reply undone and added again; the same reply twice; everything sent again after a deletion; a reply for another site, by its parts and by its id (a site made from the same template); a pasted message with a note on a part removed since; another open tab; pasted text without a reply; a reply link opened where the composer is already open. No console errors on either page.
+- **`workflow`:** a change made just before the page closes is kept.
+
+## Not verified (v0.22)
+- **The client page on a real web address:** it was served only from this computer. GitHub Pages is planned, with the owner's approval.
+- **Real phones and touch:** the phone was emulated in headless Chromium (390 x 844, with touch); no real phone was used.
+- **Browsers:** Chromium 151 only. Not Safari or Firefox, and not browsers without CompressionStream, BroadcastChannel or `navigator.share`.
+- **WhatsApp:** no link was sent through it, so whether it cuts long links is not known.
+- **Screen readers:** only the attributes, the focus and the dialog's status line were checked; no screen reader was used.
+- **Hebrew:** the new texts have not been proofread.
+- **No independent review:** the reviewers this project uses could not be reached, so the change was reviewed only by the one who made it.
+- **The id of a copy:** a site reworked from another site's project file keeps that site's id (D-065, "Not done"); it was not tested.
+
 ## v0.20 (branch `v0.20`)
 
 Run on 20 Dec 2026, in the same environments as v0.19 (local: Windows, Playwright's Chromium 151, software WebGL). Every local run counts the 7 static checks that every run makes.
@@ -25,6 +106,8 @@ Run on 20 Dec 2026, in the same environments as v0.19 (local: Windows, Playwrigh
 | CI, commit 71ec511 (pull-request run 50670853030 and push run 50670839959, PR #23) | Pull request: **758/758**. Push: `stored` stopped after 2 checks, a race in the test. Opening the panel makes its list again; that list was still being made when the test changed the site, so it came out without the button the test was about to click, and the click waited 30 s. The test now waits for the panel's last list after opening it |
 | Local, `stored`, with the panel's list made 1.5 s slower on purpose | The previous test fails (it timed out waiting); the new one passes **14/14** |
 | Local, `stored`, as it is | **14/14** |
+| CI, commit 2cc8565 (push run 50673266263 and pull-request run 50673271609, PR #23) | **758/758** each |
+| CI on `main` after #23 was merged (81fa724, run 50689645618) | **758/758** |
 
 What was found and fixed:
 - **Sizes read backwards in Hebrew, found in a screenshot:** inside Hebrew text, "1600 × 960" showed as "960 × 1600" and "34 KB" as "KB 34". Sizes, file names and times are now isolated left to right (Unicode LRI … PDI): in the panel, in the photo field's description and in the "Image added" message.

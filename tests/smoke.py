@@ -1,4 +1,4 @@
-"""Studio Engine v0.20 browser tests.
+"""Studio Engine v0.22 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -103,6 +103,11 @@ def static_checks():
     clash = {c: [s for s in sels if not re.match(r'(\.cx-preview|\.cx-frame|\.cx-panel|\.cx-stage)\b', s)] for c, sels in comp_cls.items() if c in site_cls}
     clash = {c: s for c, s in clash.items() if s}
     check('composer styles never restyle the site: a class shared with site.css appears only in rules scoped to the preview', not clash, str(clash))
+    # v0.22 (D-065): the client page shows the site as its visitors see it. A rule in client.css may name a site
+    # class only to place one of the page's own (cl-) elements inside it: what the rule styles is always a cl- element.
+    client_bad = sorted({s for sels in css_classes(ROOT / 'src/styles/client.css').values() for s in sels
+                         if '.cx-' in s and 'cl-' not in re.split(r'\s*[>+~]\s*|\s+', s.strip())[-1]})
+    check('client page styles never restyle the site: a rule naming a site class styles one of the page\'s own cl- elements', not client_bad, str(client_bad))
     # v0.19 (D-060): a film in the repo is whole: every frame its film.json lists, a WebP of its shape's size, with transparency.
     films, film_bad = sorted((ROOT / 'assets/films').glob('*/film.json')), []
     for fj in films:
@@ -3537,6 +3542,316 @@ def test_review(browser):
     octx.close()
 
 
+# Text a Notes button covers: every text box on the client page that a button overlaps, the site's sticky header aside.
+PILL_OVER_TEXT_JS = """(() => {
+  const boxes = [...document.querySelectorAll('.cl-pill')].map((p) => { const r = p.getBoundingClientRect(); return { uid: p.dataset.clPill, l: r.left, r: r.right, t: r.top + scrollY, b: r.bottom + scrollY }; });
+  const hits = [], range = document.createRange(), tw = document.createTreeWalker(document.getElementById('site'), NodeFilter.SHOW_TEXT);
+  for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+    if (!n.textContent.trim() || n.parentElement.closest('.cl-pill, .cx-sec--header, .cx-skip, [aria-hidden=true]')) continue;
+    range.selectNodeContents(n);
+    for (const q of range.getClientRects()) {
+      if (q.width < 2 || q.height < 2) continue;
+      for (const x of boxes) if (q.left < x.r && q.right > x.l && q.top + scrollY < x.b && q.bottom + scrollY > x.t) hits.push([x.uid, n.textContent.trim().slice(0, 30)]);
+    }
+  }
+  return hits;
+})()"""
+
+# The words of a photo's stand-in that the section's own words (a cover opening's panel) lie over: each line of the
+# stand-in's text against each line of text elsewhere in its section.
+STANDIN_UNDER_WORDS_JS = """(() => {
+  const lines = (el) => { const r = document.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].filter((q) => q.width > 1 && q.height > 1); };
+  const hits = [];
+  for (const st of document.querySelectorAll('.cx-img-standin')) {
+    const sec = st.closest('.cx-sec'), mine = lines(st), tw = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      if (!n.textContent.trim() || st.contains(n) || n.parentElement.closest('.cl-pill, [aria-hidden=true]')) continue;
+      const r = document.createRange(); r.selectNodeContents(n);
+      for (const q of r.getClientRects()) for (const m of mine) if (q.width > 1 && q.height > 1 && q.left < m.right && q.right > m.left && q.top < m.bottom && q.bottom > m.top) hits.push([sec.dataset.uid, n.textContent.trim().slice(0, 30)]);
+    }
+  }
+  return hits;
+})()"""
+
+
+def test_client(browser):
+    """v0.22: the client page and the client's reply (D-065). The builder sends the site as its visitors will see it; the
+    client writes notes and answers on each part and sends back a link that holds only that; the composer adds it once."""
+    from urllib.parse import unquote
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear(); localStorage.setItem('studio-composer:me', 'Ori')"); open_page(page, 'composer.html')
+    # ---- every site has an id: a reply names the site it is for, and sites made from one template share their parts' ids
+    SITE_ID = r'^w[a-z0-9]{8,20}$'
+    fresh_id = page.evaluate("studioComposer.site.id")
+    page.evaluate("""(() => {
+      const s = JSON.parse(JSON.stringify(studioComposer.site)); delete s.id; s.title = { en: 'A site from before site ids' };
+      const json = JSON.stringify(s); let x = 0x811c9dc5;
+      for (let i = 0; i < json.length; i++) { x ^= json.charCodeAt(i); x = Math.imul(x, 0x01000193); }
+      localStorage.setItem('studio-composer:v1', json);
+      localStorage.setItem('studio-composer:file', JSON.stringify({ how: 'saved', name: 'old.zip', at: Date.now(), sig: `${json.length}.${(x >>> 0).toString(36)}` }));
+    })()""")
+    open_page(page, 'composer.html')
+    old1 = page.evaluate("[studioComposer.site.id, document.getElementById('cx-filestate').textContent]")
+    open_page(page, 'composer.html')
+    old2 = page.evaluate("studioComposer.site.id")
+    tpl_ids = [page.evaluate("(() => { document.getElementById('cx-template').value = 'local'; document.getElementById('cx-reset').click(); return studioComposer.site.id; })()") for _ in range(2)]
+    kept_id = page.evaluate("""(async () => { const S = await import('./src/composer/share.js'), s = JSON.parse(JSON.stringify(studioComposer.site));
+      return [S.validateSite(s).id === s.id, 'id' in S.validateSite({ ...s, id: 'w"><b>x' })]; })()""")
+    check('every site has an id: a new one for a new site and for each site made from a template; a site saved before site ids gets one made from itself, the same after a reload, and its project file still counts as unchanged; links and files keep it',
+          all(re.match(SITE_ID, i or '') for i in [fresh_id, old1[0], *tpl_ids]) and old1[0] == old2 and len({fresh_id, old1[0], *tpl_ids}) == 4
+          and 'Project file saved' in old1[1] and 'changed since' not in old1[1] and kept_id == [True, False], str([fresh_id, old1, old2, tpl_ids, kept_id]))
+    page.wait_for_timeout(500)  # the template's save is written, so nothing is left to write as the page closes
+    page.evaluate("localStorage.clear(); localStorage.setItem('studio-composer:me', 'Ori')"); open_page(page, 'composer.html')
+    # A light page (no 3D): an opening with a photo across it, a question on the features, a resolved note and a mark
+    # (both stay home), two photos in a gallery, a form, and a button that leads to a path on the site's own server.
+    page.evaluate("""(() => {
+      studioComposer.remove('s4');
+      const site = studioComposer.site, ref = (id, w, h) => ({ id, w, h, ext: 'webp' });
+      const s2 = site.sections.find((x) => x.uid === 's2'); s2.type = 'heroimage';
+      s2.copy.en = { ...s2.copy.en, image: ref('img-cl0003', 1600, 1000), alt: 'The shop front', layout: 'cover' };
+      s2.copy.he = { ...s2.copy.he, image: ref('img-cl0003', 1600, 1000), alt: 'חזית החנות' };
+      site.sections.find((x) => x.uid === 's9').copy.en.href = '/prices';
+      site.sections.find((x) => x.uid === 's5').review = { mark: 'client', notes: [{ id: 'nowner01', by: 'Ori', at: Date.now(), text: 'Are these three points right?' }, { id: 'ndone001', by: 'Ori', at: 1, text: 'An old resolved note', done: true }] };
+      studioComposer.select('s7'); studioComposer.add('gallery');
+      const g = site.sections.find((x) => x.type === 'gallery');
+      g.copy.en = { heading: 'Our work', items: [{ image: ref('img-cl0001', 1600, 1000), alt: 'A delivery truck' }, { image: ref('img-cl0002', 900, 1200), alt: 'A 12 kg cylinder' }] };
+      g.copy.he = { heading: 'העבודות שלנו', items: [{ image: ref('img-cl0001', 1600, 1000), alt: 'משאית חלוקה' }, { image: ref('img-cl0002', 900, 1200), alt: 'בלון גז' }] };
+      studioComposer.add('form');
+      const fm = site.sections.find((x) => x.type === 'form');
+      for (const l of ['en', 'he']) fm.copy[l] = { ...(fm.copy[l] || {}), whatsapp: '0501234567' };
+      studioComposer.rebuildPreview();
+    })()""")
+    page.wait_for_timeout(500)
+    gal, frm = page.evaluate("[studioComposer.site.sections.find((x) => x.type === 'gallery').uid, studioComposer.site.sections.find((x) => x.type === 'form').uid]")
+
+    # ---- the client link, in the composer
+    page.locator('#cx-client').click()
+    page.wait_for_function("!!studioComposer.lastClient", timeout=10000)
+    link = page.evaluate("studioComposer.lastClient")
+    box = page.evaluate("""(() => ({ shown: !document.getElementById('cx-clientbox').hidden, url: document.getElementById('cx-client-url').value, warn: !document.getElementById('cx-client-local').hidden,
+      addr: document.getElementById('cx-client-page').value, status: document.getElementById('status').textContent }))()""")
+    d = frag_data(link, 'c')
+    s5 = next(s for s in d['site']['sections'] if s['uid'] == 's5')
+    cid = page.evaluate("[studioComposer.site.id, (JSON.parse(localStorage.getItem('studio-composer:v1') || '{}')).id]")
+    check('client link: "Link for the client" makes a link to client.html next to the composer, with the site and its id (kept in this browser now), the composer to answer to and who asks; on this computer it says the client\'s phone cannot open it',
+          link.startswith(f'{BASE}/client.html#c=z') and box['shown'] and box['url'] == link and box['warn'] and box['addr'] == f'{BASE}/client.html' and 'only on this computer' in box['status']
+          and d['back'] == f'{BASE}/composer.html' and d['from'] == 'Ori' and re.match(SITE_ID, d['site'].get('id', '')) and cid == [d['site']['id']] * 2, str([box, d.get('back'), d.get('from'), d['site'].get('id'), cid]))
+    check('client link: only the open notes travel; the resolved note and the status mark stay with the builder',
+          [n['id'] for n in s5['review']['notes']] == ['nowner01'] and list(s5['review']) == ['notes'] and not any('mark' in (s.get('review') or {}) for s in d['site']['sections']), str(s5.get('review')))
+    page.locator('#cx-client-notes').uncheck()
+    page.wait_for_function(f"studioComposer.lastClient !== {json.dumps(link)}", timeout=10000)
+    d0 = frag_data(page.evaluate("studioComposer.lastClient"), 'c')
+    page.locator('#cx-client-notes').check()
+    page.wait_for_function(f"studioComposer.lastClient === {json.dumps(link)}", timeout=10000)
+    check('client link: without "Include my open notes" no notes travel at all', not any('review' in s for s in d0['site']['sections']))
+    addr = page.locator('#cx-client-page')
+    addr.fill('ftp://example.org/x'); addr.press('Tab')
+    bad_addr = page.evaluate("document.getElementById('status').textContent")
+    addr.fill('https://studio.example/review/'); addr.press('Tab')
+    page.wait_for_function("studioComposer.lastClient.startsWith('https://studio.example/review/client.html#c=z')", timeout=10000)
+    kept = page.evaluate("[localStorage.getItem('studio-composer:client-page'), document.getElementById('cx-client-local').hidden, document.getElementById('cx-client-page').value]")
+    addr.fill(''); addr.press('Tab')
+    page.wait_for_function(f"studioComposer.lastClient === {json.dumps(link)}", timeout=10000)
+    check('client link: the client page can be at another web address (a folder gets client.html), which is remembered and drops the warning; an address that is not http(s) is refused; empty goes back to the page next to the composer',
+          'not a web address' in bad_addr and kept == ['https://studio.example/review/client.html', True, 'https://studio.example/review/client.html'] and page.evaluate("localStorage.getItem('studio-composer:client-page')") is None, str([bad_addr, kept]))
+    page.evaluate(STUB_OPEN)
+    page.locator('#cx-client-wa').click()
+    wa = page.evaluate("window.__opened[0] || ''")
+    wa_text = unquote(wa.split('?text=', 1)[1]) if '?text=' in wa else ''
+    check('client link: "Send on WhatsApp" opens WhatsApp with a message in the site\'s language, then the link', wa.startswith('https://wa.me/?text=') and wa_text.startswith('Here is the site') and wa_text.endswith('\n' + link), wa_text[:90])
+
+    # ---- the client page, on a phone. Its policy allows no eval: waits use poll_js(), never wait_for_function().
+    cerrors, reqs = [], []
+    cctx, cp = new_page(browser, 390, 844, cerrors, is_mobile=True, has_touch=True)
+    cp.on('request', lambda r: reqs.append(r.url))
+    READY = "document.documentElement.dataset.ready === 'true'"
+    cp.goto(link); poll_js(cp, READY, 30000)
+    cp.wait_for_timeout(600)
+    v = cp.evaluate("""(() => {
+      const pills = [...document.querySelectorAll('.cl-pill')], r = (e) => e.getBoundingClientRect(), ask = document.querySelector('.cl-pill.is-ask');
+      return { title: document.title, dir: document.documentElement.dir, intro: document.getElementById('cl-intro').textContent, pills: pills.map((p) => p.dataset.clPill), first: pills[0].classList.contains('cl-pill--first'),
+        ask: ask ? [ask.dataset.clPill, ask.textContent] : null, standins: [...document.querySelectorAll('[data-type=gallery] .cx-img-standin')].map((e) => [e.getAttribute('role'), e.getAttribute('aria-label'), Math.round(r(e).width / r(e).height * 100) / 100]),
+        cover: [...document.querySelectorAll('[data-type=heroimage] .cx-img-standin')].map((e) => [e.getAttribute('role'), e.getAttribute('aria-label')]),
+        count: document.querySelector('[data-cl-count]').textContent, barLabel: document.getElementById('cl-bar').getAttribute('aria-label') };
+    })()""")
+    parts = [s['uid'] for s in d['site']['sections'] if s['type'] != 'header']
+    check('client page: the site as its visitors see it, a Notes button on every part but the header; the part with a question says so in words; the intro says who asks and counts the questions',
+          v['pills'] == parts and v['first'] and v['ask'] and v['ask'][0] == 's5' and 'A question for you' in v['ask'][1] and 'Ori would like your notes on this site.' in v['intro'] and 'Questions waiting for you: 1' in v['intro']
+          and v['count'] == 'No notes written yet' and v['barLabel'] == 'Your notes' and v['title'].startswith('Notes on the site'), str(v))
+    check('client page: photos are not in the link: each is a stand-in in the photo\'s frame saying what it shows, and nothing is asked of the server for them',
+          v['standins'] == [['img', 'Photo: A delivery truck', 1.33], ['img', 'Photo: A 12 kg cylinder', 1.33]] and v['cover'] == [['img', 'Photo: The shop front']] and not any('/assets/img-' in u for u in reqs),
+          str([v['standins'], v['cover'], [u for u in reqs if 'assets' in u][:3]]))
+    over, under = cp.evaluate(PILL_OVER_TEXT_JS), cp.evaluate(STANDIN_UNDER_WORDS_JS)
+    cp.set_viewport_size({'width': 1280, 'height': 800}); cp.wait_for_timeout(400)
+    over_wide, under_wide = cp.evaluate(PILL_OVER_TEXT_JS), cp.evaluate(STANDIN_UNDER_WORDS_JS)
+    cp.set_viewport_size({'width': 390, 'height': 844}); cp.wait_for_timeout(400)
+    check('client page: no Notes button covers the site\'s text, on a phone or a wide screen', not over and not over_wide, str([over[:4], over_wide[:4]]))
+    check('client page: the stand-in for the photo across the opening says what it shows where the opening\'s words are not, on a phone or a wide screen', not under and not under_wide, str([under[:4], under_wide[:4]]))
+    # Keyboard: the first question, a reply with Ctrl+Enter, Escape in the reply box, a note, Escape out
+    cp.locator('[data-cl-first]').focus(); cp.keyboard.press('Enter')
+    cp.wait_for_selector('dialog.cl-dlg[open]', timeout=5000)
+    k1 = cp.evaluate("[document.getElementById('cl-dlg-h').textContent, document.activeElement.dataset.clReply || '']")
+    cp.keyboard.press('Enter'); cp.keyboard.type('Yes, all three are right.'); cp.keyboard.press('Control+Enter')
+    poll_js(cp, "studioClient.draft.replies.length === 1 && document.querySelector('[data-cl-say]').textContent.length > 0", 5000)
+    k2 = cp.evaluate("[document.activeElement.dataset.clReply || '', document.querySelector('[data-cl-say]').textContent, !!document.querySelector('.cl-reply.is-mine')]")
+    cp.keyboard.press('Enter'); cp.keyboard.press('Escape')
+    k3 = cp.evaluate("[!!document.querySelector('dialog.cl-dlg[open]'), document.activeElement.dataset.clReply || '', document.querySelector('[data-cl-ask] .cl-replyform').hidden]")
+    check('client page, keyboard: "Go to the first question" opens it on Reply; Ctrl+Enter adds the reply and says so inside the dialog; Escape in a reply box closes only the box, back on Reply',
+          k1[0].startswith('Notes on: ') and k1[1] == 'nowner01' and k2[0] == 'nowner01' and 'reply was added' in k2[1] and k2[2] and k3 == [True, 'nowner01', True], str([k1, k2, k3]))
+    if not k3[0]:  # the dialog closed: open it again, so that the rest of the step runs
+        cp.locator('[data-cl-pill=s5]').click()
+    cp.locator('[data-cl-new]').fill('Make the heading bigger.'); cp.locator('[data-cl-new]').press('Control+Enter')
+    poll_js(cp, "studioClient.draft.notes.length === 1", 5000)
+    cp.keyboard.press('Escape')
+    poll_js(cp, "!document.querySelector('dialog.cl-dlg[open]')", 5000)
+    k4 = cp.evaluate("[!!document.querySelector('dialog.cl-dlg[open]'), (document.activeElement.dataset || {}).clPill || '', document.querySelector('[data-cl-pill=s5]').textContent, document.querySelector('[data-cl-count]').textContent]")
+    # Opened from "Go to the first question" again, and read in the very moment it closes (before its close event):
+    # the focus must not pass through that button, up at the top of the page, on its way back to the part.
+    cp.locator('[data-cl-first]').focus(); cp.keyboard.press('Enter'); cp.wait_for_selector('dialog.cl-dlg[open]', timeout=5000)
+    k5 = cp.evaluate("(() => { document.querySelector('dialog.cl-dlg').close(); const a = document.activeElement; return (a.dataset || {}).clPill || a.className; })()")
+    check('client page, keyboard: after a note, Escape closes the dialog and the focus is at once on the part\'s button, which counts what was written',
+          k4[0] is False and k4[1] == 's5' and 'yours: 2' in k4[2] and k4[3] == 'Your notes: 2' and k5 == 's5', str([k4, k5]))
+    cp.locator('[data-cl-pill=s3]').click()
+    cp.locator('[data-cl-ok]').click()
+    poll_js(cp, "studioClient.draft.notes.length === 2", 5000)
+    ok_text = cp.evaluate("studioClient.draft.notes[1].text")
+    cp.locator('[data-cl-mine] [data-cl-del]').click()
+    poll_js(cp, "studioClient.draft.notes.length === 1", 5000)
+    del_focus = cp.evaluate("document.activeElement.hasAttribute('data-cl-new')")
+    cp.keyboard.press('Escape')
+    check('client page: "This part is fine as it is" adds an approval; Delete takes it back and leaves focus in the new-note box', ok_text == 'Approved ✓' and del_focus, str([ok_text, del_focus]))
+    cp.locator('[data-cl-all]').click()
+    listed = cp.evaluate("[...document.querySelectorAll('[data-cl-go]')].map((b) => b.dataset.clGo)")
+    cp.locator('[data-cl-go=s1]').click()
+    head_title = cp.evaluate("document.getElementById('cl-dlg-h').textContent")
+    cp.keyboard.press('Escape')
+    poll_js(cp, "!document.querySelector('dialog.cl-dlg[open]')", 5000)
+    check('client page: "All parts" lists every part, the header too (it has no button of its own); its notes open from there and closing goes back to "All parts"',
+          listed == [s['uid'] for s in d['site']['sections']] and head_title.startswith('Notes on: Header') and cp.evaluate("document.activeElement.hasAttribute('data-cl-all')"), str([listed, head_title]))
+    cp.evaluate(STUB_OPEN)
+    cp.locator(f'[data-uid="{frm}"] input[name=name]').fill('Dana')
+    cp.locator(f'[data-uid="{frm}"] input[name=phone]').fill('0501234567')
+    cp.locator(f'[data-uid="{frm}"] textarea').fill('Hello')
+    cp.evaluate(f"document.querySelector('[data-uid=\"{frm}\"] form').requestSubmit()")
+    fs = cp.evaluate(f"[document.querySelector('[data-uid=\"{frm}\"] .cx-form__status').textContent, location.pathname, window.__opened]")
+    check('client page: a form does not send (it says where it would on the site) and the page stays', 'does not send' in fs[0] and 'WhatsApp' in fs[0] and fs[1] == '/client.html' and fs[2] == [], str(fs))
+    cp.locator('[data-uid="s9"] button:not(.cl-pill)').click()
+    poll_js(cp, "document.getElementById('cl-status').textContent.length > 0", 5000)
+    lk = cp.evaluate("""(() => { const s = document.getElementById('cl-status'), r = s.getBoundingClientRect(), b = document.getElementById('cl-bar').getBoundingClientRect();
+      return [s.textContent, location.pathname, window.__opened, r.height > 20 && r.bottom <= b.top && r.top >= 0]; })()""")
+    check('client page: a button to a path on the site\'s own server keeps this page and says so, in a line just above the bar', lk == ['This link opens on the site itself, not in this review.', '/client.html', [], True], str(lk))
+    cp.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)"); cp.wait_for_timeout(300)
+    end = cp.evaluate("[Math.round(document.querySelector('.cx-sec--footer').getBoundingClientRect().bottom), Math.round(document.getElementById('cl-bar').getBoundingClientRect().top), Math.round(document.getElementById('cl-bar').getBoundingClientRect().bottom), innerHeight]")
+    check('client page: the bar with "Send my notes" stays at the bottom of the screen and never covers the end of the site', end[0] <= end[1] + 1 and abs(end[2] - end[3]) <= 1, str(end))
+    cp.locator('.cx-sec--header .cx-lang').click()
+    poll_js(cp, "document.documentElement.dir === 'rtl'", 10000)
+    he = cp.evaluate("""(() => { const p = document.querySelector('[data-cl-pill=s5]'), r = p.getBoundingClientRect();
+      return { lang: document.documentElement.lang, intro: document.getElementById('cl-intro').textContent.slice(0, 13), pill: p.textContent, left: r.left < innerWidth / 2,
+        send: document.querySelector('[data-cl-send]').textContent, count: document.querySelector('[data-cl-count]').textContent, standin: document.querySelector('[data-type=gallery] .cx-img-standin').textContent }; })()""")
+    check('client page in Hebrew: the site\'s own language switch turns the intro, the buttons and the bar to Hebrew, right to left (the buttons move left), and what the client wrote stays',
+          he == {'lang': 'he', 'intro': 'הערות על האתר', 'pill': he['pill'], 'left': True, 'send': 'שליחת ההערות', 'count': 'ההערות שלכם: 2', 'standin': 'תמונה: משאית חלוקה'} and 'שאלה בשבילכם' in he['pill'], str(he))
+    cp.reload(); poll_js(cp, READY, 30000)
+    kept_draft = cp.evaluate("[studioClient.draft.notes.length, studioClient.draft.replies.length]")
+    check('client page: what the client wrote is kept on the device (a reload finds it)', kept_draft == [1, 1], str(kept_draft))
+    cp.locator('[data-cl-send]').click()
+    cp.wait_for_selector('[data-cl-link]', timeout=5000)
+    cp.locator('[data-cl-me]').fill('Dana')
+    reply_link, rd = '', None
+    for _ in range(20):
+        reply_link = cp.evaluate("document.querySelector('[data-cl-link]').value")
+        rd = frag_data(reply_link, 'reply')
+        if rd and rd.get('by') == 'Dana':
+            break
+        cp.wait_for_timeout(150)
+    check('client page, sending: the link goes to the builder\'s composer and holds only what the client wrote, with their name, the site\'s id and the parts they saw, not the site',
+          reply_link.startswith(f'{BASE}/composer.html#reply=z') and rd['by'] == 'Dana' and [n['text'] for n in rd['notes']] == ['Make the heading bigger.'] and [(r['note'], r['text']) for r in rd['replies']] == [('nowner01', 'Yes, all three are right.')]
+          and rd.get('site') == d['site'].get('id') and set(rd['on']) == {s['uid'] for s in d['site']['sections']} and set(rd) == {'v', 'site', 'by', 'on', 'notes', 'replies'} and len(reply_link) < 1500, str([len(reply_link), rd]))
+    cp.evaluate(STUB_OPEN)
+    cp.locator('[data-cl-wa]').click()
+    opened = cp.evaluate("window.__opened")
+    msg = unquote(opened[0].split('?text=', 1)[-1]) if opened else ''
+    check('client page, sending: "Send on WhatsApp" opens a message with the site\'s name, the client\'s name and the link', len(opened) == 1 and opened[0].startswith('https://wa.me/?text=') and msg.startswith('Notes on the site') and '· Dana:' in msg and msg.endswith('\n' + reply_link), str([len(opened), msg[:80]]))
+    cp.goto('about:blank'); cp.goto(f'{BASE}/client.html#c=zAAAA'); poll_js(cp, READY, 30000)
+    # Without a site the page speaks the browser's language
+    bad = cp.evaluate("[!!document.querySelector('.cl-bad__box[role=alert]'), document.getElementById('cl-intro').hidden, document.getElementById('cl-bar').hidden, document.documentElement.lang, document.querySelector('.cl-bad__box p').textContent]")
+    check('client page: a cut or broken link says so, in the browser\'s language, and offers nothing to send', bad[:3] == [True, True, True]
+          and bad[4].startswith({'he': 'לא ניתן לפתוח את הקישור הזה.', 'en': 'This link could not be opened.'}.get(bad[3], '?')), str(bad))
+    check('client page: no console errors, and nothing requested from another site', not cerrors and all(u.startswith(BASE) or u.startswith(('data:', 'blob:', 'about:')) for u in reqs), str([cerrors[:4], [u for u in reqs if not u.startswith(BASE)][:3]]))
+    cctx.close()
+
+    # ---- the reply, back in the composer
+    def open_reply(url):
+        page.goto('about:blank'); page.goto(url)
+        page.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=30000)
+        wait_js(page, "document.getElementById('status').textContent.length > 0", 5000)
+        return page.evaluate("document.getElementById('status').textContent")
+    S5 = """(() => { const s = studioComposer.site.sections.find((x) => x.uid === 's5'); return { mark: s.review.mark, notes: s.review.notes.map((n) => [n.id, n.by, n.text, (n.replies || []).map((r) => [r.by, r.text]), !!n.done]) }; })()"""
+    st1 = open_reply(reply_link)
+    r1 = page.evaluate(S5)
+    nid = rd['notes'][0]['id']
+    check('composer, the reply link: the answer goes under the question and the note on its part, with the client\'s name; the mark and the resolved note stay; the link leaves the address bar',
+          'Notes from Dana added. New notes: 1 · replies: 1' in st1 and page.evaluate("location.hash") == '' and r1 == {'mark': 'client', 'notes': [
+              ['nowner01', 'Ori', 'Are these three points right?', [['Dana', 'Yes, all three are right.']], False], ['ndone001', 'Ori', 'An old resolved note', [], True], [nid, 'Dana', 'Make the heading bigger.', [], False]]}, str([st1, r1]))
+    page.evaluate("studioComposer.undo()")
+    u = page.evaluate(S5)
+    page.evaluate("studioComposer.redo()")
+    ur = page.evaluate(S5)
+    page.evaluate("studioComposer.undo()")
+    check('composer, the reply link: adding it is one Undo step, and Redo brings it back', [len(u['notes']), u['notes'][0][3]] == [2, []] and ur == r1, str([u, ur]))
+    # Opened at once after the Undo: the page saves it as it goes, and the reply undone can be added again.
+    st1b = open_reply(reply_link)
+    r1b = page.evaluate(S5)
+    check('composer: a reply added and then undone is added again when its link is opened again (the Undo was saved as the page closed)',
+          'New notes: 1 · replies: 1' in st1b and r1b == r1, str([st1b, r1b]))
+    st2 = open_reply(reply_link)
+    check('composer, the same reply opened again: nothing is added twice', 'Everything in this reply was added earlier.' in st2 and page.evaluate(S5) == r1, str([st2, page.evaluate(S5)]))
+    page.evaluate("studioComposer.select('s5')")
+    if not page.evaluate("document.querySelector('#cx-editor [data-review]').open"):
+        page.locator('#cx-editor [data-review] summary').click()
+    page.locator(f'#cx-editor [data-note-id="{nid}"] [data-note-del]').click()
+    page.wait_for_timeout(600)
+    again = {**rd, 'notes': rd['notes'] + [{'uid': 's9', 'id': 'nlater01', 'at': 1, 'text': 'One more thing', 'about': 'CTA'}]}
+    st3 = open_reply(f'{BASE}/composer.html#' + frag_code('reply', again))
+    r3 = page.evaluate("[JSON.stringify(studioComposer.site).includes('Make the heading bigger.'), (studioComposer.site.sections.find((x) => x.uid === 's9').review || {notes: []}).notes.map((n) => n.text)]")
+    check('composer, everything sent again with one new note: only the new one is added; a note the builder deleted does not come back',
+          'New notes: 1 · replies: 0' in st3 and 'Added earlier: 2' in st3 and r3 == [False, ['One more thing']], str([st3, r3]))
+    other = {'v': 1, 'by': 'Someone', 'on': ['zz1', 'zz2'], 'notes': [{'uid': 'zz1', 'id': 'nother01', 'text': 'Meant for another site'}], 'replies': []}
+    before = page.evaluate("JSON.stringify(studioComposer.site)")
+    st4 = open_reply(f'{BASE}/composer.html#' + frag_code('reply', other))
+    check('composer, a reply for another site: refused with a way forward, and nothing changes', 'for another site' in st4 and page.evaluate("JSON.stringify(studioComposer.site)") == before, st4)
+    twin = {**rd, 'site': 'wanothersite01', 'notes': [{'uid': 's5', 'id': 'ntwin001', 'text': 'Meant for a site made from the same template'}], 'replies': []}
+    st5 = open_reply(f'{BASE}/composer.html#' + frag_code('reply', twin))
+    check('composer, a reply for another site made from the same template (the same parts, another site\'s id): refused, and nothing changes', 'for another site' in st5 and page.evaluate("JSON.stringify(studioComposer.site)") == before, st5)
+    # Pasted: the whole WhatsApp message; a note on a part removed since goes to the first part with what it was about
+    p2errors = []
+    p2 = ctx.new_page()
+    p2.on('pageerror', lambda e: p2errors.append(str(e)))
+    open_page(p2, 'composer.html')
+    pasted = {'v': 1, 'by': 'Dana', 'on': ['s3', 's5', 'sold01'], 'notes': [{'uid': 's6', 'id': 'npaste01', 'text': 'Pasted note'}, {'uid': 'sold01', 'id': 'npaste02', 'text': 'About an old part', 'about': 'Old part'}], 'replies': []}
+    page.locator('#cx-reply-text').fill(f'Notes on the site "Demo" · Dana:\n{BASE}/composer.html#' + frag_code('reply', pasted))
+    page.locator('#cx-reply-add').click()
+    wait_js(page, "JSON.stringify(studioComposer.site).includes('Pasted note')", 5000)
+    pz = page.evaluate("""(() => { const f = (u) => (studioComposer.site.sections.find((x) => x.uid === u).review || {notes: []}).notes.map((n) => n.text);
+      return [f('s6'), f('s2').filter((t) => t.includes('About an old part')), document.getElementById('cx-reply-text').value, document.getElementById('status').textContent]; })()""")
+    tab = wait_js(p2, "JSON.stringify(studioComposer.site).includes('npaste01') && JSON.stringify(studioComposer.site).includes('npaste02')", 10000)
+    check('composer, a pasted message: its notes are added and the box empties; a note on a part removed since goes on the first part, saying what it was about; another open composer tab adds them too',
+          pz[0] == ['Pasted note'] and pz[1] == ['On a section that is no longer on the site (Old part):\nAbout an old part'] and pz[2] == '' and 'On the first section' in pz[3] and tab, str([pz, tab]))
+    page.locator('#cx-reply-text').fill('hello, here are my notes')
+    page.locator('#cx-reply-add').click()
+    nope = page.evaluate("[document.getElementById('status').textContent, document.getElementById('cx-reply-text').value]")
+    check('composer, pasted text without a reply in it: it says so, changes nothing, and keeps the text', 'could not be read' in nope[0] and nope[1] == 'hello, here are my notes', str(nope))
+    later = {'v': 1, 'by': 'Dana', 'on': ['s5'], 'notes': [{'uid': 's7', 'id': 'nhash001', 'text': 'Opened in this tab'}], 'replies': []}
+    page.evaluate(f"location.hash = {json.dumps('#' + frag_code('reply', later))}")
+    hc = wait_js(page, "JSON.stringify(studioComposer.site).includes('Opened in this tab') && location.hash === ''", 5000)
+    check('composer: a reply link opened in a tab where the composer is already open is added too', hc)
+    check('client replies in the composer: no console errors', not errors and not p2errors, str([errors[:4], p2errors[:2]]))
+    p2.close()
+    ctx.close()
+
+
 def test_workflow(browser):
     """v0.15: duplicate, the keyboard in the section list, the shortcuts list, quick links and the save line (D-053)."""
     errors = []
@@ -3607,6 +3922,11 @@ def test_workflow(browser):
     ok = page.evaluate("[document.getElementById('cx-saved').getAttribute('role'), document.getElementById('status').textContent, document.getElementById('cx-saved').textContent]")
     check('save line: it says when the site was saved; when the browser refuses, it says so as an alert and asks for a project file (Ctrl+S); the next good save clears it',
           fail[0] == 'alert' and 'Save a project file now (Ctrl+S)' in fail[1] and ok[0] is None and 'Saved again' in ok[1] and 'Saved in this browser' in ok[2], str([fail, ok]))
+    # v0.22: a change made as the page goes (the tab closes, or a link opens in it) is saved then, not 200 ms later.
+    page.locator('#cx-title').fill('Kept as the page closed')
+    page.goto('about:blank'); open_page(page, 'composer.html')
+    kept = page.evaluate("studioComposer.site.title[studioComposer.site.lang]")
+    check('save line: a change made just before the page closes is kept', kept == 'Kept as the page closed', str(kept))
     check('workflow: no console errors', not errors, str(errors[:4]))
     ctx.close()
 
@@ -4852,6 +5172,39 @@ def wait_js(page, js, timeout):
         return False
 
 
+def poll_js(page, js, timeout):
+    """wait_js for a page whose Content-Security-Policy allows no eval (the client page): wait_for_function may
+    build its check with new Function there, which the policy blocks and reports as a console error."""
+    end = time.time() + timeout / 1000
+    while not page.evaluate(js):
+        if time.time() > end:
+            return False
+        page.wait_for_timeout(50)
+    return True
+
+
+# window.open records what it was asked to open, and opens nothing. In a function, so that evaluate() returns
+# nothing: a function as the value of the expression would be called.
+STUB_OPEN = "(() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; }; })()"
+
+
+def frag_data(text, name):
+    """What a fragment made by encodeData() (D-065) holds, found anywhere in `text` (a link or a whole message), or None."""
+    import zlib
+    m = re.search(rf'(?:^|[#\s]){name}=([zj])([A-Za-z0-9_-]+)', text)
+    if not m:
+        return None
+    raw = base64.urlsafe_b64decode(m.group(2) + '=' * (-len(m.group(2)) % 4))
+    return json.loads(zlib.decompress(raw, -15) if m.group(1) == 'z' else raw)
+
+
+def frag_code(name, data):
+    """A fragment (without '#') as encodeData() makes it: deflated JSON, base64url."""
+    import zlib
+    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    return f'{name}=z' + base64.urlsafe_b64encode(c.compress(json.dumps(data).encode()) + c.flush()).decode().rstrip('=')
+
+
 ALL_LOADED = "(i => !!i && i.loaded + i.failed === i.frames)(window.__story.info().film)"
 DRAWN = "document.querySelector('#story').dataset.filmFrame !== undefined"
 
@@ -5157,7 +5510,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

@@ -1,0 +1,124 @@
+/* v0.22 (D-065): the client page (client.html). Its own controls (the intro, each part's Notes button, the bar
+   at the bottom and the dialog) have their own neutral colours and system type: the site under them may be dark
+   or light, in any style, and stays as its visitors see it. No rule here styles the site; a rule that names a
+   site class only places a cl- element inside it (tests/smoke.py checks this). */
+.cl-page{--cl-ink:#16181d;--cl-muted:#4f5561;--cl-line:#8a909c;--cl-soft:#d5d9e0;--cl-bg:#fff;--cl-tint:#f3f5f9;--cl-acc:#1f4fd1;--cl-acc-hi:#173b9e;--cl-acc-soft:#eaf0ff;--cl-warn:#8a4b00;--cl-font:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.cl-intro,.cl-bar,.cl-dlg,.cl-pill,.cl-bad__box,.cl-noscript{font-family:var(--cl-font);color:var(--cl-ink);-webkit-font-smoothing:antialiased}
+:is(.cl-intro,.cl-bar,.cl-replyform,.cl-new,.cl-field,.cl-acts)[hidden]{display:none}
+.cl-sr{position:absolute!important;inline-size:1px;block-size:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cl-muted{color:var(--cl-muted)}
+
+/* Buttons: 44 px high for fingers; the focus ring is white then blue, so it shows on any backdrop */
+.cl-btn,.cl-pill,.cl-x,.cl-listbtn{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.cl-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-block-size:44px;padding:8px 16px;font:600 15px/1.2 var(--cl-font);color:var(--cl-ink);background:var(--cl-bg);border:1.5px solid var(--cl-line);border-radius:10px;cursor:pointer;text-align:center}
+.cl-btn:hover{border-color:var(--cl-ink)}
+.cl-btn--main{background:var(--cl-acc);border-color:var(--cl-acc);color:#fff}
+.cl-btn--main:hover{background:var(--cl-acc-hi);border-color:var(--cl-acc-hi)}
+.cl-btn--quiet{background:transparent;border-color:transparent;color:var(--cl-acc);text-decoration:underline;text-underline-offset:3px}
+.cl-btn--quiet:hover{border-color:transparent;text-decoration-thickness:2px}
+.cl-btn--quiet[aria-pressed=true]{background:var(--cl-acc-soft);border-color:var(--cl-acc);text-decoration:none}
+.cl-btn--quiet[aria-pressed=true]::before{content:"✓"}
+:is(.cl-btn,.cl-pill,.cl-x,.cl-listbtn):focus-visible{outline:2px solid var(--cl-acc);outline-offset:2px;box-shadow:0 0 0 2px #fff}
+.cl-dlg :is(input,textarea):focus-visible{outline:2px solid var(--cl-acc);outline-offset:1px;border-color:var(--cl-acc)}
+
+/* The intro above the site: what this page is and what to do */
+.cl-intro{background:var(--cl-tint);border-block-end:1px solid var(--cl-soft);padding:18px 16px 14px;font-size:15px;line-height:1.55}
+.cl-intro>*{max-inline-size:760px;margin-inline:auto}
+.cl-intro p{margin-block:0 10px}
+.cl-intro__h{font-size:20px;line-height:1.3;font-weight:700;margin-block:0 6px}
+.cl-intro__asks{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.cl-intro .cl-muted{font-size:14px}
+.cl-warn{padding:10px 12px;border-inline-start:4px solid var(--cl-warn);background:#fff4e5;color:#4a2a00;border-radius:6px}
+
+/* Each part's Notes button sits on the part's top edge, at the end of the content column: half on the padding
+   below the part above, half on its own, where there is no text (a footer's top padding is too small to hold it).
+   The first one is inside its part, below the site's sticky header (z-index 20), which it slides under on scrolling. */
+.cl-pill{position:absolute;inset-block-start:0;translate:0 -50%;inset-inline-end:max(12px,calc((100% - 1180px) / 2 + 12px));z-index:15;display:inline-flex;align-items:center;gap:8px;min-block-size:44px;max-inline-size:calc(100% - 24px);padding-block:6px;padding-inline:8px 14px;font:600 14px/1.2 var(--cl-font);color:var(--cl-ink);background:var(--cl-bg);border:1.5px solid var(--cl-ink);border-radius:999px;box-shadow:0 2px 10px rgb(0 0 0/.28);cursor:pointer;text-align:start}
+.cl-pill--first{inset-block-start:10px;translate:none}
+.cx-sec[data-edge]>.cl-pill--first{inset-block-start:calc(var(--cx-edge-h,0px) + 8px)}
+.cl-pill:hover{background:var(--cl-acc-soft)}
+.cl-pill__icon{display:inline-grid;place-items:center;flex:none;inline-size:26px;block-size:26px;border-radius:50%;background:var(--cl-tint);border:1px solid var(--cl-line);font-size:14px;line-height:1}
+.cl-pill__n{font-weight:500;color:var(--cl-muted)}
+/* A question waits here: a filled button with a heavier border, and its own words ("A question for you") */
+.cl-pill.is-ask{background:var(--cl-acc);color:#fff;border:2.5px solid #0b2466;box-shadow:0 0 0 2px #fff,0 4px 14px rgb(0 0 0/.35)}
+.cl-pill.is-ask:hover{background:var(--cl-acc-hi)}
+.cl-pill.is-ask .cl-pill__icon{background:#fff;color:var(--cl-acc);border-color:#fff;font-weight:800}
+.cl-pill.is-ask .cl-pill__n{color:#dfe6ff}
+body.cl-clean .cl-pill{display:none}
+
+/* The bar: last on the page and sticky, so it stays in reach while scrolling and never covers the footer */
+.cl-bar{position:sticky;inset-block-end:0;z-index:40;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:8px 16px calc(8px + env(safe-area-inset-bottom,0px));background:var(--cl-bg);border-block-start:1px solid var(--cl-line);box-shadow:0 -6px 20px rgb(0 0 0/.18)}
+.cl-bar__count{margin:0;flex:1 1 100%;font-size:14px;line-height:1.3;color:var(--cl-muted)}
+.cl-bar__acts{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;flex:1 1 100%}
+/* What just happened outside the dialog ("This link opens on the site itself"): a line just above the bar for a few
+   seconds, heard from the same status region. Empty, it takes no room and stays a live region. */
+.cl-status{position:absolute;inset-block-end:calc(100% + 8px);inset-inline:12px;box-sizing:border-box;max-inline-size:560px;margin:0 auto;padding:10px 14px;border-radius:10px;background:var(--cl-ink);color:#fff;font:600 14px/1.4 var(--cl-font);box-shadow:0 6px 20px rgb(0 0 0/.3);pointer-events:none}
+.cl-status:empty{padding:0;background:none;box-shadow:none}
+
+/* The dialog: a sheet from the bottom on phones, a panel in the middle on wider screens */
+.cl-dlg{box-sizing:border-box;inline-size:100%;max-inline-size:100%;max-block-size:88dvh;margin:auto 0 0;padding:0;border:0;border-radius:16px 16px 0 0;background:var(--cl-bg);color:var(--cl-ink);font-size:15px;line-height:1.5;box-shadow:0 -10px 40px rgb(0 0 0/.3)}
+.cl-dlg[open]{display:flex;flex-direction:column}
+.cl-dlg::backdrop{background:rgb(10 12 16/.55)}
+.cl-dlg__head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;padding-block:8px;padding-inline:16px 8px;border-block-end:1px solid var(--cl-soft)}
+.cl-dlg__head h2{margin:0;font-size:17px;line-height:1.3;font-weight:700;overflow-wrap:anywhere}
+.cl-x{flex:none;display:grid;place-items:center;inline-size:44px;block-size:44px;padding:0;font:400 26px/1 var(--cl-font);color:var(--cl-ink);background:transparent;border:1px solid transparent;border-radius:10px;cursor:pointer}
+.cl-x:hover{background:var(--cl-tint);border-color:var(--cl-soft)}
+.cl-dlg__body{flex:1 1 auto;min-block-size:0;overflow:auto;overscroll-behavior:contain;padding:14px 16px 18px}
+.cl-dlg__body h3{margin:4px 0 10px;font-size:15px;font-weight:700}
+.cl-dlg__body>p{margin-block:0 12px}
+/* What just happened ("The note was added"), in words on the screen too; empty, it takes no room */
+.cl-dlg__status{flex:none;margin:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:var(--cl-acc-soft);border-block-start:1px solid var(--cl-soft);font-size:14px;font-weight:600}
+.cl-dlg__status:empty{padding:0 0 env(safe-area-inset-bottom,0px);border:0;background:none}
+
+.cl-notes{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:12px}
+.cl-notes>li{padding:12px;border:1px solid var(--cl-soft);border-radius:12px}
+.cl-meta{margin:0 0 4px;font-size:13px;color:var(--cl-muted)}
+.cl-meta b{color:var(--cl-ink)}
+.cl-text{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.cl-reply{margin-block:8px;padding-block:6px;padding-inline:12px 8px;border-inline-start:3px solid var(--cl-soft)}
+.cl-reply.is-mine{background:var(--cl-acc-soft);border-inline-start-color:var(--cl-acc);border-start-end-radius:8px;border-end-end-radius:8px}
+.cl-replyform,.cl-new{display:grid;gap:8px;margin-block-start:10px}
+.cl-new{padding-block-start:14px;border-block-start:1px solid var(--cl-soft)}
+.cl-replyform label,.cl-new label,.cl-field label{font-size:14px;font-weight:600}
+.cl-acts{display:flex;flex-wrap:wrap;gap:8px}
+.cl-field{display:grid;gap:6px;margin-block:12px}
+.cl-dlg textarea,.cl-dlg input[type=text]{box-sizing:border-box;inline-size:100%;font:16px/1.45 var(--cl-font);color:var(--cl-ink);background:var(--cl-bg);border:1px solid var(--cl-line);border-radius:10px;padding:10px 12px}
+.cl-dlg textarea{resize:vertical;min-block-size:3.2em}
+.cl-dlg textarea[readonly]{background:var(--cl-tint);font-size:13px;overflow-wrap:anywhere}
+.cl-list{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:6px}
+.cl-listbtn{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;box-sizing:border-box;inline-size:100%;min-block-size:44px;padding:10px 12px;font:500 15px/1.35 var(--cl-font);color:var(--cl-ink);background:var(--cl-bg);border:1px solid var(--cl-line);border-radius:10px;cursor:pointer;text-align:start}
+.cl-listbtn:hover{border-color:var(--cl-acc);background:var(--cl-acc-soft)}
+.cl-listbtn>span:first-child{flex:1 1 12em;overflow-wrap:anywhere}
+.cl-badge{font-size:12px;font-weight:700;color:#fff;background:var(--cl-acc);border-radius:999px;padding:2px 9px}
+.cl-listbtn .cl-muted{font-size:13px}
+
+/* A link that could not be read, and pages without JavaScript */
+main.cx-site.cl-bad{display:grid;place-items:start center;min-block-size:100vh;padding:12vh 16px 24px;box-sizing:border-box;background:var(--cl-tint)}
+.cl-bad__box{max-inline-size:520px;padding:24px;background:var(--cl-bg);border:1px solid var(--cl-soft);border-radius:14px;font-size:16px;line-height:1.55}
+.cl-bad__box h1{margin:0 0 8px;font-size:22px;line-height:1.3}
+.cl-bad__box p{margin:0}
+.cl-noscript{max-inline-size:640px;margin:16px auto;padding:12px 16px;background:var(--cl-bg);border:1px solid var(--cl-soft);border-radius:10px;font-size:16px;line-height:1.5}
+
+@media (min-width:720px){
+  .cl-intro{padding:22px 24px 16px}
+  .cl-bar{flex-wrap:nowrap;padding-inline:24px}
+  .cl-bar__count{flex:1 1 auto}
+  .cl-bar__acts{display:flex;flex:none}
+  .cl-dlg{inline-size:min(560px,calc(100% - 48px));max-block-size:min(86dvh,780px);margin:auto;border-radius:16px;box-shadow:0 24px 60px rgb(0 0 0/.35)}
+  .cl-dlg__status:empty{padding:0}
+}
+@media (prefers-reduced-motion:no-preference){
+  .cl-dlg[open]{animation:cl-up .24s cubic-bezier(.2,.7,.2,1)}
+  .cl-dlg[open]::backdrop{animation:cl-fade .24s ease}
+  .cl-pill,.cl-btn,.cl-listbtn{transition:background-color .15s ease,border-color .15s ease}
+}
+@keyframes cl-up{from{transform:translateY(28px);opacity:0}}
+@keyframes cl-fade{from{opacity:0}}
+@media (forced-colors:active){
+  .cl-pill,.cl-btn,.cl-listbtn{border:2px solid ButtonText}
+  .cl-pill.is-ask{border-width:4px}
+  .cl-status:not(:empty){border:2px solid CanvasText}
+}
+@media print{
+  .cl-intro,.cl-bar,.cl-pill,.cl-dlg{display:none!important}
+}

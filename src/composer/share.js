@@ -4,7 +4,7 @@
 import { SECTION_TYPES } from './sections.js';
 import { cleanPages } from './pages.js';
 import { STYLES } from './styles.js';
-import { cleanReview } from './review.js';
+import { cleanReview, SITE_ID_RE } from './review.js';
 import { cleanLook, MOTIONS } from './look.js';
 
 const b64url = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
@@ -49,6 +49,27 @@ export async function decodeSite(hash) {
   } catch { return null; }
 }
 
+// The client link and the client's reply (v0.22, D-065) travel the same way under their own names:
+// #c=… opens the client page, #reply=… brings what the client wrote back to the composer. After the
+// '=', "z" marks deflated data and "j" plain JSON (browsers without CompressionStream).
+/** Encode `data` as a fragment (without the leading '#') under `name`. */
+export async function encodeData(name, data) {
+  const json = new TextEncoder().encode(JSON.stringify(data));
+  if (typeof CompressionStream === 'function') return `${name}=z${b64url(await pipe(json, new CompressionStream('deflate-raw')))}`;
+  return `${name}=j${b64url(json)}`;
+}
+/** The data under `name` in a fragment made by encodeData(), parsed but not checked, or null. */
+export async function decodeData(name, hash) {
+  const m = /^#?([a-z]+)=([zj])([A-Za-z0-9_-]+)$/.exec(hash || '');
+  if (!m || m[1] !== name) return null;
+  try {
+    let bytes = unb64url(m[3]);
+    if (bytes.length > MAX_JSON) return null;
+    if (m[2] === 'z') bytes = await inflate(bytes);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch { return null; }
+}
+
 /**
  * A site from outside (a share link, or a project file since v0.16), checked field by field, or null.
  * `maxSections` per page: a link stays short; a file may carry the longest page the composer can make.
@@ -84,6 +105,8 @@ export function validateSite(o, { maxSections = 40 } = {}) {
   const b = plain(o.business);
   const business = { name: strs(b.name), address: strs(b.address), hours: strs(b.hours), phone: one(b.phone, 40), whatsapp: one(b.whatsapp, 40), email: one(b.email, 120) };
   return {
+    // The site's own id (D-065): a client's reply names it. It is random, and says nothing about the site.
+    ...(typeof o.id === 'string' && SITE_ID_RE.test(o.id) ? { id: o.id } : {}),
     title: strs(o.title), description: strs(o.description),
     // The site address is only written into the exported page (canonical, previews); it is never fetched.
     url: typeof o.url === 'string' && o.url.length <= 300 && /^https?:\/\/[^\s"'<>]+$/i.test(o.url.trim()) ? o.url.trim() : '',

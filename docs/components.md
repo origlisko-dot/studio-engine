@@ -1,4 +1,4 @@
-# Component registry v0.20
+# Component registry v0.22
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -105,11 +105,41 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
 - **Cleanup:** none needed: the UI is rebuilt from the data on each change.
 - **Tests:** the `review` step.
 
+## Client page and client replies (v0.22, D-065)
+- **`src/composer/share.js`:** `encodeData(name, data)` writes `name=z…` (deflated JSON, base64url) or `name=j…` (plain JSON, without CompressionStream); `decodeData(name, hash)` reads it back, or gives null.
+- **`src/composer/review.js`:**
+  - `forClient(site, {notes})`: the copy of the site for the client link, with the open notes only, or none;
+  - `cleanReply(o)`: a reply from outside, cleaned, `{site, by, on, notes, replies}`, or null; `cleanParts(list)` cleans the part ids in `on`;
+  - `replyFits(sections, reply, siteId)`: whether a reply is for this site: by the site id it names, or, without one, by the parts it saw;
+  - `mergeReply(sections, reply, fallback, words, before)`: adds the notes and replies, by id, skipping the ids in `before`; returns the counts and the ids `added` and `handled`;
+  - `newId()`: a note's id (also used by the client page);
+  - the site's id: `SITE_ID_RE`, `newSiteId()` (random) and `siteIdFor(json)` (for a site from before site ids, made from its JSON). `validateSite()` in `share.js` keeps a well-formed `id`.
+- **`src/composer/render.js`:** `renderSite(root, site, {client: true, onSection, onBuild})`. In client mode photos are stand-ins (`.cx-img-standin`, `role="img"`, in the photo's ratio), and forms say where they would send (`reviewOpen`, `reviewPost` in `PAGE_UI`). `onSection(part, sec, lang)` runs for each section as it is built, and `onBuild(lang)` after each build.
+- **The client page:** `client.html`, `src/client.js`, `src/styles/client.css`.
+  - **Input:** the fragment `#c=…`: `{v, site, back, from}`.
+  - **Parts:** the intro `#cl-intro` (`[data-cl-first]`, `[data-cl-clean]`), each part's button `.cl-pill[data-cl-pill=uid]` (`.is-ask` when a question waits, `.cl-pill--first` on the page's first), the bar `#cl-bar` (`[data-cl-count]`, `[data-cl-all]`, `[data-cl-send]`, and the status line `#cl-status`, shown above the bar for 8 seconds), and one `dialog.cl-dlg` (`[data-cl-reply]`, `[data-cl-new]`, `[data-cl-add]`, `[data-cl-ok]`, `[data-cl-del]`, `[data-cl-go]`, `[data-cl-me]`, `[data-cl-link]`, `[data-cl-wa]`, `[data-cl-copy]`, `[data-cl-share]`, and the status `[data-cl-say]`).
+  - **Kept:** drafts in `localStorage` under `studio-client:<signature of back>`, `{me, drafts: [{on, notes, replies}]}`, up to 20.
+  - **For tests:** `window.studioClient` (`draft`, `page`, `lang`, `show()`, `openNotes()`, `openList()`, `goTo()`, `replyText()`).
+- **Composer:**
+  - the client block in the notes area: `#cx-client` (make and copy the link), `#cx-clientbox` with `#cx-client-url`, `#cx-client-copy`, `#cx-client-wa`, the warning `#cx-client-local`, the address `#cx-client-page`; the checkbox `#cx-client-notes`; `makeClientLink()`, `copyClient()`, `wireClient()`; `studioComposer.lastClient`;
+  - the reply: `#cx-reply-text` and `#cx-reply-add` (paste), `#reply=…` on opening and on `hashchange`; `applyReply()`, `replyReport()`, `replyFromText()`;
+  - the ids replies brought in: `localStorage` `studio-composer:replies-seen` (`seenIds()`, `rememberIds()`, written by `writeSeen()` after the site is saved, `forgetIds()` on Undo);
+  - the site's id: `giveId()` on opening, in `restore()` and in `loadSite()`; a template applied and the new-site dialog get a new one; `makeClientLink()` saves the site first (`writeSite()`);
+  - other tabs: `BroadcastChannel('studio-composer:site')`, which carries only the entries a tab added.
+- **Fallback:**
+  - **Without CompressionStream:** the links are plain JSON (`j`), longer.
+  - **Without `navigator.share`:** no "Share…" button; WhatsApp and Copy remain. When copying fails, the text is selected for the client to copy.
+  - **Without `localStorage`** (private browsing): the client page says the notes are not kept and should be sent before closing.
+  - **Without BroadcastChannel:** other tabs do not add the notes; their next save could drop them.
+  - **A link that cannot be read:** the client page says so; the composer says the reply could not be read and changes nothing.
+- **Cleanup:** the client page builds the site with `renderSite()` and destroys it before building another page. The composer's channel lives as long as the tab.
+- **Tests:** the `client` step; a static check holds `client.css` to its own elements.
+
 ## Workflow (v0.15, D-053)
 - **Composer:**
   - **Sections:** `duplicate()`; `move(…, fromPick)` keeps the focus on the moved section.
   - **The list's keyboard handler:** ↑ ↓, Home, End, Alt+↑ ↓, Shift+Alt+↓ and Delete.
-  - **The save line:** `#cx-saved`, written by `save()`.
+  - **The save line:** `#cx-saved`, written by `writeSite()` 200 ms after the last `save()`. Since v0.22 a waiting save is written at once on `pagehide` and when the page goes to the background (`saveNow()`, D-065).
   - **Quick links:** `#cx-jump`.
   - **The shortcuts dialog:** `#cx-keys`, opened by its button or by "?".
 - **Fallback:** the buttons (↑ ↓ ⧉ ✕) do everything the keys do.
