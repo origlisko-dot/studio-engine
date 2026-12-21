@@ -114,7 +114,7 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
   - `mergeReply(sections, reply, fallback, words, before)`: adds the notes and replies, by id, skipping the ids in `before`; returns the counts and the ids `added` and `handled`;
   - `newId()`: a note's id (also used by the client page);
   - the site's id: `SITE_ID_RE`, `newSiteId()` (random) and `siteIdFor(json)` (for a site from before site ids, made from its JSON). `validateSite()` in `share.js` keeps a well-formed `id`.
-- **`src/composer/render.js`:** `renderSite(root, site, {client: true, onSection, onBuild})`. In client mode photos are stand-ins (`.cx-img-standin`, `role="img"`, in the photo's ratio), and forms say where they would send (`reviewOpen`, `reviewPost` in `PAGE_UI`). `onSection(part, sec, lang)` runs for each section as it is built, and `onBuild(lang)` after each build.
+- **`src/composer/render.js`:** `renderSite(root, site, {client: true, onSection, onBuild})`. In client mode photos are stand-ins (`.cx-img-standin`, `role="img"`, in the photo's ratio) in a plain `.cx-pic` frame, never the photo viewer's button (D-063), and forms say where they would send (`reviewOpen`, `reviewPost` in `PAGE_UI`). `onSection(part, sec, lang)` runs for each section as it is built, and `onBuild(lang)` after each build.
 - **The client page:** `client.html`, `src/client.js`, `src/styles/client.css`.
   - **Input:** the fragment `#c=…`: `{v, site, back, from}`.
   - **Parts:** the intro `#cl-intro` (`[data-cl-first]`, `[data-cl-clean]`), each part's button `.cl-pill[data-cl-pill=uid]` (`.is-ask` when a question waits, `.cl-pill--first` on the page's first), the bar `#cl-bar` (`[data-cl-count]`, `[data-cl-all]`, `[data-cl-send]`, and the status line `#cl-status`, shown above the bar for 8 seconds), and one `dialog.cl-dlg` (`[data-cl-reply]`, `[data-cl-new]`, `[data-cl-add]`, `[data-cl-ok]`, `[data-cl-del]`, `[data-cl-go]`, `[data-cl-me]`, `[data-cl-link]`, `[data-cl-wa]`, `[data-cl-copy]`, `[data-cl-share]`, and the status `[data-cl-say]`).
@@ -133,7 +133,7 @@ Fallbacks: reduced motion renders one still per chapter and shows them as a list
   - **Without BroadcastChannel:** other tabs do not add the notes; their next save could drop them.
   - **A link that cannot be read:** the client page says so; the composer says the reply could not be read and changes nothing.
 - **Cleanup:** the client page builds the site with `renderSite()` and destroys it before building another page. The composer's channel lives as long as the tab.
-- **Tests:** the `client` step; a static check holds `client.css` to its own elements.
+- **Tests:** the `client` step, which also opens v0.21's single photo and questions & answers on the client page; a static check holds `client.css` to its own elements.
 
 ## Workflow (v0.15, D-053)
 - **Composer:**
@@ -358,6 +358,14 @@ No packaging (npm), no TypeScript build (types are JSDoc only), no Storybook, no
 
 ## Photo lightbox (v0.21, D-063)
 - **`src/composer/lightbox.js`** (shipped with exports): `openLightbox(items, index, opts)` and `destroyLightbox()`. Zero dependencies; uses native `<dialog>` for uncropped full-screen viewing of `gallery` and `image` photos with caption, counter, RTL-aware keyboard navigation, focus restoration, and reduced-motion support.
+- **Input:** `items` as `{src, alt, caption, trigger}` (items without `src` are left out; with none, nothing opens), `index`, and `opts` `{lang, dir, trigger, reduced}`. `render.js` makes each photo of a gallery or image section a `.cx-pic__btn` that calls it.
+- **Cleanup:** `renderSite().destroy()` calls `destroyLightbox()`, which closes the dialog and removes it.
+- **Fallback:** the static copy and the client page (D-065) have a plain `.cx-pic` frame and no button. Browsers without `<dialog>` were not tried.
+- **Tests:** the `lightbox` step; the `client` step checks that the client page has no photo buttons.
 
 ## Questions & answers section (v0.21, D-064)
 - **`faq`** in `src/composer/sections.js`, `render.js`, `template.js`, `look.js`, and `export.js`: native `<details>`/`<summary>` accordion (up to 20 items), works without JavaScript, emits `schema.org/FAQPage` JSON-LD on export.
+- **Input:** the copy's `heading`, an optional `body`, and `items` as `{q, a}` (up to 20; a blank line in an answer starts a paragraph), with the section look's `title`, `enter`, `bg`, `edge` and `space`.
+- **Cleanup:** none needed: plain markup, no listeners.
+- **Fallback:** works without JavaScript; the client page (D-065) shows it as the site does, with its own Notes button.
+- **Tests:** the `faq` step; the `client` step opens it on the client page and sends a note on it back.

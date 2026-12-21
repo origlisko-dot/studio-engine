@@ -178,7 +178,7 @@ def new_page(browser, w, h, errors, **kw):
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
     page.on('console', lambda m: errors.append(f'console.{m.type}: {m.text}') if m.type in ('error', 'warning') and not any(s in m.text for s in IGNORED_CONSOLE) else None)
-    page.on('requestfailed', lambda r: errors.append('requestfailed: ' + r.url))
+    page.on('requestfailed', lambda r: errors.append(f'requestfailed: {r.url} ({r.failure})'))
     page.on('response', lambda r: errors.append(f'http {r.status}: {r.url}') if r.status >= 400 else None)
     return ctx, page
 
@@ -3851,6 +3851,59 @@ def test_client(browser):
     page.evaluate(f"location.hash = {json.dumps('#' + frag_code('reply', later))}")
     hc = wait_js(page, "JSON.stringify(studioComposer.site).includes('Opened in this tab') && location.hash === ''", 5000)
     check('composer: a reply link opened in a tab where the composer is already open is added too', hc)
+
+    # ---- v0.21's parts on the client page: a single photo (the gallery is above) and questions & answers
+    page.evaluate("""(() => {
+      const site = studioComposer.site;
+      studioComposer.select('s3'); studioComposer.add('image'); studioComposer.add('faq');
+      const im = site.sections.find((x) => x.type === 'image');
+      im.copy.en = { ...im.copy.en, image: { id: 'img-cl0004', w: 1200, h: 800, ext: 'webp' }, alt: 'The workshop' };
+      studioComposer.rebuildPreview(); studioComposer.flushHistory();
+    })()""")
+    old_link = page.evaluate("studioComposer.lastClient")
+    page.locator('#cx-client').click()
+    page.wait_for_function(f"!!studioComposer.lastClient && studioComposer.lastClient !== {json.dumps(old_link)}", timeout=10000)
+    link2 = page.evaluate("studioComposer.lastClient")
+    faq = next(s['uid'] for s in frag_data(link2, 'c')['site']['sections'] if s['type'] == 'faq')
+    c2errors = []
+    c2ctx, c2 = new_page(browser, 390, 844, c2errors, is_mobile=True, has_touch=True)
+    c2.goto(link2); poll_js(c2, READY, 30000)
+    w = c2.evaluate(f"""(() => {{
+      const frame = (e) => [e.parentElement.tagName, e.parentElement.className];
+      return {{ buttons: document.querySelectorAll('.cx-pic__btn').length, image: [...document.querySelectorAll('[data-type=image] .cx-img-standin')].map((e) => [...frame(e), e.getAttribute('aria-label')]),
+        gallery: [...document.querySelectorAll('[data-type=gallery] .cx-img-standin')].map(frame), faq: document.querySelectorAll('[data-type=faq] details.cx-faq__item').length, pill: !!document.querySelector('[data-cl-pill="{faq}"]') }};
+    }})()""")
+    c2.locator('[data-type=image] .cx-img-standin').click()
+    c2.wait_for_timeout(300)
+    opened = c2.evaluate("document.querySelectorAll('dialog[open]').length")
+    check('client page, v0.21\'s photos: a photo alone or in a gallery is a stand-in in a plain frame, not a "View full photo" button (the page has no photo to show), and clicking it opens nothing',
+          w['buttons'] == 0 and w['image'] == [['DIV', 'cx-pic', 'Photo: The workshop']] and w['gallery'] == [['DIV', 'cx-pic']] * 2 and opened == 0, str([w, opened]))
+    c2.locator('[data-type=faq] summary').first.click()
+    q_open = c2.evaluate("document.querySelector('[data-type=faq] details.cx-faq__item').open")
+    over2 = c2.evaluate(PILL_OVER_TEXT_JS)
+    c2.locator(f'[data-cl-pill="{faq}"]').click()
+    c2.wait_for_selector('dialog.cl-dlg[open]', timeout=5000)
+    faq_title = c2.evaluate("document.getElementById('cl-dlg-h').textContent")
+    c2.locator('[data-cl-new]').fill('Add a question about prices.'); c2.locator('[data-cl-new]').press('Control+Enter')
+    poll_js(c2, "studioClient.draft.notes.length === 1", 5000)
+    c2.keyboard.press('Escape')
+    poll_js(c2, "!document.querySelector('dialog.cl-dlg[open]')", 5000)
+    c2.locator('[data-cl-send]').click()
+    c2.wait_for_selector('[data-cl-link]', timeout=5000)
+    c2.locator('[data-cl-me]').fill('Dana')
+    reply2 = ''
+    for _ in range(20):
+        reply2 = c2.evaluate("document.querySelector('[data-cl-link]').value")
+        if (frag_data(reply2, 'reply') or {}).get('by') == 'Dana':
+            break
+        c2.wait_for_timeout(150)
+    c2ctx.close()
+    st6 = open_reply(reply2)
+    faq_notes = page.evaluate(f"(studioComposer.site.sections.find((x) => x.uid === '{faq}').review || {{notes: []}}).notes.map((n) => [n.by, n.text])")
+    check('client page, v0.21\'s questions & answers: they open as on the site, and have a Notes button of their own, named for them and covering no text; a note there comes back onto them',
+          w['faq'] == 3 and w['pill'] and q_open is True and not over2 and faq_title.startswith('Notes on: Questions & answers') and 'New notes: 1' in st6 and faq_notes == [['Dana', 'Add a question about prices.']],
+          str([w['faq'], w['pill'], q_open, over2[:3], faq_title, st6, faq_notes]))
+    check('client page with v0.21\'s parts: no console errors', not c2errors, str(c2errors[:4]))
     check('client replies in the composer: no console errors', not errors and not p2errors, str([errors[:4], p2errors[:2]]))
     p2.close()
     ctx.close()
@@ -5610,6 +5663,9 @@ def test_lightbox(browser):
           rtl_next['dir'] == 'rtl' and rtl_next['lang'] == 'he' and rtl_next['label'] == 'תצוגת תמונה' and rtl_next['close'] == 'סגירה'
           and rtl_next['prev'] == 'תמונה קודמת' and rtl_next['next'] == 'תמונה הבאה' and rtl_next['count'] == '2 / 2'
           and '2 מתוך 2' in rtl_next['live'] and rtl_prev == '1 / 2', str([rtl_next, rtl_prev]))
+    # A photo whose download the page itself stops is not a failed request: the viewer moved on, or the language
+    # switch rebuilt the page, before it arrived (net::ERR_ABORTED; seen on a busy machine).
+    serrors[:] = [e for e in serrors if not (e.startswith('requestfailed:') and '/assets/img-' in e and e.endswith('(net::ERR_ABORTED)'))]
     check('lightbox exported: no console errors or failed requests', not serrors, str(serrors[:4]))
     sctx.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
     check('lightbox composer: no console errors', not errors, str(errors[:4]))

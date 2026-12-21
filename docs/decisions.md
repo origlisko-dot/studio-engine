@@ -775,6 +775,7 @@ Gallery photos are cropped to 4:3 on the page (D-049, D-061), and single photos 
 **Where it is offered.** Every photo in a `gallery` section and every photo in an `image` section.
 - **Progressive enhancement:** when JavaScript runs (`!opts.static`), the photo's `.cx-pic` container is a `<button type="button" class="cx-pic cx-pic__btn">` with a clear accessible name (`View full photo: {alt}` / `הצגת תמונה מלאה: {alt}`). Using the `.cx-pic` element itself as the button preserves the `.cx-pic > .cx-img` selector used by scroll-driven animations (D-059) and hover transitions.
 - **Without JavaScript (`opts.static`):** `.cx-pic` stays a plain `<div>`, so static HTML never has inert buttons.
+- **Not on the client page (`opts.client`, D-065):** it has a stand-in for each photo and no photo to show, so `.cx-pic` stays a plain `<div>` there too. Found when v0.21 joined `main`: each stand-in had become a "View full photo" button that did nothing.
 
 **The viewer (`src/composer/lightbox.js`, zero dependencies):**
 - **Native `<dialog class="cx-lightbox">`** opened with `showModal()`: top-layer stacking, inert background, dark frosted backdrop, full-resolution uncropped image (`object-fit: contain`), caption and `n / total` counter (isolated LTR via `dir="ltr"`).
@@ -799,7 +800,7 @@ Real service and product sites routinely need a compact Questions & Answers sect
 
 **Sample copy:** `SECTION_SAMPLES.faq` provides clearly labelled English and Hebrew sample questions and answers so the quality check flags them until replaced.
 ## D-065 - The client's notes come back through a page of their own (v0.22)
-(D-063 and D-064 are taken by the v0.21 branch.)
+(D-063 and D-064, above, are the v0.21 branch's. It joined `main` after this version.)
 
 A share link (D-052) carries the site with its notes, so a client could answer in it. But a link sent back replaced the site, and whatever the builder changed in the meantime was lost. The owner asked (20 Dec 2026) for a simple page for the client:
 - the client sees the site as a visitor would, with a notes button on each part;
@@ -811,12 +812,12 @@ A share link (D-052) carries the site with its notes, so a client could answer i
 - **`back`** is the composer's address (origin and path), where the reply will open. The client page never requests it.
 - **`from`** is the builder's name, as on their notes.
 - **Photos are not in the link.** They are kept on the builder's device (D-049) and would make the link far too long.
-- **Where the client page is:** by default `client.html` next to the composer. Another web address can be given; it is remembered in this browser (`studio-composer:client-page`). Only http(s) is taken, and a folder gets `client.html`.
+- **Where the client page is:** by default `client.html` next to the composer. Another web address can be given; it is remembered in this browser (`studio-composer:client-page`). Only http(s) is taken, and a folder gets `client.html`. Since 21 Dec 2026 the client page is published at https://origlisko-dot.github.io/studio-engine/client.html (GitHub Pages, with the owner's approval; docs/production.md), and the composer published beside it links to it by default.
 - **This computer only:** a client page on this computer (localhost, 127.x, private and link-local network addresses, `.local`, or an address that is not http(s)) makes links that no other device can open, and the composer says so.
 - **Sending:** "Send on WhatsApp" opens WhatsApp with a message in the site's language, then the link. "Copy" copies the link.
 
 **The client page** (`client.html`, `src/client.js`, `src/styles/client.css`) draws the site with `renderSite()` in client mode:
-- **Photos:** each is a stand-in in the photo's own frame that says what it shows ("Photo: a delivery truck", from its description). Nothing is requested for it. In an opening with the photo across it, the stand-in's words go to the end of the frame that the opening's words are not at.
+- **Photos:** each is a stand-in in the photo's own frame that says what it shows ("Photo: a delivery truck", from its description). Nothing is requested for it, and it is not a button: the full-screen viewer (D-063) would have no photo to show. In an opening with the photo across it, the stand-in's words go to the end of the frame that the opening's words are not at.
 - **Forms** do not send. Each says where it would send on the site.
 - **Links:** a page of the site opens on this page, and an #anchor scrolls. Other web addresses open in a new tab, so this page and the notes stay open. A path on the site's own server (`/prices`) would lead away from this page to an address that is not the site: the page stays and says, in a line above the bar, that the link opens on the site itself.
 - **A Notes button on each part,** on the part's top edge, where it covers no text, 44 px high. A part with a question waiting says so in words ("A question for you"), not by colour alone. The header has no button: its notes are under "All parts".
@@ -862,9 +863,9 @@ A share link (D-052) carries the site with its notes, so a client could answer i
 - **Letting the client edit the text:** the owner asked for notes only. Changes stay with the builder.
 
 **Not done:**
-- **Hosting the client page:** links from a composer on this computer open only on this computer. The plan is to put the client page on GitHub Pages, only with the owner's approval and after this version is merged. Its address then goes under "Where the client page is".
+- **A composer on this computer and the published client page:** its links still open only on this computer until the published address is given once, under "Where the client page is". It does not offer that address by itself.
 - **Long links:** a site with many parts makes a long client link. Whether WhatsApp cuts long links was not tested. The composer says when a client link is over 8,000 characters, and the client page says when a reply is very long and suggests e-mail.
 - **A site made from a copy of another:** a project file opened and reworked into another client's site keeps the first site's id, so each would take the other's replies. A way to make a copy into a new site would fix it.
 - **Two tabs with a new browser's untouched demo** give it two different ids, and the one saved last is kept, as the last tab's save keeps its content (the composer does not merge two tabs' edits).
-- **Not tested:** screen readers, real phones and touch, Safari and Firefox, and the client page on a real web address.
+- **Not tested:** screen readers, real phones and touch, Safari and Firefox. The client page at its published address was tried end to end only in Chromium on this computer (21 Dec 2026).
 - **Notifications:** nobody is notified; the client sends the link.

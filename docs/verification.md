@@ -1,5 +1,26 @@
 # Verification
 
+## v0.21 joins `main` (branch `merge-v0.21`), and GitHub Pages
+
+Run on 21 Dec 2026, in the same environments as v0.22 (local: Windows, Playwright's Chromium, software WebGL). Every local run counts the 8 static checks.
+
+| Run | Result |
+|---|---|
+| The merge of `v0.20` (#24's merge, 203e13d) into `main` (9e684f5) | Conflicts only in the version, the test list and the docs, each hunk checked to differ only there. The code merged without conflicts |
+| Local, `client`, `lightbox` and `faq`, with three new checks in `client`: v0.21's single photo and questions & answers on the client page | **61/62**: one `lightbox` check, a failed request on its exported page (below) |
+| The new check of the client page's photos, with the fix taken out of `render.js` on purpose | Fails as it should, on 3 "View full photo" buttons (one photo alone, two in the gallery). `render.js` was put back afterwards |
+| Local, `lightbox`, twice more, with the reason a request failed now in its message | **17/17**, then **16/17**: `net::ERR_ABORTED` on a photo of the exported page, a download the page itself stopped. Fixed in the test (below) |
+| GitHub Pages, switched on for `main` at 9e684f5 | Built in 28 s, with no errors |
+| A probe of the published site from this computer, in Chromium (not in the repository): the files' types; a client link from the composer at the published address; the client page at phone size; a note sent back; the reply link opened in the composer | Pages and scripts came with status 200 and the types browsers need (`text/html`, `application/javascript`, `text/css`). The client link pointed to the published client page (4,776 characters), with no "this computer only" warning. The client page had 10 Notes buttons, and the reply link was 327 characters. The composer said "Notes from Pages check added. New notes: 1 · replies: 0". Neither page logged an error, and the client page asked no other site for anything |
+
+### What the merge needed
+- **The client page's photos, a fault between the two versions.** The client page has no photos, only stand-ins, but v0.21 made every photo of a gallery or image section a "View full photo" button. So on the client page each stand-in was a button that did nothing (the viewer opens only photos that have an address), with a name that promised a photo. It is a plain frame there now, as in the static copy. It was found by reading where v0.21's code meets the client page, not by a test; the `client` step checks it now.
+- **A race in the `lightbox` test.** Its exported page counted a photo download that the page itself stopped as a failed request (`net::ERR_ABORTED`: the viewer moved on to the next photo, or the language switch rebuilt the page, before the photo arrived). On this busy machine it failed 2 runs of 3. Those downloads are not counted now; any other failed request, and any HTTP error, still fails the check. In every step, a failed request's message now says why it failed.
+
+### Not verified
+- The published site on real phones, in Safari and Firefox, and opened from WhatsApp.
+- Everything listed under "Not verified (v0.21)" and under v0.22 still holds.
+
 ## v0.21 (branch `v0.21`, PR #24)
 
 Run on 21 Dec 2026 (Asia/Jerusalem, UTC+2). Local: Linux, Playwright Chromium 159.0.8154.6 with SwiftShader software WebGL. CI: GitHub Actions `Studio smoke tests` (ubuntu-latest, headless Chromium, SwiftShader).

@@ -336,12 +336,13 @@ export function renderSection(sec, lang, opts = {}) {
     case 'image': {
       // A photo (D-049), wide under the text or beside it. An exported page shows no empty figure.
       // Clicking the photo opens the full-screen lightbox (v0.21, D-063) when JS runs; static HTML stays plain.
+      // So does the client page (D-065): it has a stand-in, and no photo to show.
       const layout = ['wide', 'start', 'end'].includes(c.layout) ? c.layout : 'wide';
       const alt = txt(c.alt), cap = txt(c.caption).trim();
       const img = picture(c.image, alt, layout === 'wide' ? '(min-width: 1180px) 1100px, 100vw' : '(min-width: 860px) 50vw, 100vw');
       let pic = null;
       if (img) {
-        if (opts.static) pic = h('div', { class: 'cx-pic' }, img);
+        if (opts.static || opts.client) pic = h('div', { class: 'cx-pic' }, img);
         else {
           const desc = alt.trim() || cap;
           const btn = h('button', { type: 'button', class: 'cx-pic cx-pic__btn', 'aria-label': desc ? `${ui.viewPhoto}: ${desc}` : ui.viewPhoto }, img);
@@ -371,7 +372,7 @@ export function renderSection(sec, lang, opts = {}) {
         if (!img && !opts.preview) continue;
         let pic = null;
         if (img) {
-          if (opts.static) pic = h('div', { class: 'cx-pic' }, img);
+          if (opts.static || opts.client) pic = h('div', { class: 'cx-pic' }, img);
           else {
             const desc = alt.trim() || cap;
             const btn = h('button', { type: 'button', class: 'cx-pic cx-pic__btn', 'aria-label': desc ? `${ui.viewPhoto}: ${desc}` : ui.viewPhoto }, img);
