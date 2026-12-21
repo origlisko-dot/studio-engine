@@ -241,6 +241,9 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 .cx-gallery .cx-img{aspect-ratio:4/3;object-fit:cover}
 .cx-img-empty,.cx-img-missing{display:grid;place-items:center;min-height:180px;padding:16px;border:2px dashed var(--cx-line);border-radius:var(--cx-radius);color:var(--cx-muted);font-size:14px;text-align:center}
 .cx-img-missing{border-color:#e0a33a}
+/* v0.22 (D-065): on the client page a photo is a stand-in in the photo's own frame, saying what it shows */
+.cx-img-standin{display:grid;place-items:center;aspect-ratio:var(--cx-ratio,4 / 3);box-sizing:border-box;padding:16px;overflow:hidden;background:color-mix(in srgb,var(--cx-ink) 6%,transparent);border:2px dashed var(--cx-line);color:var(--cx-muted);font-size:14px;line-height:1.45;text-align:center}
+.cx-img-standin>span{max-width:36ch}
 /* v0.15 (D-051): the opening with a photo. The photo is the page's largest image: fetched first, never lazy */
 .cx-sec--heroimage{border-top:0}
 .cx-sec--heroimage .cx-inner{padding-top:calc(40px * var(--cx-space,1));padding-bottom:calc(28px * var(--cx-space,1))}
@@ -267,6 +270,9 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 /* v0.20 (D-061): the words keep away from the photo's focal point: above it when it is low, and on wide screens on
    the other side when it is to one side (physical sides, as the photo is never mirrored) */
 .cx-hero--cover[data-words-y=top]{align-items:start}
+/* v0.22 (D-065): a stand-in fills the cover too; its own words go to the end the opening's words are not at */
+.cx-hero--cover>.cx-hero__media .cx-img-standin{place-items:start center;padding-top:28px}
+.cx-hero--cover[data-words-y=top]>.cx-hero__media .cx-img-standin{place-items:end center;padding:16px 16px 28px}
 @media (min-width:860px){.cx-hero--cover[data-words-x=left]>.cx-hero__text:where(:not([data-narrow] *)){justify-self:left;width:100%}.cx-hero--cover[data-words-x=right]>.cx-hero__text:where(:not([data-narrow] *)){justify-self:right;width:100%}}
 /* v0.17 (D-056): motion. Tokens per style; the lively level lengthens distances and steps. Slides and
    uncovers start on the side the reading starts: the left in English, the right in Hebrew. */

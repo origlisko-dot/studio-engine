@@ -7,13 +7,13 @@ import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, busi
 import { lookFields, lookOptions, motionOf, progressOf, autoEnter, autoTitle, autoScroll } from './composer/look.js';
 import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
 import { exportZip } from './composer/export.js';
-import { encodeSite, decodeSite } from './composer/share.js';
+import { encodeSite, decodeSite, decodeData, encodeData } from './composer/share.js';
 import { auditSite, mergeAudits, reportHtml, adjustmentsFrom } from './composer/audit.js';
 import { HOME, MAX_PAGES, pagesOf, pageView, nameOf, slugify, slugProblem, freeSlug, cleanPages, pageOfSection, allSections } from './composer/pages.js';
 import { styleOf } from './composer/styles.js';
 import { addImage, imageUrls, listImages, deleteImages } from './composer/images.js';
 import { imageRef, focusOf, refsIn } from './composer/imageref.js';
-import { MARKS, MARK_INFO, reviewOf, setMark, addNote, addReply, setDone, deleteNote, deleteReply, reviewSummary, withoutReview } from './composer/review.js';
+import { MARKS, MARK_INFO, reviewOf, setMark, addNote, addReply, setDone, deleteNote, deleteReply, reviewSummary, withoutReview, cleanReply, mergeReply, replyFits, forClient, SITE_ID_RE, newSiteId, siteIdFor } from './composer/review.js';
 import { buildProject, readProject, importProject, projectFileName, siteName } from './composer/project.js';
 import { VERSION } from './registry.js';
 import { initControls } from './controls.js';
@@ -29,24 +29,39 @@ const L = () => page.lang();
 const T = (k) => t(L(), k);
 
 let fresh = false; // nothing was saved in this browser yet: the composer starts with the demo
+let storedJson = null; // the saved site as it was stored, before load() tidies it
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(STORE) || 'null'); if (s && Array.isArray(s.sections)) { s.pages = cleanPages(s.pages); return s; } } catch { /* ignore */ }
+  try { const raw = localStorage.getItem(STORE), s = JSON.parse(raw || 'null'); if (s && Array.isArray(s.sections)) { storedJson = raw; s.pages = cleanPages(s.pages); return s; } } catch { /* ignore */ }
   fresh = true;
   return clone(DEMO_TEMPLATE);
 }
 let site = load();
+// Every site has an id of its own (D-065): a client's reply names the site it is for, and sites made from one
+// template share their sections' ids. A new site gets a new id. A site from before site ids gets one made from
+// itself, so the same saved site, link or file gets the same id each time.
+const giveId = (s, made = false) => { if (SITE_ID_RE.test(s.id)) return false; s.id = made ? newSiteId() : siteIdFor(JSON.stringify(s)); return true; };
+giveId(site, fresh);
 // A share link (#s=…) replaces the saved page for this visit. The fragment is cleared afterwards so a
 // reload does not undo later edits; the previous saved page stays reachable through Undo (D-029).
 const fromLink = await decodeSite(location.hash);
 const linkState = !location.hash || /^#?$/.test(location.hash) ? null : fromLink ? 'loaded' : (/^#[sj]=/.test(location.hash) ? 'bad' : null);
 const beforeLink = fromLink ? JSON.stringify(site) : null;
-if (fromLink) { site = fromLink; history.replaceState(null, '', location.pathname + location.search); }
+if (fromLink) { site = fromLink; giveId(site); history.replaceState(null, '', location.pathname + location.search); }
+// A client's reply (#reply=…, D-065) is added to the saved site once the composer has started (applyReply).
+const replyLink = !fromLink && /^#reply=/.test(location.hash);
+const replyIn = replyLink ? await decodeData('reply', location.hash) : null;
+if (replyLink) history.replaceState(null, '', location.pathname + location.search);
 
 // Project files (D-054). The composer remembers when the site last went into a project file (saved or
 // opened) and a signature of it then, so the panel can say whether there are changes since.
 const FILE = 'studio-composer:file';
 const sigOf = (json) => { let x = 0x811c9dc5; for (let i = 0; i < json.length; i++) { x ^= json.charCodeAt(i); x = Math.imul(x, 0x01000193); } return `${json.length}.${(x >>> 0).toString(36)}`; };
 let fileMark = (() => { try { const v = JSON.parse(localStorage.getItem(FILE) || 'null'); return v && typeof v.sig === 'string' && Number.isFinite(v.at) ? v : null; } catch { return null; } })();
+// What opening adds to the saved site (its id, an empty list of pages) is no change since its project file.
+if (!fromLink && storedJson && fileMark && fileMark.sig === sigOf(storedJson) && fileMark.sig !== sigOf(JSON.stringify(site))) {
+  fileMark = { ...fileMark, sig: sigOf(JSON.stringify(site)) };
+  try { localStorage.setItem(FILE, JSON.stringify(fileMark)); } catch { /* kept for this visit */ }
+}
 // The untouched demo of a new browser is not work to protect: opening a project over it asks nothing.
 const pristine = fresh && !fromLink ? sigOf(JSON.stringify(site)) : null;
 const unsaved = () => { const s = sigOf(JSON.stringify(site)); return fileMark ? s !== fileMark.sig : s !== pristine; };
@@ -60,21 +75,29 @@ let saveTimer = 0, saveFailed = false, savedAt = 0;
 // silent failure would lose work at the next reload (D-053).
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const json = JSON.stringify(site);
-    renderFileState(json);
-    try {
-      localStorage.setItem(STORE, json);
-      const again = saveFailed;
-      savedAt = Date.now(); saveFailed = false; renderSaved();
-      if (again) page.report(T('cx.savedAgain'));
-    } catch {
-      // role=alert announces it once; the text stays until a save succeeds again.
-      if (!saveFailed) { saveFailed = true; renderSaved(); $('cx-saved').setAttribute('role', 'alert'); }
-    }
-  }, 200);
+  saveTimer = setTimeout(writeSite, 200);
   if (!hist.restoring) record();
 }
+/** Write the site to this browser now; then the ids a client's reply brought in, which count only once it is kept. */
+function writeSite() {
+  clearTimeout(saveTimer); saveTimer = 0;
+  const json = JSON.stringify(site);
+  renderFileState(json);
+  try {
+    localStorage.setItem(STORE, json);
+    const again = saveFailed;
+    savedAt = Date.now(); saveFailed = false; renderSaved();
+    if (again) page.report(T('cx.savedAgain'));
+    writeSeen();
+  } catch {
+    // role=alert announces it once; the text stays until a save succeeds again.
+    if (!saveFailed) { saveFailed = true; renderSaved(); $('cx-saved').setAttribute('role', 'alert'); }
+  }
+}
+// A change in the last moments before the tab closes, reloads, opens a link or goes to the background is kept too.
+const saveNow = () => { if (saveTimer) writeSite(); };
+window.addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
 /** The save line: when the site was last saved in this browser, or that it was not. */
 function renderSaved() {
   const out = $('cx-saved'); if (!out) return;
@@ -130,7 +153,9 @@ function commitHist() {
 function histButtons() { const u = $('cx-undo'), r = $('cx-redo'); if (u) u.disabled = !hist.past.length; if (r) r.disabled = !hist.future.length; }
 function restore(json) {
   hist.restoring = true;
-  site = JSON.parse(json); hist.cur = json;
+  site = JSON.parse(json);
+  if (giveId(site)) json = JSON.stringify(site); // the site a share link replaced, saved before site ids
+  hist.cur = json;
   if (!pagesOf(site).some((p) => p.id === currentPage)) currentPage = HOME;
   if (!secs().some((x) => x.uid === selected)) selected = secs()[0] && secs()[0].uid;
   editLang = site.lang || 'en';
@@ -145,8 +170,20 @@ function fillMeta() {
   $('cx-desc').value = (site.description && site.description[site.lang]) || ''; $('cx-desc').dir = d;
   $('cx-url').value = site.url || '';
 }
-function undo() { commitHist(); if (!hist.past.length) return false; hist.future.push(hist.cur); restore(hist.past.pop()); page.report(T('cx.undone')); return true; }
-function redo() { commitHist(); if (!hist.future.length) return false; hist.past.push(hist.cur); restore(hist.future.pop()); page.report(T('cx.redone')); return true; }
+function undo() {
+  commitHist(); if (!hist.past.length) return false;
+  const had = reviewIds();
+  hist.future.push(hist.cur); restore(hist.past.pop());
+  const now = reviewIds(); forgetIds(new Set([...had].filter((id) => !now.has(id)))); // a client's reply undone can come again
+  page.report(T('cx.undone')); return true;
+}
+function redo() {
+  commitHist(); if (!hist.future.length) return false;
+  const had = reviewIds();
+  hist.past.push(hist.cur); restore(hist.future.pop());
+  rememberIds([...reviewIds()].filter((id) => !had.has(id)));
+  page.report(T('cx.redone')); return true;
+}
 
 const $ = (id) => document.getElementById(id);
 const preview = () => $('cx-site');
@@ -613,6 +650,78 @@ function renderInbox() {
       r.open.length > 3 ? h('p', { class: 'cx-muted' }, `+${r.open.length - 3}`) : '', go);
   })));
 }
+
+// ------------------------------------------------------------------ the client's reply (D-065)
+// What the client wrote on the client page comes back as a link (#reply=…) or pasted text. It adds their notes
+// and replies, never anything else, as one Undo step. The other open composer tabs add the same: otherwise
+// their next save would write the site without the notes. Adding is by id, so a tab adds each note once.
+const siteTabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('studio-composer:site') : null;
+// The ids of what replies brought in, in this browser: a client may send everything again with one new note,
+// and a note the builder has resolved and deleted since must not come back. They are written after the site
+// they came into (writeSite()): a reply whose notes were not kept can be opened again. Undo forgets what it takes
+// away, so a reply added and then undone can be added again; Redo remembers what it brings back.
+const SEEN = 'studio-composer:replies-seen', SEEN_MAX = 5000;
+const seenIds = () => { try { const v = JSON.parse(localStorage.getItem(SEEN) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } };
+let seenPending = new Set();
+function rememberIds(ids) { for (const id of ids) seenPending.add(id); }
+function writeSeen() {
+  if (!seenPending.size) return;
+  try { localStorage.setItem(SEEN, JSON.stringify([...new Set([...seenIds(), ...seenPending])].slice(-SEEN_MAX))); seenPending = new Set(); } catch { /* not kept: the site's own notes still stop repeats */ }
+}
+function forgetIds(ids) {
+  if (!ids.size) return;
+  for (const id of ids) seenPending.delete(id);
+  try { const all = seenIds(), kept = all.filter((x) => !ids.has(x)); if (kept.length < all.length) localStorage.setItem(SEEN, JSON.stringify(kept)); } catch { /* as it was */ }
+}
+/** The ids of every note and reply on the site, on every page. */
+const reviewIds = () => new Set(allSections(site).flatMap((s) => reviewOf(s).notes.flatMap((n) => [n.id, ...(n.replies || []).map((x) => x.id)])));
+/**
+ * Add a client's reply to the site and say what happened. `raw`: the reply's data, not yet checked.
+ * Returns mergeReply()'s counts, or null when the reply could not be read.
+ */
+function applyReply(raw, { tell = true, fromTab = false } = {}) {
+  const reply = cleanReply(raw);
+  if (!reply) { if (tell) page.report(T('cx.replyBad')); return null; }
+  // A reply for another site (the builder has a different project open) adds nothing, so it can be opened again
+  // once that site is open.
+  if (!replyFits(allSections(site), reply, site.id)) { if (tell && !fromTab) page.report(T('cx.replyOther')); return null; }
+  commitHist();
+  // Notes whose section is gone go to the home page's first section after the header, with their context first.
+  const first = site.sections.find((s) => s.type !== 'header') || site.sections[0] || null;
+  // From another tab comes only what that tab added: this tab adds those even if this browser saw them before.
+  const res = mergeReply(allSections(site), reply, first, {
+    gone: (about) => T('cx.replyGone').replace('{x}', () => about || '?'),
+    answered: (about) => T('cx.replyAnswered').replace('{x}', () => about || '?'),
+  }, fromTab ? null : seenIds());
+  if (!fromTab) rememberIds(res.handled);
+  if (res.notes || res.replies) {
+    save(); commitHist(); renderList(); markSelected(); renderInbox();
+    const cur = secs().find((s) => s.uid === selected); if (cur) renderReview(cur);
+  }
+  if (!saveTimer) writeSeen(); // nothing waits to be saved: what was handled is remembered now
+  if (!fromTab && siteTabs && res.added.size) {
+    const only = (list) => list.filter((e) => res.added.has(e.id));
+    siteTabs.postMessage({ reply: { site: reply.site, by: reply.by, on: reply.on, notes: only(reply.notes), replies: only(reply.replies) } });
+  }
+  if (tell && !(fromTab && !res.notes && !res.replies)) page.report(replyReport(reply, res, fromTab));
+  return res;
+}
+/** The status line after a reply: who, how many notes and replies, and what was not added and why. */
+function replyReport(reply, res, fromTab) {
+  const who = reply.by || T('cx.replyClient');
+  if (!res.notes && !res.replies) return res.full ? T('cx.replyFull').replace('{n}', res.full) : T('cx.replyKnown');
+  const parts = [T(fromTab ? 'cx.replyAddedTab' : 'cx.replyAdded').replace('{who}', () => who).replace('{n}', res.notes).replace('{r}', res.replies)];
+  if (res.moved) parts.push(T('cx.replyMoved').replace('{n}', res.moved));
+  if (res.known) parts.push(T('cx.replyKnownSome').replace('{n}', res.known));
+  if (res.full) parts.push(T('cx.replyFull').replace('{n}', res.full));
+  return parts.join(' · ');
+}
+/** The reply in pasted text: a whole link, or only its part from "reply=" on. */
+async function replyFromText(text) {
+  const m = /(?:^|[#\s])(reply=[zj][A-Za-z0-9_-]+)/.exec(String(text || '').trim());
+  return m ? decodeData('reply', m[1]) : null;
+}
+if (siteTabs) siteTabs.addEventListener('message', (e) => { const m = e.data; if (m && m.reply) applyReply(m.reply, { fromTab: true }); });
 
 function field(label, ctrl, id) { return h('div', { class: 'cx-field' }, h('label', { for: id }, label), ctrl); }
 /** A field's label in the composer's language (D-047). */
@@ -1340,7 +1449,7 @@ function wireSettings() {
   $('cx-add').addEventListener('click', () => add($('cx-add-type').value));
   $('cx-reset').addEventListener('click', () => {
     if (!confirm(T('cx.resetConfirm'))) return;
-    const next = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); next.pages = cleanPages(next.pages);
+    const next = clone(TEMPLATES[$('cx-template').value] || DEMO_TEMPLATE); next.pages = cleanPages(next.pages); next.id = newSiteId();
     loadSite(next, T('cx.resetDone'));
   });
   // Only the two buttons: the frame carries data-device too, and a click in the preview must not press it.
@@ -1407,9 +1516,85 @@ function wireSettings() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(site, null, 2)], { type: 'application/json' }));
     const a = h('a', { href: url, download: 'site.json' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
   });
+  wireClient();
 }
-/** Replace the site being edited (a template or the new-site dialog); Undo brings the previous one back. */
+
+// ------------------------------------------------------------------ the client link (D-065)
+// The site as its visitors will see it, on the client page (client.html), where the client writes notes and
+// answers the open ones; the site travels in the link's fragment, the photos stay here. The client page is next
+// to this composer unless another address is given: a composer on this computer makes links that only this
+// computer opens, and says so.
+const CLIENT_PAGE = 'studio-composer:client-page';
+const localAddr = (href) => {
+  try {
+    const u = new URL(href), host = u.hostname.replace(/^\[|\]$/g, '');
+    return !/^https?:$/.test(u.protocol) || /^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(host) || /\.(local|localhost)$/i.test(host);
+  } catch { return true; }
+};
+let clientAddr = '', clientUrl = '';
+function clientPage() {
+  let v = clientAddr;
+  if (!v) { try { v = localStorage.getItem(CLIENT_PAGE) || ''; } catch { /* not kept */ } }
+  if (v) return v;
+  const u = new URL('client.html', location.href); u.search = ''; u.hash = '';
+  return u.href;
+}
+/** Make the client link from the site as it is now, and show it with what it needs to say. */
+async function makeClientLink() {
+  commitHist();
+  // The reply names this site by its id: the site is kept with it now (a new browser's untouched demo is not
+  // saved until it changes, and would get another id after a reload).
+  writeSite();
+  const addr = clientPage();
+  const data = { v: 1, site: forClient(site, { notes: $('cx-client-notes').checked }), back: location.origin + location.pathname, from: myName() };
+  clientUrl = `${addr}#${await encodeData('c', data)}`;
+  $('cx-client-url').value = clientUrl;
+  $('cx-client-page').value = addr;
+  $('cx-client-local').hidden = !localAddr(addr);
+  $('cx-clientbox').hidden = false;
+  window.studioComposer.lastClient = clientUrl;
+  return clientUrl;
+}
+async function copyClient() {
+  let copied = false;
+  try { await navigator.clipboard.writeText(clientUrl); copied = true; } catch { $('cx-client-url').select(); }
+  return copied;
+}
+function wireClient() {
+  const remade = () => makeClientLink().then(() => page.report(T('cx.clientRemade')));
+  $('cx-client').addEventListener('click', async () => {
+    await makeClientLink();
+    const copied = await copyClient();
+    page.report([T(copied ? 'cx.clientCopied' : 'cx.clientReady'), clientUrl.length > 8000 ? T('cx.shareLong') : '', localAddr(clientPage()) ? T('cx.clientLocal') : ''].filter(Boolean).join(' · '));
+  });
+  $('cx-client-copy').addEventListener('click', async () => { if (clientUrl) page.report(T((await copyClient()) ? 'cx.clientCopied' : 'cx.clientReady')); });
+  // The message is for the client, so it is in the site's language.
+  $('cx-client-wa').addEventListener('click', () => {
+    if (clientUrl) window.open(`https://wa.me/?text=${encodeURIComponent(`${t(site.lang, 'cx.clientMsg')}\n${clientUrl}`)}`, '_blank', 'noopener');
+  });
+  $('cx-client-notes').addEventListener('change', () => { if (!$('cx-clientbox').hidden) remade(); });
+  $('cx-client-page').addEventListener('change', () => {
+    const inp = $('cx-client-page'), v = inp.value.trim();
+    let addr = '';
+    if (v) {
+      try { const u = new URL(v); if (/^https?:$/.test(u.protocol)) { if (u.pathname.endsWith('/')) u.pathname += 'client.html'; u.search = ''; u.hash = ''; addr = u.href; } } catch { /* not an address */ }
+      if (!addr) { page.report(T('cx.clientBadAddr')); inp.focus(); return; }
+    }
+    clientAddr = addr;
+    try { if (addr) localStorage.setItem(CLIENT_PAGE, addr); else localStorage.removeItem(CLIENT_PAGE); } catch { /* kept for this visit */ }
+    remade();
+  });
+  const paste = $('cx-reply-text');
+  $('cx-reply-add').addEventListener('click', async () => {
+    if (!paste.value.trim()) { page.report(T('cx.replyEmpty')); paste.focus(); return; }
+    const res = applyReply(await replyFromText(paste.value));
+    if (res) paste.value = ''; else paste.focus();
+  });
+  paste.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('cx-reply-add').click(); } });
+}
+/** Replace the site being edited (a template, the new-site dialog or a file); Undo brings the previous one back. */
 function loadSite(next, message) {
+  giveId(next); // a file from before site ids: the same file gets the same id each time
   site = next;
   currentPage = HOME; selected = (site.sections[1] || site.sections[0] || {}).uid || null; editLang = site.lang || 'en';
   $('cx-lang').value = site.lang; $('cx-theme').value = site.theme; $('cx-accent').value = site.accent; $('cx-style').value = styleOf(site); $('cx-motion').value = motionOf(site); $('cx-progress').checked = progressOf(site);
@@ -1430,7 +1615,7 @@ function wireWizard() {
 function createSite(fd) {
   const v = (k) => String(fd.get(k) || '').trim();
   const lang = v('lang') === 'en' ? 'en' : 'he';
-  const next = clone(TEMPLATES[v('tpl')] || DEMO_TEMPLATE); next.pages = cleanPages(next.pages);
+  const next = clone(TEMPLATES[v('tpl')] || DEMO_TEMPLATE); next.pages = cleanPages(next.pages); next.id = newSiteId();
   next.lang = lang; next.style = ['studio', 'editorial', 'friendly'].includes(v('style')) ? v('style') : 'studio';
   const b = next.business = { ...(next.business || {}) };
   const given = new Set();
@@ -1715,6 +1900,14 @@ $('cx-stored').addEventListener('toggle', () => { if ($('cx-stored').open) rende
 renderStored();
 if (linkState === 'loaded') { save(); page.report(T('cx.shareLoaded')); }
 else if (linkState === 'bad') page.report(T('cx.shareBad'));
+if (replyLink) applyReply(replyIn);
+// A reply link opened in this tab while the composer is open (pasted in the address bar) changes only the fragment.
+window.addEventListener('hashchange', async () => {
+  if (!/^#reply=/.test(location.hash)) return;
+  const raw = await decodeData('reply', location.hash);
+  history.replaceState(null, '', location.pathname + location.search);
+  applyReply(raw);
+});
 window.studioComposer = {
   get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: buildExport, audit: runAudit, get lastAudit() { return lastAudit; },
   get page() { return currentPage; }, showPage, addPage, removePage, movePage, goTo,

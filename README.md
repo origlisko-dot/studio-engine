@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.20
+# FORM / Studio Engine v0.22
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -37,6 +37,7 @@ git push -u origin main
 ## Project contents
 - `index.html`: the interaction lab (twelve live components, global controls, LTR/RTL and theme toggles).
 - `composer.html`: page composer: pick and reorder sections, edit English/Hebrew copy and params, live desktop/mobile preview, **Export site** downloads a standalone static folder as a zip (nothing is uploaded).
+- `client.html` and `src/client.js`: the client page, where a client reviews the site and writes notes that go back to the composer as a link (D-065).
 - `src/core/timeline.js`: keyframes, easing library (including spring), time- and scroll-linked playback.
 - `src/components/story3d.js`: scroll-driven 3D chapters (camera path, lighting, material, exploded parts, text) on the studio3d renderer.
 - `tools/perf/measure.py`: synthetic performance measurements (see `docs/performance.md`).
@@ -86,6 +87,20 @@ blender -b --factory-startup -P tools/blender/build_film.py -- --out renders/fil
 This needs Blender 4.x (tested with 4.5 LTS, CPU); `build_film.py` was made and tested with Blender 5.3.0 only. It downloads nothing; geometry, materials and lights are all generated in code. CI does not run it. `build_film.py` renders the scroll film of D-060: 120 frames in two shapes, which took 6.6 hours on a 4-core laptop with no graphics card that Cycles can use (about 2¼ minutes a wide frame and 1 minute a tall one). `--frames 5` renders one frame per chapter for a quick look. A stopped run goes on where it stopped.
 
 ## Status / limitations
+v0.22 adds a page where the client writes their notes on the site (D-065):
+- **A link for the client:** under "Notes and status", "Link for the client" sends the site as its visitors will see it, with a Notes button on each part. Your open notes can go with it, for the client to answer. Photos stay on your device: in their place the page says what each one shows. Forms do not send from it.
+- **The client answers there,** on a phone or a computer, in English or Hebrew: a note on any part, a reply to a question, or "This part is fine as it is". What they write stays on their device until they press "Send my notes". That makes a link, for WhatsApp or to copy, that holds only what they wrote.
+- **Back in the composer:** open the link, or paste the message under "The client's reply". The client's notes and replies are added to the site as it is now, as one Undo step. Nothing else changes, and sending the same notes again adds nothing twice. Each site has an id of its own, so a reply for one client's site is not added to another's, even when both were made from the same template.
+- **Where the client page must be:** a composer opened on this computer makes links that only this computer opens, and it says so. For a client's phone, the client page needs a public web address; GitHub Pages for this repository is planned, with the owner's approval.
+- **Fixed:** a change made in the last moments before the composer's tab closed was not saved.
+
+בעברית: גרסה 0.22 מוסיפה דף שבו הלקוח כותב הערות על האתר:
+- קישור ללקוח: תחת "הערות וסימון", הכפתור "קישור ללקוח" שולח ללקוח את האתר כמו שהגולשים יראו אותו, עם כפתור "הערות" בכל חלק. אפשר לצרף את ההערות הפתוחות שלכם, כדי שהלקוח יענה עליהן. התמונות נשארות במכשיר שלכם: במקומן כתוב בדף מה רואים בכל אחת. טפסים לא נשלחים מהדף הזה.
+- הלקוח עונה שם, בטלפון או במחשב, בעברית או באנגלית: הערה על כל חלק, תשובה לשאלה, או "החלק הזה בסדר כמו שהוא". מה שהוא כותב נשמר במכשיר שלו עד שהוא לוחץ "שליחת ההערות". אז נוצר קישור, לוואטסאפ או להעתקה, שיש בו רק את מה שהוא כתב.
+- חזרה לבונה: פותחים את הקישור, או מדביקים את ההודעה בשדה "התשובה של הלקוח". ההערות והתשובות של הלקוח נוספות לאתר כמו שהוא עכשיו, כפעולה אחת שאפשר לבטל. שום דבר אחר לא משתנה, ושליחה חוזרת של אותן הערות לא מוסיפה אף הערה פעמיים. לכל אתר יש מזהה משלו, כך שתשובה לאתר של לקוח אחד לא נוספת לאתר של לקוח אחר, גם כששניהם נבנו מאותה תבנית.
+- איפה דף הלקוח צריך להיות: בונה שפתוח במחשב הזה יוצר קישורים שנפתחים רק במחשב הזה, והוא אומר את זה. כדי שהקישור ייפתח בטלפון של הלקוח, דף הלקוח צריך כתובת ציבורית באינטרנט. מתוכנן: GitHub Pages של המאגר הזה, באישור הבעלים.
+- תוקן: שינוי שנעשה ברגעים האחרונים לפני שלשונית הבונה נסגרה לא נשמר.
+
 v0.20 adds a focal point for photos, and a way to clear the photos kept in the browser (D-061, D-062):
 - **Focal point:** where a section crops a photo (the opening's photo across the top, and each gallery photo), the owner chooses what stays in view. A click or a tap on the photo, or two number fields from the keyboard. Frames show about what a phone and a computer keep.
 - **The words keep away from it:** on the opening across the top, the words move to the other side of a point near an edge (on a computer) and to the top when the point is low. This is in the page's HTML, so it holds without JavaScript.

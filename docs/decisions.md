@@ -425,7 +425,7 @@ Building a site for a client is a conversation: "replace this photo", "confirm t
 Notes are shown as text, never as markup.
 
 **Not done:**
-- **Merging:** a link sent back replaces the site; changes made in the meantime are not merged.
+- **Merging:** a link sent back replaces the site; changes made in the meantime are not merged. *Done in v0.22 (D-065):* the client page sends back only what the client wrote, and the composer adds it to the site as it is now.
 - **Notification:** there are no accounts and no server, so nobody is notified.
 - **Pinning:** notes are not attached to a spot inside a section.
 
@@ -768,3 +768,74 @@ Photos stay in this browser (IndexedDB) after they leave the site, so Undo can b
 - **Choosing which photos go:** the button removes every photo not in use. A project file saved first keeps the site's photos.
 - **Share links:** a link carries references, not photos (D-049), so the composer cannot know which old links still need a photo. The question warns instead.
 - **Asking the browser to keep the photos** (`navigator.storage.persist()`) and showing the space left (`navigator.storage.estimate()`).
+
+## D-065 - The client's notes come back through a page of their own (v0.22)
+(D-063 and D-064 are taken by the v0.21 branch.)
+
+A share link (D-052) carries the site with its notes, so a client could answer in it. But a link sent back replaced the site, and whatever the builder changed in the meantime was lost. The owner asked (20 Dec 2026) for a simple page for the client:
+- the client sees the site as a visitor would, with a notes button on each part;
+- they write notes and answer the builder's questions, then send back a link, for example on WhatsApp;
+- only the client's notes come in. Content the builder edited in the meantime is never touched.
+
+**The client link.** "Link for the client" is in the composer's notes block. The link is `client.html#c=…`. It holds `{v, site, back, from}`, written by `encodeData()`: deflated JSON in base64url (`z`), or plain JSON (`j`) where the browser has no CompressionStream.
+- **`site`** is `forClient(site)`: the open notes only. The status marks and the resolved notes stay with the builder. With "Include my open notes, for the client to answer" off, no notes go at all. It carries the site's id (below).
+- **`back`** is the composer's address (origin and path), where the reply will open. The client page never requests it.
+- **`from`** is the builder's name, as on their notes.
+- **Photos are not in the link.** They are kept on the builder's device (D-049) and would make the link far too long.
+- **Where the client page is:** by default `client.html` next to the composer. Another web address can be given; it is remembered in this browser (`studio-composer:client-page`). Only http(s) is taken, and a folder gets `client.html`.
+- **This computer only:** a client page on this computer (localhost, 127.x, private and link-local network addresses, `.local`, or an address that is not http(s)) makes links that no other device can open, and the composer says so.
+- **Sending:** "Send on WhatsApp" opens WhatsApp with a message in the site's language, then the link. "Copy" copies the link.
+
+**The client page** (`client.html`, `src/client.js`, `src/styles/client.css`) draws the site with `renderSite()` in client mode:
+- **Photos:** each is a stand-in in the photo's own frame that says what it shows ("Photo: a delivery truck", from its description). Nothing is requested for it. In an opening with the photo across it, the stand-in's words go to the end of the frame that the opening's words are not at.
+- **Forms** do not send. Each says where it would send on the site.
+- **Links:** a page of the site opens on this page, and an #anchor scrolls. Other web addresses open in a new tab, so this page and the notes stay open. A path on the site's own server (`/prices`) would lead away from this page to an address that is not the site: the page stays and says, in a line above the bar, that the link opens on the site itself.
+- **A Notes button on each part,** on the part's top edge, where it covers no text, 44 px high. A part with a question waiting says so in words ("A question for you"), not by colour alone. The header has no button: its notes are under "All parts".
+- **One dialog for a part's notes:**
+  - the builder's questions, each with Reply; what the client wrote there; a new note; and "This part is fine as it is";
+  - Ctrl+Enter adds. Escape in a reply box closes only the box, and Escape closes the dialog;
+  - focus goes back to the part's button, which is updated in place. That button has the focus before the dialog opens (also when "Go to the first question" opened it), so the browser gives the focus straight back to it. A part opened from "All parts" is in a dialog that is already open: the browser gives the focus back to "All parts" first, without scrolling, and the page then moves it to the part's button;
+  - what just happened ("The note was added") is said inside the dialog, as the page behind it is out of reach.
+- **The intro** says who asks for the notes and how many questions wait, with "Go to the first question". "Hide the notes buttons" shows the site clean.
+- **The bar at the bottom** has the count, "All parts" and "Send my notes". It is sticky and comes after the site, so it never covers the footer.
+- **Language:** the site's own language switch changes the page's words and direction too.
+- **Kept on the device:** what the client writes stays in `localStorage` (`studio-client:<signature of back>`, up to 20 drafts). A newer link to the same site finds the draft that shares the most parts with it.
+- **"Send my notes"** asks for a name, then offers "Send on WhatsApp", "Share…" (where the browser has it) and "Copy". The link is the composer's address with `#reply=…`: `{v, site, by, on, notes, replies}`. That is only what the client wrote, with the site's id and the ids of the parts they saw (`on`). A note and a reply made a link of about 450 characters. The local business template's client link (five pages) was 5,477 characters, measured before the site id was added; the id adds a few dozen.
+- **A link that cannot be read** (cut on the way) says so, in the browser's language, and offers nothing to send.
+- **Policy:** `default-src 'self'`, with inline styles allowed for the stand-ins' frames, and `form-action 'none'`. The page is `noindex` and sends no referrer.
+- **Its own look:** a neutral palette and system type for its controls. `client.css` never styles the site; a static check in the tests holds it to that.
+
+**The reply in the composer** (`applyReply()`, `mergeReply()`):
+- **How it comes in:** opened as a link, also in a tab where the composer is already open, or pasted (the whole WhatsApp message will do) under "The client's reply".
+- **What it adds:** only notes and replies, matched by id, as one Undo step. Nothing else on the site changes. A reply goes under its note and reopens it.
+- **Parts that changed:**
+  - a note on a section removed since goes on the home page's first section after the header, with a line saying what it was about;
+  - a reply to a note deleted since becomes a note that quotes it.
+- **A reply for another site** is refused, and the status line says to open that site's project file first. A reply names the id of the site its link was made from, and that must be the site open here. A reply without an id (made by hand) is taken when some part it saw is on the site.
+- **Sent again:** the same reply adds nothing, and a reply sent again with one new note adds only that note.
+  - The ids that replies brought in are remembered in this browser (`studio-composer:replies-seen`, the last 5,000). So a note the builder has deleted since does not come back.
+  - They are written only after the site that holds those notes is saved, so a reply whose notes were not kept can be opened again.
+  - Undo forgets the ids it takes away, so a reply added and then undone can be added again. Redo remembers them.
+- **Other open composer tabs** add the same notes (BroadcastChannel `studio-composer:site`), so that their next save does not drop them.
+- **The status line** says from whom, how many notes and replies were added, and what was placed elsewhere, added earlier or refused.
+
+**Every site has an id.** The first check of "a reply for another site" compared the parts the reply saw with the site's parts. But every site made from one template starts with the same section ids (`b1`, `b2`, …), so client A's reply, opened while client B's site was open, went onto B's site. Worse, if the builder then deleted those notes from B, their ids stayed in the list of replies already seen, and A's site could never take them. So every site now has an id of its own (`site.id`, `w` and 12 to 14 letters and digits), and a reply must name the site that is open:
+- a new site gets a new random id: a new browser's demo, each template applied, the new-site dialog;
+- a site from before site ids (saved in this browser, or in a link or file) gets one made from its own JSON (`siteIdFor()`, two 32-bit hashes). So the same saved site, link or file gets the same id each time it is opened, and links made from it keep working;
+- share links, project files and exported `site.json` keep the id (`validateSite()`), and Undo and Redo keep each step's own;
+- making a client link saves the site at once, so its id is kept: a new browser's untouched demo is otherwise not saved, and would get a new id after a reload;
+- what opening adds to a saved site (this id, or an empty page list on a site that started as the demo) no longer counts as a change since its project file. That also fixes an older case: a site that started as the demo said "changed since" after every reload until its file was saved again.
+
+**Saving as the page goes.** Testing this showed that a change made within 200 ms before the tab closed or opened a link was lost: the save waits 200 ms for typing to settle. The composer now saves at once on `pagehide`, and when the page goes to the background.
+
+**Considered and left out.**
+- **A server or a shared database for notes:** no accounts and no hosting. The link carries the notes, as share links carry the site (D-029).
+- **Letting the client edit the text:** the owner asked for notes only. Changes stay with the builder.
+
+**Not done:**
+- **Hosting the client page:** links from a composer on this computer open only on this computer. The plan is to put the client page on GitHub Pages, only with the owner's approval and after this version is merged. Its address then goes under "Where the client page is".
+- **Long links:** a site with many parts makes a long client link. Whether WhatsApp cuts long links was not tested. The composer says when a client link is over 8,000 characters, and the client page says when a reply is very long and suggests e-mail.
+- **A site made from a copy of another:** a project file opened and reworked into another client's site keeps the first site's id, so each would take the other's replies. A way to make a copy into a new site would fix it.
+- **Two tabs with a new browser's untouched demo** give it two different ids, and the one saved last is kept, as the last tab's save keeps its content (the composer does not merge two tabs' edits).
+- **Not tested:** screen readers, real phones and touch, Safari and Firefox, and the client page on a real web address.
+- **Notifications:** nobody is notified; the client sends the link.
