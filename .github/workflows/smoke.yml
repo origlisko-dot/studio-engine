@@ -29,7 +29,8 @@ jobs:
       - run: node --test "test/*.test.mjs"
       - run: npm ci
       - run: npx playwright-core install --with-deps chromium-headless-shell
-      # end to end: the composer exports the demo, the tool makes six videos and checks them
+      # end to end: the composer exports the demo, the tool makes six videos and checks them, then opens
+      # Remotion's Studio and renders one there
       - run: node --test test/e2e.test.mjs
         env:
           FORM_VIDEO_E2E: '1'

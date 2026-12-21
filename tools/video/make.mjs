@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Promo videos of a site exported by the FORM composer (D-066). The site is photographed in a browser on this
 // computer and the videos are rendered here with Remotion; nothing is uploaded, and no account is needed.
-//   node make.mjs <site.zip | site folder> [options]      (node make.mjs --help)
+//   node make.mjs [site.zip | site folder] [options]      (node make.mjs --help)
+//   node make.mjs [site] --studio                         the videos in Remotion's Studio, to watch and render there
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HELP, parseCli } from './lib/args.mjs';
@@ -11,11 +13,13 @@ import { findBrowser } from './lib/browser.mjs';
 import { DEVICES, firstScreen, launch, openPage, shootTour } from './lib/capture.mjs';
 import { chooseStops, hookLines, shownUrl, TIMING, tourPlan, tourWords } from './lib/plan.mjs';
 import { previewPage } from './lib/preview.mjs';
-import { coverFrame, previewFrames, promoProps } from './lib/props.mjs';
+import { coverFrame, previewFrames, videoList } from './lib/props.mjs';
+import { checkRemotion } from './lib/remotion.mjs';
 import { bundleVideos, composition, openRenderer, renderCover, renderVideo } from './lib/render.mjs';
 import { sampleParts } from './lib/sample.mjs';
 import { serve } from './lib/serve.mjs';
-import { openSite } from './lib/site.mjs';
+import { newestExport, openSite } from './lib/site.mjs';
+import { runStudio, studioNote } from './lib/studio.mjs';
 import { FORMATS } from './src/formats.js';
 import { FPS } from './src/timeline.js';
 
@@ -101,10 +105,11 @@ async function photograph({ o, need, server, capDir, browserPath, key, say }) {
 }
 
 /**
- * Make the videos. Returns what was made (also written to video.json in the output folder).
- * @param {ReturnType<typeof parseCli>} o
+ * Open the site; photograph it, or take the photographs made earlier of this same export; and serve both on
+ * 127.0.0.1 for the videos to read. Returns the videos asked for, with their props. Close `server` when done.
  */
-export async function makeVideos(o, say = (...a) => console.log(...a)) {
+async function prepare(o, say) {
+  checkRemotion(ROOT);
   say(`Reading ${o.input}`);
   const site = await openSite(o.input, join(ROOT, '.work'));
   const browser = findBrowser({ browser: o.browser });
@@ -126,22 +131,41 @@ export async function makeVideos(o, say = (...a) => console.log(...a)) {
       if (meta.info.sample.length && !o.sample) throw refuseSample(meta.info.sample);
     } else meta = await photograph({ o, need, server, capDir, browserPath: browser.path, key, say });
     for (const p of meta.problems.slice(0, 6)) say(`  Note, the site in the browser: ${p}`);
-    const sample = meta.info.sample.length > 0;
-    const url = shownUrl(site.site.url);
+    const sample = meta.info.sample.length > 0, url = shownUrl(site.site.url);
     const hooks = hookLines({ look: meta.info.look, sections: meta.info.device.sections, title: meta.info.title }, o.hooks);
+    const videos = videoList({ site: site.name, styles: o.styles, formats: o.formats, hooks, info: meta.info, tours: meta.tours, sample, assets: server.url, url });
+    return { site, browser, meta, server, sample, url, videos };
+  } catch (e) {
+    await server.close();
+    throw e;
+  }
+}
+
+/** The words for the post that goes with the videos: the site's title, its description and its address. */
+const writePost = (outDir, info, site) =>
+  writeFile(join(outDir, 'post.txt'), `${[info.title, info.description, site.site.url ? String(site.site.url).trim() : ''].filter(Boolean).join('\n\n')}\n`);
+
+/** What to remember about the videos, whoever makes them. */
+function remind(say, sample) {
+  if (sample) say('These videos show sample content and say so on every frame: they are not for publishing.');
+  say("The site in a video belongs to its owner: get the client's OK before you publish it.");
+}
+
+/**
+ * Make the videos. Returns what was made (also written to video.json in the output folder).
+ * @param {ReturnType<typeof parseCli>} o
+ */
+export async function makeVideos(o, say = (...a) => console.log(...a)) {
+  const { site, browser, meta, server, sample, url, videos } = await prepare(o, say);
+  try {
     say('Preparing the videos (Remotion bundles the compositions)');
     const serveUrl = await bundleVideos(ROOT, ((m) => (p) => m(p, 100))(meter(say, 'bundle')));
     const outDir = resolve(o.out || join(ROOT, 'out', site.name));
     await mkdir(outDir, { recursive: true });
     const made = [];
-    // Each style in each format; the styles with an opening line once per line (--hooks).
-    const jobs = o.styles.flatMap((style) => o.formats.flatMap((format) =>
-      (style === 'combined' || style === 'kinetic' ? hooks : [null]).map((hook, h) => ({ style, format, hook, h }))));
     const renderer = await openRenderer(browser.path);
     try {
-      for (const { style, format, hook, h } of jobs) {
-        const props = promoProps({ style, format, info: meta.info, tours: meta.tours, hook, sample, assets: server.url, url });
-        const base = `${site.name}-${style}-${format}${h ? `-hook${h + 1}` : ''}`;
+      for (const { name: base, style, format, props } of videos) {
         const comp = await composition(serveUrl, props, browser.path, renderer);
         const seconds = comp.durationInFrames / FPS;
         if (FORMATS[format].maxSeconds && seconds > FORMATS[format].maxSeconds) say(`  Note: ${base} is ${seconds.toFixed(1)} s, longer than ${FORMATS[format].label} takes (${FORMATS[format].maxSeconds} s).`);
@@ -169,7 +193,7 @@ export async function makeVideos(o, say = (...a) => console.log(...a)) {
       await renderer.close({ silent: true }).catch(() => {});
     }
     const info = meta.info;
-    await writeFile(join(outDir, 'post.txt'), `${[info.title, info.description, site.site.url ? String(site.site.url).trim() : ''].filter(Boolean).join('\n\n')}\n`);
+    await writePost(outDir, info, site);
     const summary = { tool: `form-video ${VERSION}`, made: new Date().toISOString(), site: { name: site.name, title: info.title, url: url || null, export: site.hash },
       sample, preview: o.preview, stops: meta.stops, photographed: meta.made, videos: made, problems: meta.problems };
     await writeFile(join(outDir, 'video.json'), `${JSON.stringify(summary, null, 2)}\n`);
@@ -181,9 +205,34 @@ export async function makeVideos(o, say = (...a) => console.log(...a)) {
       say(`\nDone: ${made.length} video${made.length === 1 ? '' : 's'} in ${outDir}`);
       for (const v of made) say(`  ${v.file}  ${v.seconds} s, ${v.width} x ${v.height}, ${(v.bytes / 2 ** 20).toFixed(1)} MB`);
     }
-    if (sample) say('These videos show sample content and say so on every frame: they are not for publishing.');
-    say("The site in a video belongs to its owner: get the client's OK before you publish it.");
+    remind(say, sample);
     return summary;
+  } finally {
+    await server.close();
+  }
+}
+
+/**
+ * Open the videos in Remotion's Studio (lib/studio.mjs), to watch them and render them there; the photographs stay
+ * served until it is closed. Resolves then, with how it ended.
+ * @param {ReturnType<typeof parseCli>} o
+ */
+export async function openStudio(o, say = (...a) => console.log(...a)) {
+  const { site, browser, meta, server, sample, videos } = await prepare(o, say);
+  try {
+    // The Studio renders where make.mjs would (the videos' defaultOutName): out/<site>/ here.
+    const outDir = join(ROOT, 'out', site.name);
+    await mkdir(outDir, { recursive: true });
+    await writePost(outDir, meta.info, site);
+    const propsFile = join(site.work, 'studio.json');
+    await writeFile(propsFile, JSON.stringify({ videos: videos.map(({ id, style, props }) => ({ id, style, props })) }));
+    say(`\n${videos.length} video${videos.length === 1 ? '' : 's'} of ${site.name}. ${studioNote(outDir)}`);
+    remind(say, sample);
+    say('');
+    const { done } = runStudio({ root: ROOT, propsFile, browser: browser.path, open: o.open });
+    const end = await done;
+    say('\nThe Studio is closed.');
+    return end;
   } finally {
     await server.close();
   }
@@ -192,7 +241,25 @@ export async function makeVideos(o, say = (...a) => console.log(...a)) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const o = parseCli(process.argv.slice(2));
-    if (o.help) console.log(HELP); else await makeVideos(o);
+    if (o.help) console.log(HELP);
+    else {
+      if (!o.input) {
+        // No site given (as when studio.cmd is double-clicked): the newest export in the Downloads folder.
+        const downloads = join(homedir(), 'Downloads');
+        o.input = await newestExport(downloads);
+        if (!o.input) {
+          throw new Error([`No site was given, and there is no studio-site*.zip in ${downloads}.`,
+            'Export the site in the composer ("Export site"), or give its ZIP or its folder: on studio.cmd, drop it on the file.'].join('\n'));
+        }
+      }
+      if (o.studio) {
+        // A Studio closed with Ctrl+C (130, or Windows' STATUS_CONTROL_C_EXIT) ended as it should: studio.cmd then
+        // closes its window. Otherwise the window stays open, to show what went wrong.
+        const { code, signal } = await openStudio(o);
+        const ctrlC = code === 130 || code === 0xc000013a || signal === 'SIGINT';
+        if (!ctrlC && (code || signal)) process.exitCode = code || 1;
+      } else await makeVideos(o);
+    }
   } catch (e) {
     console.error(`\n${e && e.message ? e.message : e}`);
     process.exitCode = 1;

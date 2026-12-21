@@ -26,6 +26,21 @@ export function promoProps({ style, format, info, tours, hook, sample, assets, u
   };
 }
 
+/**
+ * Every video of a run: each style in each format, and the styles with an opening line once per line. `id` names
+ * its composition (src/index.jsx; letters, digits and "-" only) and `name` its files (`<site>-<id>`). Its props
+ * carry both, so a render the Studio starts finds the composition and writes where make.mjs would:
+ * out/<site>/<site>-<id>.mp4.
+ * @param {{site:string, styles:string[], formats:string[], hooks:string[]}} o  and promoProps()'s other fields
+ * @returns {{id:string, name:string, style:string, format:string, props:Object}[]}
+ */
+export function videoList({ site, styles, formats, hooks, ...rest }) {
+  return styles.flatMap((style) => formats.flatMap((format) => (style === 'combined' || style === 'kinetic' ? hooks : [null]).map((hook, h) => {
+    const id = `${style}-${format}${h ? `-hook${h + 1}` : ''}`, name = `${site}-${id}`;
+    return { id, name, style, format, props: { ...promoProps({ ...rest, style, format, hook }), id, outName: `${site}/${name}` } };
+  })));
+}
+
 /** A frame for the video's cover: its opening line in full with the card in place, or the tour's first stop. */
 export function coverFrame(props) {
   const { scenes: list, total } = scenes(props);

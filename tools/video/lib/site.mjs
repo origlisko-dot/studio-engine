@@ -39,6 +39,33 @@ export function nameOf(input, title = '') {
   return !name ? 'site' : DEVICE.test(name) ? `site-${name}` : name;
 }
 
+/**
+ * The site's title in its own language: site.json keeps one per language ({en, he}), or, in an older file, one
+ * string. '' when it has none.
+ */
+export function siteTitle(site) {
+  const t = site && site.title;
+  if (typeof t === 'string') return t;
+  if (!t || typeof t !== 'object') return '';
+  return [t[site.lang], t.he, t.en, ...Object.values(t)].find((v) => typeof v === 'string' && v.trim()) || '';
+}
+
+/**
+ * The newest export in `dir`, a browser's downloads folder: studio-site.zip, "studio-site (1).zip" and the like.
+ * Null when there is none.
+ */
+export async function newestExport(dir) {
+  const names = await readdir(dir).catch(() => []);
+  let best = null;
+  for (const n of names) {
+    const ext = extname(n);
+    if (ext.toLowerCase() !== '.zip' || !EXPORT_NAME.test(basename(n, ext))) continue;
+    const st = await stat(join(dir, n)).catch(() => null);
+    if (st && st.isFile() && (!best || st.mtimeMs > best.mtimeMs)) best = { path: join(dir, n), mtimeMs: st.mtimeMs };
+  }
+  return best ? best.path : null;
+}
+
 /** Every file below `dir`, by its path there, into `hash`: a changed photo or script is a different site. */
 async function hashFolder(dir, hash) {
   const files = (await readdir(dir, { recursive: true, withFileTypes: true })).filter((d) => d.isFile()).map((d) => join(d.parentPath, d.name)).sort();
@@ -60,7 +87,7 @@ export async function openSite(input, workRoot) {
   if (st.isDirectory()) {
     dir = resolve(input);
     site = parse(await readFile(join(dir, 'site.json')).catch(() => { throw notSite(); }));
-    name = nameOf(input, site && site.title);
+    name = nameOf(input, siteTitle(site));
     work = join(workRoot, name);
     await hashFolder(dir, hash);
   } else {
@@ -76,7 +103,7 @@ export async function openSite(input, workRoot) {
     const json = entries.find((e) => entryPath(e.name, top) === 'site.json');
     if (!json) throw notSite();
     site = parse(await json.read(MAX_FILE));
-    name = nameOf(input, site && site.title);
+    name = nameOf(input, siteTitle(site));
     work = join(workRoot, name);
     dir = join(work, 'site');
     await rm(dir, { recursive: true, force: true });

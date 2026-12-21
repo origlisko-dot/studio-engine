@@ -1,5 +1,5 @@
 // A promo video of a site (D-066): an opening line, a tour of the site and a closing card, in the site's own
-// colours, fonts and words, laid out for one format. Its props come from make.mjs (promoProps() in lib/props.mjs).
+// colours, fonts and words, laid out for one format. Its props come from make.mjs (videoList() in lib/props.mjs).
 import React from 'react';
 import { AbsoluteFill, Sequence } from 'remotion';
 import { EndCard } from './EndCard.jsx';
@@ -15,7 +15,7 @@ export const Promo = (props) => {
   if (!props.look || !FORMATS[props.format]) {
     return (
       <AbsoluteFill style={{ background: '#111312', color: '#f3f1ea', font: '500 44px/1.4 sans-serif', padding: 120, justifyContent: 'center' }}>
-        Nothing to show yet: make.mjs photographs a site and gives this video its props.
+        Nothing to show yet: make.mjs photographs a site and gives the videos their props. To see them here, start the Studio with: node make.mjs path\to\studio-site.zip --studio
       </AbsoluteFill>
     );
   }

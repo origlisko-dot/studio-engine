@@ -2,7 +2,7 @@
 // for a quick look.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coverFrame, previewFrames, promoProps } from '../lib/props.mjs';
+import { coverFrame, previewFrames, promoProps, videoList } from '../lib/props.mjs';
 import { END, hookFrames, scenes } from '../src/timeline.js';
 
 const tour = (dir, n) => ({
@@ -32,6 +32,19 @@ test('each style gets the parts it shows: the opening, the tour on its device, t
   assert.equal(scenes(kinetic).total, hookFrames(kinetic.hook.text) + END);
   assert.throws(() => make('combined', { format: '3x2' }), /Unknown format: 3x2/);
   assert.equal(make('phone', { info: { ...INFO, look: { ...INFO.look, lang: 'en', dir: 'ltr' } } }).text.sample, 'Sample content');
+});
+
+test('the videos of a run: each style in each format, an opening line each, named alike for make.mjs and the Studio', () => {
+  const list = videoList({ site: 'דמו', styles: ['combined', 'camera'], formats: ['9x16', '16x9'], hooks: ['One line', 'Another line'],
+    info: INFO, tours: TOURS, sample: false, assets: 'http://127.0.0.1:5000/', url: 'example.co.il' });
+  assert.deepEqual(list.map((v) => v.id), ['combined-9x16', 'combined-9x16-hook2', 'combined-16x9', 'combined-16x9-hook2', 'camera-9x16', 'camera-16x9']);
+  for (const v of list) {
+    // Remotion's rule for a composition's id; the name is the files' (out/<site>/<site>-<id>.mp4).
+    assert.match(v.id, /^[a-zA-Z0-9-]+$/);
+    assert.deepEqual([v.name, v.props.id, v.props.outName, v.props.style, v.props.format], [`דמו-${v.id}`, v.id, `דמו/דמו-${v.id}`, v.style, v.format]);
+  }
+  assert.deepEqual(list.map((v) => v.props.hook && v.props.hook.text), ['One line', 'Another line', 'One line', 'Another line', null, null]);
+  assert.deepEqual(list[4].props.tour, make('camera').tour);
 });
 
 test('the cover shows the opening line in full, or the tour\'s first stop when there is no opening', () => {
