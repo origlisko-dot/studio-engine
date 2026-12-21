@@ -20,6 +20,10 @@ Run on 21 Dec 2026, in the same environments as v0.20 (local: Windows, Playwrigh
 | Local, `client`, with a check for that | **42/42** |
 | Local, `workflow` | **16/16** |
 | Local, the whole suite: 794 checks (the 758 of v0.20, the new static check, 34 in the new `client` step and 1 in `workflow`) | **794/794**, in 40.5 minutes |
+| CI on PR #25, commit ad1a708: the pull-request run (50714416315) | **794/794** |
+| CI on PR #25, commit ad1a708: the push run of the same commit (50714398495) | **Failed:** two races in the tests, one of them from before this version (below) |
+| Local, `stored` and `client`, with both fixed | **49/49** |
+| The same, with the composer slowed on purpose: its save written 1.5 s after a change instead of 0.2 s, and Undo recording a step after 20 s instead of 0.4 s (the file put back afterwards) | The tests before the fix fail exactly as on CI, with the same values; the tests after it pass **49/49** |
 | Mutation runs: each breaks a behaviour on purpose, runs the step, and puts the files back | See the list below the table |
 
 Mutation runs. In each, the checks named failed, as they should:
@@ -61,6 +65,9 @@ What was found and fixed:
   - Playwright's `wait_for_function` evaluates code on the page, and the client page's policy blocks that; Chromium logged it as a console error. On the client page, the test now reads the page in a loop instead (`poll_js()`).
   - On the client page, `evaluate()` called the `window.open` stand-in itself once (it was the value of the expression), so the stand-in recorded an opening with "null". The stand-in is now set inside a function that returns nothing (`STUB_OPEN`).
   - This computer's browser is set to Hebrew, so the page for a broken link spoke Hebrew. The check now expects the browser's language.
+- **Two races in the tests, found by CI's push run (the pull-request run of the same commit passed):**
+  - In `client`, the test cleared the browser's storage half a second after applying a template, and expected the demo after the reload. On CI the composer's save of the template came after the clearing (its timer late on a busy machine), so the template came back and the demo's parts were not there. The composer now has `flushSave()`, beside `flushHistory()`, and the test calls it in the same step as the clearing.
+  - In `stored` (from v0.20): Undo records a step 0.4 s after the last change. On CI the second photo arrived within 0.4 s of the first, so both were one step, Undo could not bring the first photo back, and the panel rightly offered it for removal; the check expected it kept. The test now makes the first photo a step of its own (`flushHistory()`), as when the second comes later. The pages were right in both cases.
 
 What the new step covers (34 checks):
 - **`client`, the site's id:** a new one for a new browser's demo and for each template applied; a site from before site ids gets one made from itself, the same after a reload, and its project file still counts as unchanged; `validateSite()` keeps a well-formed id and drops another.

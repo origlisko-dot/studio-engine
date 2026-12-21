@@ -3344,6 +3344,9 @@ def test_stored(browser):
     page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'first-try.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 900, (200, 60, 40))}])
     page.wait_for_function(f"!!{IMG}", timeout=30000)
     a = page.evaluate(IMG)
+    # The first photo is an Undo step of its own, as when the second comes more than 0.4 s later. On CI it once came
+    # sooner: both were one step, so Undo could not bring the first back, and it was rightly offered for removal.
+    page.evaluate("studioComposer.flushHistory()")
     page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'better.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 900, (40, 160, 90))}])
     page.wait_for_function(f"(id => !!id && id !== '{a}')({IMG})", timeout=30000)
     b = page.evaluate(IMG)
@@ -3603,8 +3606,9 @@ def test_client(browser):
     check('every site has an id: a new one for a new site and for each site made from a template; a site saved before site ids gets one made from itself, the same after a reload, and its project file still counts as unchanged; links and files keep it',
           all(re.match(SITE_ID, i or '') for i in [fresh_id, old1[0], *tpl_ids]) and old1[0] == old2 and len({fresh_id, old1[0], *tpl_ids}) == 4
           and 'Project file saved' in old1[1] and 'changed since' not in old1[1] and kept_id == [True, False], str([fresh_id, old1, old2, tpl_ids, kept_id]))
-    page.wait_for_timeout(500)  # the template's save is written, so nothing is left to write as the page closes
-    page.evaluate("localStorage.clear(); localStorage.setItem('studio-composer:me', 'Ori')"); open_page(page, 'composer.html')
+    # What the composer still has to save is written first, in the same task as the clearing: a save written after it
+    # (its timer late on a busy machine, as on CI once, or as the page closes) would bring the template's site back.
+    page.evaluate("studioComposer.flushSave(); localStorage.clear(); localStorage.setItem('studio-composer:me', 'Ori')"); open_page(page, 'composer.html')
     # A light page (no 3D): an opening with a photo across it, a question on the features, a resolved note and a mark
     # (both stay home), two photos in a gallery, a form, and a button that leads to a path on the site's own server.
     page.evaluate("""(() => {
