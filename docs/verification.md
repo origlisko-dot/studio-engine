@@ -1,5 +1,43 @@
 # Verification
 
+## v0.23 (branch `v0.23`): promo videos (D-066)
+
+Run on 21 Dec 2026 on this computer (Windows, Node 26.14.0, Playwright's Chrome Headless Shell, build 1234, software WebGL), with its CPU mostly busy with other programs, so the times below are slow ones. The site in every run but the end-to-end test is the composer's Hebrew demo, exported with its sample copy, so every video says "Sample content".
+
+| Run | Result |
+|---|---|
+| `node --test "test/*.test.mjs"` in `tools/video` (no browser) | **52/52**, and the 5 end-to-end tests skipped. The unit tests cover the formats and safe areas, the layout of every format in both directions, the stops and the scroll plan, the words, the opening lines, each style's props, the cover and quick-look frames, the command line, the ZIP and folder checks, the names, and the local server |
+| Run 1: the combined style, 9:16 at half size | Stopped at frame 0: the check of where our words are had measured the frame before Remotion attached it to the page. The check now waits for the frame's layout (below) |
+| Run 2: the same | **Made**: 24.7 s (741 frames), 540 x 960, 2.2 MB. Its frames were looked at one by one |
+| Run 3: a quick look (`--preview`) at all 4 styles in all 5 formats, half size | **Made**, 105 pictures. Photographing took about 6 min on the phone (556 frames) and 7–8 min on the computer screen (551 frames) |
+| Run 4: the same, after the fixes below, with the photographs kept from run 3 | **Made**, 105 pictures in about 6½ min |
+| Run 5: the combined style in 9:16 and WhatsApp Status, full size | **Made.** The phone tour was photographed again (below): 3 min 15 s. Rendering: 9:16 (1080 x 1920, 24.7 s) 1 min 36 s, 6.0 MB; Status (720 x 1280) 54 s, 3.1 MB. The whole run: 6 min 20 s |
+| Run 5's videos, frames 66–96 (the opening handing its line to the first stop) | Looked at by eye: the line shrinks and fades into the first stop's words while the phone arrives |
+| Run 5's videos, the sample label's place on the first, middle and last frame, by the end-to-end test's own measure | **78–80%** of the place is the label's yellow (the test asks for more than 30%) |
+| The end-to-end test (`FORM_VIDEO_E2E=1`): the composer exports its demo in Hebrew; sample copy is refused; 3 styles in 2 formats at a quarter of the size; each file checked with Remotion's ffprobe and FFmpeg; then a quick look | **5/5**, in 16 min. The sample copy was refused, naming its parts. Six videos, each with its cover; the stops chosen were the opening, the 3D story and the call to action; the site logged no error and asked nothing of another host. Each file: H.264, yuv420p in TV range, BT.709, 30 fps, as long as its frames, no sound track. The sample label was on the first, middle and last frame of each. The quick look used the photographs already made |
+
+### Found while testing, and fixed
+- **Where our words are was measured too early.** Remotion attaches a frame to the page only after its first render, so run 1 measured nothing there and stopped. The check now waits until the frame is laid out (holding the frame), and measures each word's text lines, cut by whatever clips them, and every box inside it that paints.
+- **A button's arrow in the closing card.** The site's button has an arrow hidden from screen readers; the closing card showed it as text. The page's words are now read as a screen reader has them.
+- **The opening line twice, then no words.** The first stop's heading is the site's main line, the same as the opening's, and showed again right after it. Leaving it out left the screen without words for about 2.6 s (run 3, frames 90–168). Now the opening's line shrinks into the first stop's place as the phone arrives.
+- **The camera style in the tall formats** showed a small window with empty space under it (run 3). The window is now a little wider than the frame, between the words and the apps' lower band.
+- **The closing card in 16:9** sat on the reading side of a wide frame, far from the middle (run 3). It is centred there now.
+- **The sample label** was outside the safe area in run 2. It is at the top of the safe area now, on the reading side, and the other words leave it room.
+- **Photographs made for every style were not used for one style** (run 5): they were kept for the exact same styles only. Now they are used whenever they hold what the styles need.
+- **Every export has the same file name, `studio-site.zip`,** so the videos of one client's site would have replaced another's in `out/studio-site/`. Files made from a ZIP of that name are named after the site's title now. Found by reading the code.
+- **A folder given instead of the ZIP** was fingerprinted by its `site.json` and `index.html` only, so a changed photo would have reused old photographs. Every file counts now. Found by reading the code.
+- **Hardening, found by reading the code:** ZIP entries with names Windows would write as another (`CON`, `nul.txt`, a name ending in a dot or a space) refuse the ZIP; the local server answers only by its own address (127.0.0.1 or localhost and its port), not to a web page that points another name at 127.0.0.1.
+- **The end-to-end test's own checks:** Remotion's FFmpeg has no raw video muxer, so the frames go out through `image2pipe`; it crops yuv420p video at even pixels only, so the label's place is measured in even pixels; the headlines-in-motion style has two pictures in a quick look (its opening and its closing card), not three.
+
+### Not verified (v0.23)
+- How Instagram, TikTok, YouTube and WhatsApp recompress the videos, and their buttons over a real post: the safe area is taken from their published guides (as quoted by others), not measured on the apps.
+- Real phones; the videos were played only on this computer. The Hebrew in them is not proofread.
+- A real client's site (every run used the demo with its sample copy), sites with several pages (the tour shows the home page), and sites with many or very large photos.
+- macOS, and Node older than 26.
+- Remotion's Studio (`npm run studio`) was not used for these videos.
+- How long it takes on a computer that is not busy.
+- Nobody but the author reviewed the code: the review agents were not available.
+
 ## A reply with two composer tabs open (branch `fix-reply-tabs`)
 
 Run on 21 Dec 2026, locally (Windows, Playwright's Chromium). Every local run counts the 8 static checks.
@@ -9,6 +47,8 @@ Run on 21 Dec 2026, locally (Windows, Playwright's Chromium). Every local run co
 | The fault shown before the fix, by a script not in the repository: two composer tabs open; one adds a part and saves, then a reply is opened in it | A few seconds after the reply, the part was no longer kept in the browser, and reloading that tab lost it |
 | Local, the new `tabs` step: the other tab's saves are counted, and what either tab still has to save is written | **10/10** |
 | The same, with the fix taken out of `composer.js` | **9/10**: the other tab saved once, and the part added in the first tab was gone, also after a reload. As it should |
+| GitHub Actions (5f4c664), runs 50820687076 (push) and 50820809001 (pull request) | **816/816**, both |
+| `main` after the owner merged #28 and then this branch as #29 (cd81376); GitHub Actions on `main`, run 50824008520 | **816/816**. GitHub Pages rebuilt from cd81376 |
 
 ### Not verified
 - With three or more tabs, and in Safari and Firefox.
@@ -28,6 +68,9 @@ Run on 21 Dec 2026, in the same environments as v0.22 (local: Windows, Playwrigh
 | Local, the whole suite (dd2b4df), 31 min | Stopped at the new `client` check of questions & answers: the composer, opened again by the reply link, no longer had the part the check had added. A race in the test (below) |
 | GitHub Actions (dd2b4df) | Pull-request run **814/814**. The push run stopped at the same place as the local one |
 | Local, `client`, with that race taken out of the test | **45/45**. A second run stopped earlier, at a check that passed in the first: the composer took over 30 s to open while another browser job ran on this machine |
+| GitHub Actions (855c885), runs 50816754986 (push) and 50816762303 (pull request) | **814/814**, both |
+| Local, the whole suite (855c885), 44 min | **813/814**. The one failure: the `spotlight` demo's light had come back only to 46.26% (not 50%) 10 s after the pointer left, and its loop still ran, while a heavy video job ran on this machine. It passed in both CI runs, and the merge does not touch it |
+| `main` after the owner merged it as #28 (4d2b768); GitHub Actions on `main`, run 50823989096 | **814/814** |
 | GitHub Pages, switched on for `main` at 9e684f5 | Built in 28 s, with no errors |
 | A probe of the published site from this computer, in Chromium (not in the repository): the files' types; a client link from the composer at the published address; the client page at phone size; a note sent back; the reply link opened in the composer | Pages and scripts came with status 200 and the types browsers need (`text/html`, `application/javascript`, `text/css`). The client link pointed to the published client page (4,776 characters), with no "this computer only" warning. The client page had 10 Notes buttons, and the reply link was 327 characters. The composer said "Notes from Pages check added. New notes: 1 · replies: 0". Neither page logged an error, and the client page asked no other site for anything |
 

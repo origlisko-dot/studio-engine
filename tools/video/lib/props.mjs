@@ -1,0 +1,49 @@
+// The props of one video (D-066), from what the capture read and photographed. Plain data: Remotion hands it to
+// the composition (src/Promo.jsx), which draws it frame by frame.
+import { FORMATS } from '../src/formats.js';
+import { WORD_START, WORD_STEP, hookFrames, scenes, wordsOf } from '../src/timeline.js';
+
+// The only words of the tool's own that a video shows, in the site's language.
+export const UI = { en: { sample: 'Sample content' }, he: { sample: 'תוכן לדוגמה' } };
+
+/**
+ * @param {{style:string, format:string, info:Object, tours:Record<string, Object>, hook:string, sample:boolean,
+ *   assets:string, url:string}} o  tours: per device, {dir, files, plan, words}; assets: where the photographs and
+ *   the site's files are served, ending with "/"
+ */
+export function promoProps({ style, format, info, tours, hook, sample, assets, url }) {
+  if (!FORMATS[format]) throw new Error(`Unknown format: ${format}`);
+  const lang = info.look.lang === 'he' ? 'he' : 'en';
+  const device = style === 'camera' ? 'desktop' : 'phone', tour = tours[device], phone = tours.phone;
+  const withHook = style === 'kinetic' || style === 'combined';
+  return {
+    style, format, dir: info.look.dir === 'rtl' ? 'rtl' : 'ltr', lang,
+    look: { ...info.look, fonts: info.fonts.map((f) => ({ family: f.family, weight: f.weight, style: f.style, url: assets + f.path })) },
+    title: info.title, text: UI[lang], sample: !!sample, assets,
+    hook: withHook ? { text: hook, card: phone.dir + phone.files[0] } : null,
+    tour: style === 'kinetic' ? null : { device, dir: tour.dir, frames: tour.files, cuts: tour.plan.cuts, holds: tour.plan.holds, words: tour.words, address: url },
+    end: { ...info.end, url },
+  };
+}
+
+/** A frame for the video's cover: its opening line in full with the card in place, or the tour's first stop. */
+export function coverFrame(props) {
+  const { scenes: list, total } = scenes(props);
+  const hook = list.find((s) => s.kind === 'hook');
+  if (hook) return Math.min(hook.from + hookFrames(props.hook.text) - 22, WORD_START + wordsOf(props.hook.text).length * WORD_STEP + 30);
+  const tour = list.find((s) => s.kind === 'tour');
+  return tour ? Math.min(total - 1, tour.from + 40) : 0;
+}
+
+/** Frames for a quick look at a video without rendering it (--preview): the cover, each stop, and the closing card. */
+export function previewFrames(props) {
+  const { scenes: list, total } = scenes(props);
+  const more = [];
+  const tour = list.find((s) => s.kind === 'tour'), end = list.find((s) => s.kind === 'end');
+  if (tour) for (const h of props.tour.holds) more.push(tour.from + Math.round((h.from + h.to) / 2));
+  more.push(Math.min(total - 1, end.from + 60));
+  // The cover always; another frame only when it is half a second or more from every frame kept.
+  const kept = [coverFrame(props)];
+  for (const f of more) if (kept.every((k) => Math.abs(f - k) >= 15)) kept.push(f);
+  return kept.sort((a, b) => a - b);
+}

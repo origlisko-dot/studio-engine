@@ -1,0 +1,44 @@
+// A promo video of a site (D-066): an opening line, a tour of the site and a closing card, in the site's own
+// colours, fonts and words, laid out for one format. Its props come from make.mjs (promoProps() in lib/props.mjs).
+import React from 'react';
+import { AbsoluteFill, Sequence } from 'remotion';
+import { EndCard } from './EndCard.jsx';
+import { FORMATS } from './formats.js';
+import { geometry } from './geometry.js';
+import { Hook } from './Hook.jsx';
+import { Backdrop, SafeCheck, SampleTag, useFonts } from './parts.jsx';
+import { scenes, wordsOf } from './timeline.js';
+import { Tour } from './Tour.jsx';
+
+export const Promo = (props) => {
+  useFonts(props.look && props.look.fonts);
+  if (!props.look || !FORMATS[props.format]) {
+    return (
+      <AbsoluteFill style={{ background: '#111312', color: '#f3f1ea', font: '500 44px/1.4 sans-serif', padding: 120, justifyContent: 'center' }}>
+        Nothing to show yet: make.mjs photographs a site and gives this video its props.
+      </AbsoluteFill>
+    );
+  }
+  const { w: W, h: H } = FORMATS[props.format];
+  const p = { ...props, scale: Math.min(W, H) / 1080 };
+  const g = geometry(p.format, p.dir, { sample: p.sample });
+  const list = scenes(p).scenes;
+  const phoneTour = !!(p.tour && p.tour.device === 'phone');
+  // The tour's first words, when they are the opening's own line: the opening hands its line over to them.
+  const first = phoneTour && p.hook && p.tour.words[0];
+  const handoff = first && first.from === 0 && wordsOf(first.text).join(' ') === wordsOf(p.hook.text).join(' ') ? first : null;
+  return (
+    <AbsoluteFill data-promo-root style={{ overflow: 'hidden' }}>
+      <Backdrop look={p.look} W={W} H={H} />
+      {list.map((s) => (
+        <Sequence key={s.kind} from={s.from} durationInFrames={s.frames} name={s.kind}>
+          {s.kind === 'hook' ? <Hook props={p} g={g} scene={s} toPhone={phoneTour} handoff={handoff} />
+            : s.kind === 'tour' ? <Tour props={p} g={g} afterHook={!!p.hook && phoneTour} handoff={handoff} />
+              : <EndCard props={p} g={g} />}
+        </Sequence>
+      ))}
+      {p.sample ? <SampleTag props={p} /> : null}
+      <SafeCheck format={p.format} />
+    </AbsoluteFill>
+  );
+};

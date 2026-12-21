@@ -1,0 +1,21 @@
+{
+  "name": "form-video",
+  "private": true,
+  "version": "0.23.0",
+  "description": "Promo videos of a site exported by the FORM composer (D-066). It runs on this computer; nothing is uploaded.",
+  "type": "module",
+  "scripts": {
+    "make": "node make.mjs",
+    "studio": "remotion studio src/index.jsx",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.550",
+    "@remotion/cli": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "playwright-core": "1.62.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.550"
+  }
+}

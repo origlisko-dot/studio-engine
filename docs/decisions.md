@@ -870,3 +870,48 @@ A share link (D-052) carries the site with its notes, so a client could answer i
 - **Two tabs with a new browser's untouched demo** give it two different ids, and the one saved last is kept, as the last tab's save keeps its content (the composer does not merge two tabs' edits).
 - **Not tested:** screen readers, real phones and touch, Safari and Firefox. The client page at its published address was tried end to end only in Chromium on this computer (21 Dec 2026).
 - **Notifications:** nobody is notified; the client sends the link.
+
+## D-066 - Promo videos of a finished site, made on this computer with Remotion (v0.23)
+The owner asked (19 Dec 2026) for Remotion, to promote a site once it is finished, and D-058 made it a tool of its own beside the composer. On 21 Dec 2026 three concept videos were shown: the site in a phone, a camera over the page, and headlines in motion. The owner chose all three, and asked to look at competitors' tools and do better.
+
+**What others do** (their own pages, read on 21 Dec 2026):
+- **Link-to-ad tools** (AdsTurbo, Link2Video, AutoShort and others) read a product page and write a script, a voice-over and captions with AI, in a fixed story (a hook, the problem, the solution, a call to action), in several shapes. None of those seen offered Hebrew.
+- **Website-video tools** (Mockvid, 240fps, Reelfolio, LeadReef) show a page scrolling in a device, with camera moves, an end card and music. A full-page screenshot freezes the page's animations; recording the live page keeps them.
+- **Wix** makes a promo video from a few fields: a name, a price, a call to action, two colours and a font.
+
+**What this tool does that they do not:**
+- **Nothing is invented.** Every word on screen is the site's own: its main heading, its parts' headings, its 3D story's chapter titles, its call to action and contact details. The colours are the site's, and so are the fonts, from its own font files, so Hebrew keeps its face.
+- **It knows the site's parts.** The tour stops at the most telling ones without anyone choosing them, and plays a 3D story through, chapter by chapter.
+- **The site moves as on the page.** Each frame is photographed at the video's own time (below), so the 3D, the scroll film, counters and entrances play as a visitor sees them: not frozen, and not slowed by a slow computer.
+- **Hebrew, right to left,** with our words on the reading side and the apps' buttons kept clear on both sides.
+- **Made here:** nothing is uploaded, and there is no account, no watermark and no price per video.
+- **Honest by default:** a site with sample copy is refused, or every frame says "Sample content".
+
+**How it works** (`tools/video/`; its README has the commands):
+- **Input:** the ZIP that "Export site" makes, or its folder. It is read with the composer's own `zip.js`; a ZIP with a path that could land outside the site, or a name Windows would write as another, is refused whole, before anything is unpacked. The files made are named after the ZIP or the folder; every export is called `studio-site.zip`, so for that name they are named after the site's title, and one client's videos do not replace another's.
+- **Photographs kept:** per site, and used again only by the same tool, for the same export (every file of a folder counts) and the same tour settings, when they hold what the styles need; `--fresh` makes them again.
+- **Photographs:** the site is served on 127.0.0.1 and opened in Chrome Headless Shell (Playwright's library) on a phone (390 x 844, at 2x) and, for the camera style, on a computer screen (1440 x 900), with motion on. Requests to any other host are stopped and reported.
+- **The page's time is the tool's.** Playwright's clock drives the page's timers, `requestAnimationFrame` and `performance.now`; CSS and Web Animations are held (DevTools' `Animation.setPlaybackRate` at 0) and moved with that clock. Each frame moves the page on by 1/30 s, however long its photograph takes, so one export gives the same frames each time. Animations tied to the scroll follow the scroll by themselves.
+- **The tour** (`lib/plan.mjs`): the opening first; a call to action, contact or form last; between them the parts worth most (a 3D story, a configurator, before and after, a gallery…), at most 5 in all (`--max-stops`), or the parts asked for (`--stops`). The page rests 2 s at each (`--seconds`), its top just under a header that stays on screen. A 3D story taller than 1.4 screens is played through at 1.2 s a chapter (3.6 to 8 s in all), easing in and out at its ends. A stop more than 2.2 screens away is reached by a cross-fade, not a fast scroll. A frame the same as the one before is stored once.
+- **Words over the tour:** each stop's own heading, with its number ("02 / 05"); through a 3D story, the title of the chapter on screen, read from the page frame by frame (a chapter seen for less than 20 frames is folded into its neighbour). When the first stop's words are the opening line itself, the line shrinks into their place as the phone arrives, so it is not shown twice and the screen is not left without words between the two.
+- **The videos** are Remotion compositions (`src/`): `Hook` (the site's line, each word rising inside its own line, the last in the accent colour; then the first screen on a card that grows into the phone), `Tour` (the photographs in a plain phone, or in a browser window with the site's address that a slow camera moves around; in the tall formats the window is a little wider than the frame) and `EndCard` (centred in 16:9). Words are fitted to their box with the site's loaded font. One browser renders every video of a run.
+- **Output:** H.264, yuv420p in TV range, BT.709, 30 fps, no sound track; a PNG cover for each; `post.txt` (the site's title, description and address, to paste with a post); `video.json` (what was made). `--preview` renders only a few frames of each video (the cover, each stop, the closing card) as pictures, with a page to see them; how much quicker it is on this computer is in `verification.md`.
+- **Safe areas** (`src/formats.js`): in 9:16, our words stay 288 px from the top, 672 from the bottom and 192 from each side, and 300 from each side below y 840. That is the area TikTok, Reels and Shorts all leave clear by their ad guides and templates, as quoted on 21 Dec 2026 (no platform publishes one for ordinary posts). TikTok's right-to-left templates move its buttons to the left, so both sides are kept. WhatsApp Status uses the same area, scaled; the other formats' margins are this tool's own. While rendering, every frame measures each of our words where it shows (its text as tall as its lines, cut by whatever clips it), and a word outside the area stops the render.
+
+**Chosen here until the owner decides** (to be asked with this version's review):
+- A command (`node make.mjs`), not Remotion's Studio (in English, and it warns that no licence key is set), and not yet a Hebrew page of our own.
+- By default the combined style, in 9:16 and WhatsApp Status; `--formats all` makes all five.
+- Silent: the apps start videos muted, and no music has been chosen. The owner's own licensed music could be added later.
+
+**Licences** (D-058): Remotion 4.0.550 under its Free License, for companies of up to 3 people (the owner confirmed). The versions are pinned; Remotion 5.0 counts contractors too, so its licence is read again before upgrading. No licence key is set anywhere: with none, Remotion's renderer sends nothing (its telemetry page, read on 21 Dec 2026). `renderMediaOnWeb()`, which always reports, is not used. Remotion's FFmpeg is GPLv2 or later, and no Remotion licence covers codec patents. React is MIT; Playwright's library is Apache-2.0.
+
+**Considered and left out:**
+- **AI scripts, voice-overs and claims:** words that are not the site's would need a check this tool cannot make. Hebrew voices, and their licences, were not looked into.
+- **The concept videos' way, a full-page screenshot moved by a camera:** it freezes the 3D parts and entrances, and showed the 3D parts empty.
+- **Rendering in the browser** (`renderMediaOnWeb()`): it always sends telemetry.
+- **Later:** a real 3D device (a phone or laptop with light and reflections) and the product's Blender film as a scene of its own, both with the 3D studio; GIF or WebP for messages; a voice-over with captions; a reel of several sites.
+
+**Not done, and not tested:**
+- How each platform recompresses the videos, and their buttons over a real post: the safe area is taken from their guides. Real phones.
+- Sites with several pages: the tour shows the home page. Sites with many or very large photos.
+- The tool on macOS, and with a Node older than 26. It was run on Windows; the `video` job in GitHub Actions runs its tests on Linux.
