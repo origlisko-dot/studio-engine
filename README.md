@@ -100,6 +100,13 @@ v0.22 adds a page where the client writes their notes on the site (D-065):
 - חזרה לבונה: פותחים את הקישור, או מדביקים את ההודעה בשדה "התשובה של הלקוח". ההערות והתשובות של הלקוח נוספות לאתר כמו שהוא עכשיו, כפעולה אחת שאפשר לבטל. שום דבר אחר לא משתנה, ושליחה חוזרת של אותן הערות לא מוסיפה אף הערה פעמיים. לכל אתר יש מזהה משלו, כך שתשובה לאתר של לקוח אחד לא נוספת לאתר של לקוח אחר, גם כששניהם נבנו מאותה תבנית.
 - איפה דף הלקוח צריך להיות: בונה שפתוח במחשב הזה יוצר קישורים שנפתחים רק במחשב הזה, והוא אומר את זה. דף הלקוח פורסם ב-GitHub Pages, בכתובת https://origlisko-dot.github.io/studio-engine/client.html (הופעל באישור הבעלים ב-21 בדצמבר 2026). הבונה שבכתובת https://origlisko-dot.github.io/studio-engine/composer.html יוצר אליו קישורים מעצמו, ולבונה שפתוח במחשב הזה אפשר לתת את הכתובת הזו פעם אחת, תחת "קישור ללקוח".
 - תוקן: שינוי שנעשה ברגעים האחרונים לפני שלשונית הבונה נסגרה לא נשמר.
+v0.21 adds a full-screen photo lightbox and an expandable Questions & Answers section (D-063, D-064):
+- **Photo lightbox:** clicking any photo in a gallery or image section opens a native `<dialog>` viewer showing the whole, uncropped photo with its caption and counter. Keyboard navigation (`ArrowLeft`/`ArrowRight`, `Home`/`End`, `Escape`) follows the page's reading direction (LTR/RTL) and restores focus to the photo button on close. Static HTML without JavaScript stays plain without inert buttons.
+- **Questions & Answers (`faq`):** a new expandable accordion section built on native `<details>`/`<summary>` (up to 20 items). Works without JavaScript, supports all visual styles and RTL/Hebrew, and emits `schema.org/FAQPage` JSON-LD on export.
+
+בעברית: גרסה 0.21 מוסיפה תצוגת מסך מלא לתמונות ומקטע שאלות ותשובות נפתח:
+- תצוגת תמונות במסך מלא (Lightbox): לחיצה על כל תמונה בגלריה או במקטע תמונה פותחת חלון `<dialog>` עם התמונה המלאה בלי חיתוך, כיתוב ומונה. ניווט במקלדת (חצים, `Home`/`End`, `Escape`) מותאם לכיוון הקריאה (עברית RTL ואנגלית LTR) ומחזיר את הפוקוס לתמונה בסגירה. בלי JavaScript ה־HTML נשאר נקי בלי כפתורים ריקים.
+- שאלות ותשובות (`faq`): מקטע אקורדיון חדש מבוסס `<details>`/`<summary>` (עד 20 שאלות). עובד גם בלי JavaScript, מותאם לכל הסגנונות ולעברית, ומוציא נתונים מובנים מסוג `schema.org/FAQPage` בייצוא.
 
 v0.20 adds a focal point for photos, and a way to clear the photos kept in the browser (D-061, D-062):
 - **Focal point:** where a section crops a photo (the opening's photo across the top, and each gallery photo), the owner chooses what stays in view. A click or a tap on the photo, or two number fields from the keyboard. Frames show about what a phone and a computer keep.

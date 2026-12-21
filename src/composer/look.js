@@ -34,7 +34,7 @@ const NO_SPACE = new Set(['header', 'story']);
 const ALIGN = new Set(['text', 'quote', 'statement', 'features', 'counter', 'gallery', 'compare', 'cta', 'footer']);
 // Headings that can enter word by word (D-059): a plain h2 at the top of the section. The statement has its own
 // kinetic type, and the accessibility statement's heading stays plain.
-const TITLE = new Set(['text', 'features', 'specs', 'image', 'gallery', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'configurator']);
+const TITLE = new Set(['text', 'features', 'specs', 'faq', 'image', 'gallery', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'configurator']);
 // What can move with the scroll, by kind of section: photos in depth or zooming as they come into view, big
 // headings gliding. The opening photo is in view from the start, so it grows as the page scrolls on instead.
 const SCROLL = {

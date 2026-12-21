@@ -1,5 +1,25 @@
 # Verification
 
+## v0.21 (branch `v0.21`, PR #24)
+
+Run on 21 Dec 2026 (Asia/Jerusalem, UTC+2). Local: Linux, Playwright Chromium 159.0.8154.6 with SwiftShader software WebGL. CI: GitHub Actions `Studio smoke tests` (ubuntu-latest, headless Chromium, SwiftShader).
+
+| Run | Result |
+|---|---|
+| Local, `ONLY=images,focus,composer,motion,graphics` | **122/122** |
+| Local, `ONLY=lightbox,faq` (17 new browser checks + 7 static checks) | **24/24** |
+| Local screenshots (`/workspace/studio-engine-shots/v0.21/`: desktop 1440×900 LTR and mobile 390×844 Hebrew RTL for both lightbox and FAQ) | Visually inspected; caught and fixed a Unicode Bidi double-flip on `‹`/`›` arrows in RTL mobile lightbox, then re-captured and verified |
+| CI (pull_request), commit `a296089`, run [50689503069](https://github.com/origlisko-dot/studio-engine/actions/runs/50689503069) | **775/775** |
+| CI (push), commit `a296089`, run [50689477647](https://github.com/origlisko-dot/studio-engine/actions/runs/50689477647) | **775/775** |
+
+### Not verified (v0.21)
+- **Touchscreens:** pinch-to-zoom and swipe gestures inside the lightbox are not implemented; tapping a photo was only simulated with a mouse click in headless Chromium.
+- **Browsers:** headless Chromium only; Safari, Firefox, iOS Safari, and Android Chrome were not tested.
+- **Screen readers:** only DOM semantics (`<dialog aria-modal="true">`, `<details>`/`<summary>`, `aria-label`, `aria-live="polite"`, focus restoration, and keyboard navigation) were checked; no real screen reader was used.
+- **Hebrew:** the new Hebrew labels, lightbox announcements, and FAQ sample copy have not been proofread by a native speaker.
+- **Real GPU / real client photos:** tested with SwiftShader software GL and existing studio renders / synthetic PNGs.
+
+
 Only results actually observed are listed. Re-run with `python3 tests/smoke.py` (see README).
 
 ## v0.22 (branch `v0.22`)

@@ -5493,6 +5493,216 @@ def test_film(browser):
     ctx.close()
 
 
+
+def test_lightbox(browser):
+    """v0.21: full-screen photo lightbox for galleries and single photos, RTL keyboard nav and focus restore (D-063)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); })()")
+
+    # Add a single image section with a wide 1200x600 photo.
+    page.locator('#cx-add-type').select_option('image'); page.locator('#cx-add').click()
+    page.locator('#cx-editor input[type=file]').set_input_files(files=[{'name': 'wide.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 600, (180, 50, 40))}])
+    page.wait_for_function("(() => { const i = document.querySelector('#cx-site .cx-sec--image img.cx-img'); return !!i && i.complete && i.naturalWidth > 0; })()", timeout=30000)
+    page.locator('#cx-editor [data-copy=alt][data-lang=en]').fill('Wide workshop view')
+    page.locator('#cx-editor [data-copy=caption][data-lang=en]').fill('Main workshop floor')
+    page.wait_for_function("(document.querySelector('#cx-site .cx-sec--image .cx-pic__btn') || {}).getAttribute('aria-label') === 'View full photo: Wide workshop view'", timeout=10000)
+
+    # Clicking the single photo opens the lightbox without Prev/Next or counter; Escape restores focus.
+    page.locator('#cx-site .cx-sec--image .cx-pic__btn').click()
+    page.wait_for_function("!!document.querySelector('dialog.cx-lightbox[open]')", timeout=10000)
+    s1 = page.evaluate("""(() => { const d = document.querySelector('dialog.cx-lightbox');
+      return { open: d.open, modal: d.getAttribute('aria-modal'), label: d.getAttribute('aria-label'),
+        imgW: d.querySelector('.cx-lightbox__img').naturalWidth, cap: d.querySelector('.cx-lightbox__cap').textContent,
+        prevHidden: d.querySelector('.cx-lightbox__prev').hidden, nextHidden: d.querySelector('.cx-lightbox__next').hidden,
+        countHidden: d.querySelector('.cx-lightbox__count').hidden,
+        focusedClose: document.activeElement === d.querySelector('.cx-lightbox__close') }; })()""")
+    check('lightbox (single photo): opens native modal dialog with full image, caption, close button focused, and hides nav/counter',
+          s1['open'] and s1['modal'] == 'true' and s1['label'] == 'Photo viewer' and s1['imgW'] == 1200 and s1['cap'] == 'Main workshop floor'
+          and s1['prevHidden'] and s1['nextHidden'] and s1['countHidden'] and s1['focusedClose'], str(s1))
+    page.keyboard.press('Escape')
+    page.wait_for_function("!document.querySelector('dialog.cx-lightbox[open]')", timeout=10000)
+    restored1 = page.evaluate("document.activeElement === document.querySelector('#cx-site .cx-sec--image .cx-pic__btn')")
+    check('lightbox (single photo): Escape closes and restores focus to the photo button', restored1)
+
+    # Add a gallery with 2 distinct-aspect photos (wide 1200x600 and tall 600x1200) so uncropped view is measurable.
+    page.locator('#cx-add-type').select_option('gallery'); page.locator('#cx-add').click()
+    page.wait_for_function("document.querySelectorAll('#cx-editor [data-list=items] [data-item]').length === 3", timeout=10000)
+    page.locator('#cx-editor [data-list=items] [data-item="2"] [data-list-act=remove]').click()
+    page.wait_for_function("document.querySelectorAll('#cx-editor [data-list=items] [data-item]').length === 2", timeout=10000)
+    specs = [('wide-gal.png', 1200, 600, (200, 60, 40), 'Wide copper vessel', 'Wide view'),
+             ('tall-gal.png', 600, 1200, (40, 140, 200), 'Tall pressure valve', 'Tall close-up')]
+    for i, (fn, w, h, rgb, alt, cap) in enumerate(specs):
+        page.locator(f'#cx-editor [data-list=items] [data-item="{i}"] input[type=file]').set_input_files(files=[{'name': fn, 'mimeType': 'image/png', 'buffer': make_png(w, h, rgb)}])
+        page.wait_for_function(f"!!document.querySelector('#cx-editor [data-list=items] [data-item=\"{i}\"] .cx-imgfield__thumb:not([hidden])')", timeout=30000)
+        page.locator(f'#cx-editor [data-list=items] [data-item="{i}"] [data-item-field=alt]').fill(alt)
+        page.locator(f'#cx-editor [data-list=items] [data-item="{i}"] [data-item-field=caption]').fill(cap)
+    page.wait_for_function("(() => { const b = [...document.querySelectorAll('#cx-site .cx-gallery .cx-pic__btn')]; return b.length === 2 && b[1].getAttribute('aria-label') === 'View full photo: Tall pressure valve'; })()", timeout=30000)
+
+    # Open gallery photo 1, step with ArrowRight / ArrowLeft, verify uncropped aspect ratio and focus restore to photo 2.
+    page.locator('#cx-site .cx-gallery .cx-pic__btn').nth(0).click()
+    page.wait_for_function("!!document.querySelector('dialog.cx-lightbox[open]')", timeout=10000)
+    g1 = page.evaluate("""(() => { const d = document.querySelector('dialog.cx-lightbox'), im = d.querySelector('.cx-lightbox__img'), r = im.getBoundingClientRect();
+      return { count: d.querySelector('.cx-lightbox__count').textContent, alt: im.alt, cap: d.querySelector('.cx-lightbox__cap').textContent, ratio: +(r.width / r.height).toFixed(2) }; })()""")
+    page.keyboard.press('ArrowRight')
+    page.wait_for_function("document.querySelector('dialog.cx-lightbox .cx-lightbox__count').textContent === '2 / 2'", timeout=10000)
+    g2 = page.evaluate("""(() => { const d = document.querySelector('dialog.cx-lightbox'), im = d.querySelector('.cx-lightbox__img'), r = im.getBoundingClientRect();
+      return { count: d.querySelector('.cx-lightbox__count').textContent, alt: im.alt, cap: d.querySelector('.cx-lightbox__cap').textContent, ratio: +(r.width / r.height).toFixed(2),
+        live: d.querySelector('.cx-lightbox__sr').textContent }; })()""")
+    check('lightbox (gallery LTR): shows uncropped wide (2:1) and tall (1:2) photos, updates counter and aria-live on ArrowRight',
+          g1['count'] == '1 / 2' and g1['alt'] == 'Wide copper vessel' and abs(g1['ratio'] - 2.0) < 0.15
+          and g2['count'] == '2 / 2' and g2['alt'] == 'Tall pressure valve' and abs(g2['ratio'] - 0.5) < 0.15 and '2 of 2' in g2['live'], str([g1, g2]))
+    page.keyboard.press('Escape')
+    page.wait_for_function("!document.querySelector('dialog.cx-lightbox[open]')", timeout=10000)
+    restored2 = page.evaluate("document.activeElement === document.querySelectorAll('#cx-site .cx-gallery .cx-pic__btn')[1]")
+    check('lightbox (gallery): closing after stepping restores focus to the photo that was being viewed', restored2)
+
+    # Backdrop click closes the lightbox.
+    page.locator('#cx-site .cx-gallery .cx-pic__btn').nth(0).click()
+    page.wait_for_function("!!document.querySelector('dialog.cx-lightbox[open]')", timeout=10000)
+    page.mouse.click(8, 8)
+    page.wait_for_function("!document.querySelector('dialog.cx-lightbox[open]')", timeout=10000)
+    check('lightbox: clicking the dark backdrop closes the dialog', True)
+
+    # Let the Hebrew view share the gallery's photos (remove empty sample he.items) so RTL lightbox is tested on the same photos.
+    page.evaluate("(() => { const g = studioComposer.site.sections.find((s) => s.type === 'gallery'); if (g && g.copy && g.copy.he) delete g.copy.he.items; })()")
+    # Export the site, verify static HTML has no inert <button> on .cx-pic, and test exported LTR + Hebrew RTL keyboard nav.
+    with page.expect_download(timeout=30000) as dl_info:
+        page.locator('#cx-export').click()
+    dl = dl_info.value
+    zbytes = Path(dl.path()).read_bytes()
+    tmp = Path(tempfile.mkdtemp(prefix='studio-lb-'))
+    with zipfile.ZipFile(io.BytesIO(zbytes)) as zf:
+        zf.extractall(tmp)
+    site_root = tmp / 'studio-site'
+    raw_html = (site_root / 'index.html').read_text(encoding='utf-8')
+    check('lightbox export (static HTML): .cx-pic is a plain <div> without JS, no inert buttons',
+          '<div class="cx-pic">' in raw_html and 'cx-pic__btn' not in raw_html)
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(site_root), **k)
+        def log_message(self, *a): pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ex_url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    serrors = []
+    sctx, sp = new_page(browser, 1440, 900, serrors)
+    sp.goto(ex_url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=30000)
+    # Switch exported site to Hebrew (RTL) and test RTL arrow direction (ArrowLeft = next, ArrowRight = prev).
+    sp.locator('.cx-lang').click()
+    sp.wait_for_function("document.documentElement.dir === 'rtl'", timeout=10000)
+    sp.locator('.cx-gallery .cx-pic__btn').nth(0).click()
+    sp.wait_for_function("!!document.querySelector('dialog.cx-lightbox[open]')", timeout=10000)
+    sp.keyboard.press('ArrowLeft')
+    sp.wait_for_function("document.querySelector('dialog.cx-lightbox .cx-lightbox__count').textContent === '2 / 2'", timeout=10000)
+    rtl_next = sp.evaluate("""(() => { const d = document.querySelector('dialog.cx-lightbox');
+      return { dir: d.dir, lang: d.lang, label: d.getAttribute('aria-label'), close: d.querySelector('.cx-lightbox__close').getAttribute('aria-label'),
+        prev: d.querySelector('.cx-lightbox__prev').getAttribute('aria-label'), next: d.querySelector('.cx-lightbox__next').getAttribute('aria-label'),
+        count: d.querySelector('.cx-lightbox__count').textContent, live: d.querySelector('.cx-lightbox__sr').textContent }; })()""")
+    sp.keyboard.press('ArrowRight')
+    sp.wait_for_function("document.querySelector('dialog.cx-lightbox .cx-lightbox__count').textContent === '1 / 2'", timeout=10000)
+    rtl_prev = sp.evaluate("document.querySelector('dialog.cx-lightbox .cx-lightbox__count').textContent")
+    check('lightbox exported (Hebrew RTL): dir=rtl, Hebrew labels, ArrowLeft advances to 2 / 2, ArrowRight returns to 1 / 2',
+          rtl_next['dir'] == 'rtl' and rtl_next['lang'] == 'he' and rtl_next['label'] == 'תצוגת תמונה' and rtl_next['close'] == 'סגירה'
+          and rtl_next['prev'] == 'תמונה קודמת' and rtl_next['next'] == 'תמונה הבאה' and rtl_next['count'] == '2 / 2'
+          and '2 מתוך 2' in rtl_next['live'] and rtl_prev == '1 / 2', str([rtl_next, rtl_prev]))
+    check('lightbox exported: no console errors or failed requests', not serrors, str(serrors[:4]))
+    sctx.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    check('lightbox composer: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
+
+def test_faq(browser):
+    """v0.21: expandable Questions & answers section (<details>/<summary>), FAQPage JSON-LD and RTL layout (D-064)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); })()")
+
+    # Add an FAQ section from the composer and verify default sample items.
+    page.locator('#cx-add-type').select_option('faq'); page.locator('#cx-add').click()
+    page.wait_for_function("document.querySelectorAll('#cx-site .cx-sec--faq details.cx-faq__item').length === 3", timeout=10000)
+    init = page.evaluate("""(() => { const items = [...document.querySelectorAll('#cx-site .cx-sec--faq details.cx-faq__item')];
+      return { count: items.length, anyOpen: items.some((d) => d.open), h2: document.querySelector('#cx-site .cx-sec--faq h2').textContent,
+        hasTitleLook: !!document.querySelector('#cx-editor [data-look-key=title]') }; })()""")
+    check('faq: adds 3 closed <details> items with sample copy and supports heading-reveal look option',
+          init['count'] == 3 and not init['anyOpen'] and init['h2'] == 'Common questions (sample)' and init['hasTitleLook'], str(init))
+
+    # Clicking summary toggles <details> open and closed.
+    page.locator('#cx-site .cx-sec--faq summary.cx-faq__q').nth(0).click()
+    opened = page.evaluate("document.querySelectorAll('#cx-site .cx-sec--faq details.cx-faq__item')[0].open")
+    page.locator('#cx-site .cx-sec--faq summary.cx-faq__q').nth(0).click()
+    closed = page.evaluate("document.querySelectorAll('#cx-site .cx-sec--faq details.cx-faq__item')[0].open")
+    check('faq: clicking a question opens and closes its native <details> panel', opened and not closed, str([opened, closed]))
+
+    # Edit heading and first Q&A, verify live preview update and Undo.
+    page.locator('#cx-editor [data-copy=heading][data-lang=en]').fill('Delivery and warranty')
+    page.locator('#cx-editor [data-copy=body][data-lang=en]').fill('Clear answers before you order.')
+    page.locator('#cx-editor [data-list=items] [data-item="0"] [data-item-field=q]').fill('Where do you deliver?')
+    page.locator('#cx-editor [data-list=items] [data-item="0"] [data-item-field=a]').fill('We deliver across northern Israel.\n\nSame-day slots are confirmed by phone.')
+    page.wait_for_function("document.querySelector('#cx-site .cx-sec--faq summary.cx-faq__q').textContent.includes('Where do you deliver?')", timeout=10000)
+    paras = page.evaluate("document.querySelectorAll('#cx-site .cx-sec--faq details.cx-faq__item:first-child .cx-faq__a p').length")
+    check('faq: editing in the list editor updates the preview and splits blank lines into paragraphs', paras == 2, str(paras))
+
+    # Switch composer UI to Hebrew and check Hebrew labels for FAQ list fields.
+    page.locator('#dir').click()
+    page.wait_for_function("document.documentElement.dir === 'rtl'", timeout=10000)
+    he_ui = page.evaluate("""(() => { const opt = document.querySelector('#cx-add-type option[value=faq]');
+      const qLab = document.querySelector('#cx-editor [data-list=items] [data-item="0"] label');
+      return { opt: opt && opt.textContent, qLab: qLab && qLab.textContent }; })()""")
+    check('faq (Hebrew UI): section name and question field label are in Hebrew',
+          he_ui['opt'] == 'שאלות ותשובות' and 'שאלה' in (he_ui['qLab'] or ''), str(he_ui))
+    page.locator('#dir').click()
+    page.wait_for_function("document.documentElement.dir === 'ltr'", timeout=10000)
+
+    # Export and verify: static <details>/<summary>, schema.org FAQPage JSON-LD, keyboard Enter/Space, RTL mobile no overflow.
+    with page.expect_download(timeout=30000) as dl_info:
+        page.locator('#cx-export').click()
+    dl = dl_info.value
+    zbytes = Path(dl.path()).read_bytes()
+    tmp = Path(tempfile.mkdtemp(prefix='studio-faq-'))
+    with zipfile.ZipFile(io.BytesIO(zbytes)) as zf:
+        zf.extractall(tmp)
+    site_root = tmp / 'studio-site'
+    raw_html = (site_root / 'index.html').read_text(encoding='utf-8')
+    lds = [json.loads(m) for m in re.findall(r'<script type="application/ld\+json">(.*?)</script>', raw_html, re.S)]
+    faq_ld = next((d for d in lds if d.get('@type') == 'FAQPage'), None)
+    check('faq export: static HTML has <details class="cx-faq__item"> and valid schema.org FAQPage JSON-LD',
+          '<details class="cx-faq__item">' in raw_html and faq_ld is not None and len(faq_ld.get('mainEntity', [])) == 3
+          and faq_ld['mainEntity'][0]['name'] == 'Where do you deliver?' and 'northern Israel' in faq_ld['mainEntity'][0]['acceptedAnswer']['text'], str(faq_ld))
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(site_root), **k)
+        def log_message(self, *a): pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ex_url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    serrors = []
+    sctx, sp = new_page(browser, 390, 844, serrors)
+    sp.goto(ex_url); sp.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=30000)
+    sp.locator('.cx-sec--faq summary.cx-faq__q').nth(0).focus()
+    sp.keyboard.press('Enter')
+    kb_open = sp.evaluate("document.querySelectorAll('.cx-sec--faq details.cx-faq__item')[0].open")
+    sp.keyboard.press('Space')
+    kb_close = sp.evaluate("document.querySelectorAll('.cx-sec--faq details.cx-faq__item')[0].open")
+    sp.locator('.cx-lang').click()
+    sp.wait_for_function("document.documentElement.dir === 'rtl'", timeout=10000)
+    sp.locator('.cx-sec--faq summary.cx-faq__q').nth(0).click()
+    mob_rtl = sp.evaluate("({ dir: document.documentElement.dir, overflow: document.documentElement.scrollWidth > innerWidth + 1, open: document.querySelectorAll('.cx-sec--faq details.cx-faq__item')[0].open, q: document.querySelector('.cx-sec--faq summary.cx-faq__q').textContent })")
+    check('faq exported (mobile 390x844, keyboard + Hebrew RTL): Enter/Space toggle, RTL opens cleanly with no horizontal overflow',
+          kb_open and not kb_close and mob_rtl['dir'] == 'rtl' and not mob_rtl['overflow'] and mob_rtl['open'] and 'שאלה' in mob_rtl['q'], str([kb_open, kb_close, mob_rtl]))
+    check('faq exported: no console errors', not serrors, str(serrors[:4]))
+    sctx.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    check('faq composer: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -5514,7 +5724,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()
