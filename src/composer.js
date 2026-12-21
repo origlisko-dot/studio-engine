@@ -1909,7 +1909,7 @@ window.addEventListener('hashchange', async () => {
   applyReply(raw);
 });
 window.studioComposer = {
-  get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: buildExport, audit: runAudit, get lastAudit() { return lastAudit; },
+  get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, flushSave: saveNow, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: buildExport, audit: runAudit, get lastAudit() { return lastAudit; },
   get page() { return currentPage; }, showPage, addPage, removePage, movePage, goTo,
   saveProject: saveProjectFile, openFile, get fileState() { return fileMark; }, refreshStored: renderStored,
 };
