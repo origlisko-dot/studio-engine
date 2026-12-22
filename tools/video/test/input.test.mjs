@@ -1,6 +1,6 @@
 // What the tool reads: the export ZIP, the command line, the sample check, and the local server (D-066).
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,7 +11,7 @@ import { parseCli } from '../lib/args.mjs';
 import { findBrowser } from '../lib/browser.mjs';
 import { SAMPLE_RE, sampleParts } from '../lib/sample.mjs';
 import { serve } from '../lib/serve.mjs';
-import { entryPath, nameOf, openSite } from '../lib/site.mjs';
+import { entryPath, nameOf, newestExport, openSite, siteTitle } from '../lib/site.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -44,6 +44,15 @@ test('the files are named after the ZIP, or after the site when the ZIP has the 
   assert.equal(nameOf('/x/studio-site.zip', 'Aux. Power'), 'site-Aux.-Power');
 });
 
+test('the site\'s title, in its own language, from the title site.json keeps per language (or an older single one)', () => {
+  assert.equal(siteTitle({ lang: 'he', title: { en: 'Bloom', he: 'בלום' } }), 'בלום');
+  assert.equal(siteTitle({ lang: 'en', title: { en: 'Bloom', he: 'בלום' } }), 'Bloom');
+  assert.equal(siteTitle({ lang: 'he', title: { en: 'Bloom', he: ' ' } }), 'Bloom');
+  assert.equal(siteTitle({ title: { fr: 'Fleur' } }), 'Fleur');
+  assert.equal(siteTitle({ title: 'Bloom' }), 'Bloom');
+  for (const s of [{}, { title: {} }, { title: 7 }, null]) assert.equal(siteTitle(s), '');
+});
+
 test('an export ZIP opens into the work folder; one with an unsafe path unpacks nothing', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'form-video-'));
   try {
@@ -58,6 +67,10 @@ test('an export ZIP opens into the work folder; one with an unsafe path unpacks 
     const exported = join(dir, 'studio-site.zip');
     await writeFile(exported, zipFiles([{ name: 'studio-site/index.html', data: '<!doctype html>' }, { name: 'studio-site/site.json', data: '{"title":"Bloom Studio","sections":[]}' }]));
     assert.equal((await openSite(exported, join(dir, 'work'))).work, join(dir, 'work', 'Bloom-Studio'));
+    // The composer keeps a title per language: the site's own language names it.
+    const hebrew = join(dir, 'studio-site (3).zip');
+    await writeFile(hebrew, zipFiles([{ name: 'studio-site/index.html', data: '<!doctype html>' }, { name: 'studio-site/site.json', data: '{"lang":"he","title":{"en":"Bloom","he":"בלום — סטודיו"},"sections":[]}' }]));
+    assert.equal((await openSite(hebrew, join(dir, 'work'))).name, 'בלום-סטודיו');
     const bad = join(dir, 'bad.zip');
     await writeFile(bad, zipFiles([{ name: 'index.html', data: 'x' }, { name: '../escape.txt', data: 'x' }]));
     await assert.rejects(openSite(bad, join(dir, 'work2')), /unsafe path/);
@@ -91,14 +104,46 @@ test('an unpacked folder is used where it is, and any file changed in it makes i
 
 test('the command line: defaults, lists, "all", and clear refusals', () => {
   const o = parseCli(['site.zip']);
-  assert.deepEqual([o.input, o.styles, o.formats, o.stops, o.maxStops, o.seconds, o.hooks, o.sample, o.scale], ['site.zip', ['combined'], ['9x16', 'status'], [], 5, 2, 1, false, 1]);
+  // All five formats unless asked otherwise: the owner's choice of 21 Dec 2026.
+  assert.deepEqual([o.input, o.styles, o.formats, o.stops, o.maxStops, o.seconds, o.hooks, o.sample, o.scale, o.studio],
+    ['site.zip', ['combined'], ['9x16', 'status', '4x5', '1x1', '16x9'], [], 5, 2, 1, false, 1, false]);
   assert.deepEqual(parseCli(['s', '--style', 'all', '--formats', '1x1,16x9,1x1']).styles, ['combined', 'phone', 'camera', 'kinetic']);
   assert.deepEqual(parseCli(['s', '--formats', '1x1,16x9,1x1']).formats, ['1x1', '16x9']);
   assert.deepEqual(parseCli(['s', '--stops', 'hero3d, cta']).stops, ['hero3d', 'cta']);
   assert.throws(() => parseCli(['s', '--style', 'spin']), /--style: "spin" is not one of/);
   assert.throws(() => parseCli(['s', '--seconds', '30']), /--seconds must be a number from 1.2 to 6/);
-  assert.throws(() => parseCli([]), /Give one site/);
+  assert.throws(() => parseCli(['a.zip', 'b.zip']), /Give one site/);
+  // No site: make.mjs takes the newest export in Downloads.
+  assert.equal(parseCli([]).input, '');
   assert.deepEqual(parseCli(['--help']), { help: true });
+});
+
+test('the command line for the Studio: every style in every format, and nothing that only rendering here uses', () => {
+  const s = parseCli(['site.zip', '--studio']);
+  assert.deepEqual([s.studio, s.open, s.styles, s.formats.length], [true, true, ['combined', 'phone', 'camera', 'kinetic'], 5]);
+  assert.deepEqual(parseCli(['--studio', '--style', 'kinetic', '--formats', '9x16']).styles, ['kinetic']);
+  assert.equal(parseCli(['--studio', '--no-open']).open, false);
+  assert.throws(() => parseCli(['--studio', '--preview']), /do not go together/);
+  for (const flag of [['--out', 'x'], ['--scale', '0.5'], ['--concurrency', '2']]) assert.throws(() => parseCli(['--studio', ...flag]), /Render dialog/);
+  assert.throws(() => parseCli(['s', '--no-open']), /goes with --studio/);
+});
+
+test('with no site given, the newest export in the folder: studio-site.zip or a numbered one, and nothing else', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'form-video-'));
+  try {
+    assert.equal(await newestExport(dir), null);
+    assert.equal(await newestExport(join(dir, 'missing')), null);
+    const at = (name, minutes) => writeFile(join(dir, name), 'x').then(() => utimes(join(dir, name), new Date(), new Date(Date.now() - minutes * 60000)));
+    await at('studio-site.zip', 30);
+    await at('studio-site (2).ZIP', 10);
+    await at('studio-site (3).txt', 1);
+    await at('other.zip', 1);
+    await at('studio-site-old.zip', 1);
+    await mkdir(join(dir, 'studio-site (4).zip'));
+    assert.equal(await newestExport(dir), join(dir, 'studio-site (2).ZIP'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('the browser: a given path must exist; none found says how to get one', () => {

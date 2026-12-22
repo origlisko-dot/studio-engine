@@ -11,9 +11,9 @@ export const bundleVideos = (root, onProgress = () => {}) => bundle({ entryPoint
 /** One browser for every render of a run; otherwise each render starts its own. Close it with `.close({silent: true})`. */
 export const openRenderer = (browserExecutable) => openBrowser('chrome', { browserExecutable, chromeMode: 'headless-shell', logLevel: 'error' });
 
-/** One composition with its size and length worked out from `props`. */
+/** A video's composition (named by its props, src/index.jsx), with its size and length worked out from them. */
 export const composition = (serveUrl, props, browserExecutable, renderer) =>
-  selectComposition({ serveUrl, id: 'Promo', inputProps: props, browserExecutable, puppeteerInstance: renderer, logLevel: 'error' });
+  selectComposition({ serveUrl, id: props.id || 'Promo', inputProps: props, browserExecutable, puppeteerInstance: renderer, logLevel: 'error' });
 
 /** Render one MP4. `scale` < 1 makes a smaller draft; `concurrency` how many frames at once. */
 export async function renderVideo({ serveUrl, comp, props, out, browserExecutable, renderer, concurrency = null, scale = 1, onProgress = () => {} }) {

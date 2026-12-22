@@ -1,17 +1,22 @@
 // End to end (D-066): the demo template exported by the composer itself, photographed and rendered at a quarter of
-// the size, and every file checked with Remotion's own ffprobe and ffmpeg. Slow (minutes), so it runs only when
+// the size, and every file checked with Remotion's own ffprobe and ffmpeg; then Remotion's Studio as make.mjs opens
+// it, driven like a person would, rendering one video at full size. Slow (minutes), so it runs only when
 // FORM_VIDEO_E2E=1, after `npm ci`; its modules are loaded then, so the other tests need no install.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { get } from 'node:http';
+import { connect } from 'node:net';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { parseCli } from '../lib/args.mjs';
 import { serve } from '../lib/serve.mjs';
 import { FORMATS, safeArea } from '../src/formats.js';
+import { scenes } from '../src/timeline.js';
 
 const run = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = join(HERE, '..'), REPO = join(ROOT, '..', '..');
@@ -22,6 +27,40 @@ const said = [];
 
 /** ffprobe or ffmpeg from Remotion's compositor, through Remotion's command line. */
 const remotion = (args) => run(process.execPath, [join(ROOT, 'node_modules', '@remotion', 'cli', 'remotion-cli.js'), ...args], { cwd: ROOT, maxBuffer: 64 * 2 ** 20, encoding: 'buffer' });
+
+/** A video file's streams and length, by ffprobe. */
+async function probe(file) {
+  const { stdout } = await remotion(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]);
+  return JSON.parse(stdout.toString('utf8'));
+}
+
+/** Asserts what every video is: H.264, yuv420p in TV range, BT.709, 30 fps, `w` x `h`, `frames` long, no sound. */
+function assertVideo(info, { w, h, frames }, what) {
+  const streams = info.streams.filter((s) => s.codec_type === 'video');
+  assert.equal(streams.length, 1, what);
+  assert.equal(info.streams.filter((s) => s.codec_type === 'audio').length, 0, `${what}: no sound track`);
+  const s = streams[0];
+  assert.deepEqual([s.codec_name, s.pix_fmt, s.color_range, s.color_space, s.color_transfer, s.color_primaries, s.width, s.height, s.r_frame_rate],
+    ['h264', 'yuv420p', 'tv', 'bt709', 'bt709', 'bt709', w, h, '30/1'], what);
+  assert.ok(Math.abs(Number(info.format.duration) - frames / 30) < 0.1, `${what}: ${info.format.duration} s for ${frames} frames`);
+}
+
+/**
+ * How much of the "Sample content" label's place, at `t` seconds, is the label's yellow: the top of the safe area,
+ * at its right edge on a Hebrew page. In even pixels, as FFmpeg crops yuv420p video only there.
+ */
+async function labelShare(file, format, scale, t) {
+  const s = safeArea(format), W = FORMATS[format].w, k = Math.min(W, FORMATS[format].h) / 1080;
+  const even = (n) => 2 * Math.round((n * scale) / 2);
+  const box = { x: even(W - s.right - 150 * k), y: even(s.top + 8 * k), w: even(150 * k), h: even(44 * k) };
+  // Remotion's FFmpeg has no rawvideo muxer: the raw frame goes out through image2pipe.
+  const { stdout } = await remotion(['ffmpeg', '-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1',
+    '-vf', `crop=${box.w}:${box.h}:${box.x}:${box.y}`, '-f', 'image2pipe', '-c:v', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  assert.equal(stdout.length, box.w * box.h * 3, `${file} at ${t.toFixed(2)} s: one frame of the label's place`);
+  let yellow = 0;
+  for (let i = 0; i + 2 < stdout.length; i += 3) if (stdout[i] > 200 && stdout[i + 1] > 165 && stdout[i + 2] < 140) yellow++;
+  return yellow / (stdout.length / 3);
+}
 
 before(async () => {
   if (skip) return;
@@ -57,7 +96,7 @@ before(async () => {
 
 after(async () => {
   if (tmp) await rm(tmp, { recursive: true, force: true });
-  if (!skip) await rm(join(ROOT, '.work', NAME), { recursive: true, force: true });
+  if (!skip) for (const d of [join(ROOT, '.work', NAME), join(ROOT, 'out', NAME)]) await rm(d, { recursive: true, force: true });
 });
 
 test('a site with sample copy is refused without --sample, and says what to do', { skip }, () => {
@@ -84,34 +123,14 @@ test('every style and format asked for was made, with a cover, and the summary s
 });
 
 test('each video is H.264, yuv420p in TV range, BT.709, 30 fps, as long as its frames, with no sound track', { skip }, async () => {
-  for (const v of summary.videos) {
-    const { stdout } = await remotion(['ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', join(tmp, 'out', v.file)]);
-    const info = JSON.parse(stdout.toString('utf8'));
-    const streams = info.streams.filter((s) => s.codec_type === 'video');
-    assert.equal(streams.length, 1, v.file);
-    assert.equal(info.streams.filter((s) => s.codec_type === 'audio').length, 0, `${v.file}: no sound track`);
-    const s = streams[0];
-    assert.deepEqual([s.codec_name, s.pix_fmt, s.color_range, s.color_space, s.color_transfer, s.color_primaries, s.width, s.height, s.r_frame_rate],
-      ['h264', 'yuv420p', 'tv', 'bt709', 'bt709', 'bt709', v.width, v.height, '30/1'], v.file);
-    assert.ok(Math.abs(Number(info.format.duration) - v.frames / 30) < 0.1, `${v.file}: ${info.format.duration} s for ${v.frames} frames`);
-  }
+  for (const v of summary.videos) assertVideo(await probe(join(tmp, 'out', v.file)), { w: v.width, h: v.height, frames: v.frames }, v.file);
 });
 
 test('the "Sample content" label is on the first, middle and last frame of each sample video, on the reading side', { skip }, async () => {
   for (const v of summary.videos) {
-    // The label's place: the top of the safe area, at its right edge on a Hebrew page. In even pixels, as FFmpeg
-    // crops yuv420p video only there.
-    const s = safeArea(v.format), W = FORMATS[v.format].w, k = Math.min(W, FORMATS[v.format].h) / 1080;
-    const even = (n) => 2 * Math.round((n * SCALE) / 2);
-    const box = { x: even(W - s.right - 150 * k), y: even(s.top + 8 * k), w: even(150 * k), h: even(44 * k) };
     for (const t of [0.05, v.seconds / 2, v.seconds - 0.1]) {
-      // Remotion's FFmpeg has no rawvideo muxer: the raw frame goes out through image2pipe.
-      const { stdout } = await remotion(['ffmpeg', '-v', 'error', '-ss', String(t), '-i', join(tmp, 'out', v.file), '-frames:v', '1',
-        '-vf', `crop=${box.w}:${box.h}:${box.x}:${box.y}`, '-f', 'image2pipe', '-c:v', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
-      assert.equal(stdout.length, box.w * box.h * 3, `${v.file} at ${t.toFixed(2)} s: one frame of the label's place`);
-      let yellow = 0;
-      for (let i = 0; i + 2 < stdout.length; i += 3) if (stdout[i] > 200 && stdout[i + 1] > 165 && stdout[i + 2] < 140) yellow++;
-      assert.ok(yellow / (stdout.length / 3) > 0.3, `${v.file} at ${t.toFixed(2)} s: ${Math.round((100 * yellow) / (stdout.length / 3))}% of the label's place is its yellow`);
+      const share = await labelShare(join(tmp, 'out', v.file), v.format, SCALE, t);
+      assert.ok(share > 0.3, `${v.file} at ${t.toFixed(2)} s: ${Math.round(100 * share)}% of the label's place is its yellow`);
     }
   }
 });
@@ -131,4 +150,84 @@ test('a quick look (--preview) uses the photographs already made, and shows a fe
       assert.ok(html.includes(`src="${encodeURIComponent(s.file)}"`), `${s.file} is on the page`);
     }
   }
+});
+
+test('Remotion\'s Studio: this computer only, the videos by style, and its Render makes the video make.mjs makes, where make.mjs puts it', { skip, timeout: 30 * 60000 }, async () => {
+  const { chromium } = await import('playwright-core');
+  const { findBrowser, BROWSER_ARGS } = await import('../lib/browser.mjs');
+  const id = 'kinetic-9x16', out = `out/${NAME}/${NAME}-${id}.mp4`;
+  // As a person would start it, with the photographs made above.
+  const child = spawn(process.execPath, [join(ROOT, 'make.mjs'), zip, '--studio', '--no-open', '--sample', '--style', 'kinetic,camera', '--formats', '9x16', '--seconds', '1.2', '--max-stops', '3'],
+    { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+  let log = '';
+  child.stdout.on('data', (d) => { log += d; });
+  child.stderr.on('data', (d) => { log += d; });
+  const text = () => log.replace(/\x1b\[[0-9;]*m/g, '');
+  const until = async (re, minutes) => {
+    for (const t0 = Date.now(); ; await sleep(500)) {
+      const m = re.exec(text());
+      if (m) return m;
+      if (child.exitCode !== null || Date.now() - t0 > minutes * 60000) throw new Error(`No ${re} from the Studio:\n${text().slice(-3000)}`);
+    }
+  };
+  const browser = await chromium.launch({ executablePath: findBrowser().path, args: BROWSER_ARGS });
+  const asked = new Set();
+  let ended = false;
+  try {
+    const port = Number((await until(/Local: http:\/\/localhost:(\d+)/, 10))[1]);
+    await until(/Built in/, 5);
+    assert.match(text(), /Using the photographs made earlier/);
+    // Not from this computer's other addresses, and not by another name.
+    for (const a of Object.values(networkInterfaces()).flat().filter((x) => x && !x.internal && x.family === 'IPv4')) {
+      const r = await new Promise((ok) => {
+        const s = connect(port, a.address);
+        s.setTimeout(5000, () => { s.destroy(); ok('no answer'); });
+        s.on('connect', () => { s.destroy(); ok('connected'); }).on('error', (e) => ok(e.code));
+      });
+      assert.notEqual(r, 'connected', `the Studio answered on ${a.address}:${port}`);
+    }
+    const byName = await new Promise((ok, fail) => get({ host: '127.0.0.1', port, path: '/', headers: { host: `example.com:${port}` } }, (r) => { r.resume(); ok(r.statusCode); }).on('error', fail));
+    assert.equal(byName, 403);
+
+    const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+    page.on('request', (r) => { const u = new URL(r.url()); if (!['localhost', '127.0.0.1'].includes(u.hostname)) asked.add(u.hostname); });
+    await page.goto(`http://localhost:${port}/${id}`, { timeout: 180000 });
+    await page.waitForFunction(() => !!window.remotion_renderDefaults, null, { timeout: 180000 });
+    // A folder per style, and in it a video per format: the one open, and the other once its folder is opened.
+    for (const t of ['kinetic', 'camera', id]) await page.getByText(t, { exact: true }).first().waitFor({ timeout: 120000 });
+    await page.getByText('camera', { exact: true }).first().click();
+    await page.getByText('camera-9x16', { exact: true }).first().waitFor({ timeout: 30000 });
+    const d = await page.evaluate(() => window.remotion_renderDefaults);
+    assert.deepEqual([d.codec, d.crf, d.pixelFormat, d.colorSpace, d.muted, d.jpegQuality, d.publicLicenseKey], ['h264', 18, 'yuv420p', 'bt709', true, 92, null]);
+    await page.waitForTimeout(2000);
+    // R opens the Render dialog; Ctrl+Enter is its "Render video".
+    await page.keyboard.press('r');
+    await page.getByText('Render video').first().waitFor({ timeout: 60000 });
+    const fields = await page.locator('input').evaluateAll((els) => els.map((e) => e.value));
+    assert.ok(fields.includes(out), `the file's name in the dialog: ${fields.filter((v) => v.endsWith('.mp4')).join(', ')}`);
+    await page.keyboard.press('Control+Enter');
+    await until(new RegExp(`\\+\\s+${out.replace(/[.]/g, '\\.')}`), 20);
+    await until(/Done in \d+ ?ms/, 2);
+  } finally {
+    await browser.close();
+    // Closed as Ctrl+C closes it: make.mjs waits for the Studio, then stops serving the photographs. Windows cannot
+    // send Ctrl+C to another console's processes, so there they are ended.
+    if (process.platform === 'win32') await run('taskkill', ['/pid', String(child.pid), '/T', '/F']).catch(() => {});
+    else try { process.kill(-child.pid, 'SIGINT'); } catch { /* gone already */ }
+    // The wait does not hold the test run open once the Studio has ended (it did, for a minute, in CI).
+    ended = await Promise.race([new Promise((ok) => (child.exitCode !== null ? ok(true) : child.once('exit', () => ok(true)))), sleep(60000, false, { ref: false })]);
+    if (!ended && process.platform !== 'win32') try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ }
+  }
+  assert.ok(ended, 'the Studio ended');
+  if (process.platform !== 'win32') assert.match(text(), /The Studio is closed/);
+  assert.deepEqual([...asked].filter((h) => h !== 'bugs.remotion.dev'), [], 'the Studio page asked no other host (but Remotion\'s list of known bugs)');
+  // The video: as make.mjs makes it, the same length as make.mjs's, and labelled as sample content.
+  const { videos } = JSON.parse(await readFile(join(ROOT, '.work', NAME, 'studio.json'), 'utf8'));
+  const props = videos.find((v) => v.id === id).props, file = join(ROOT, ...out.split('/'));
+  const frames = scenes(props).total;
+  assert.equal(frames, summary.videos.find((v) => v.style === 'kinetic' && v.format === '9x16').frames);
+  assertVideo(await probe(file), { w: 1080, h: 1920, frames }, out);
+  assert.match((await readFile(file)).subarray(0, 200000).toString('latin1'), /crf=18\.0/, 'encoded at CRF 18');
+  for (const t of [0.05, frames / 60]) assert.ok(await labelShare(file, '9x16', 1, t) > 0.3, `the sample label at ${t} s`);
+  assert.match(await readFile(join(ROOT, 'out', NAME, 'post.txt'), 'utf8'), /לדוגמה/);
 });

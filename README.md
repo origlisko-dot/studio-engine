@@ -92,12 +92,25 @@ This needs Blender 4.x (tested with 4.5 LTS, CPU); `build_film.py` was made and 
 cd tools/video
 npm ci
 npx playwright-core install chromium-headless-shell
+node make.mjs path/to/studio-site.zip --studio      # in Remotion's Studio, to watch and render (Windows: double-click studio.cmd)
 node make.mjs path/to/studio-site.zip --preview     # a quick look: a few frames of each video, as pictures
-node make.mjs path/to/studio-site.zip               # the videos
+node make.mjs path/to/studio-site.zip               # the videos, in all five formats
 ```
-It was tested with Node 26 only. `tools/video/README.md` explains the styles, formats and options, and the licences (Remotion's Free License covers companies of up to 3 people; no licence key is set, so its renderer sends nothing).
+It was tested with Node 26 only. `tools/video/README.md` explains the styles, formats and options, the Studio (with a how-to in Hebrew), and the licences (Remotion's Free License covers companies of up to 3 people; no licence key is set, so its renderer sends nothing).
 
 ## Status / limitations
+v0.23.1 follows the owner's choices for the promo videos (D-067). Only `tools/video/` changes; the composer and the sites it exports do not.
+- **In Remotion's Studio:** double-click `tools/video/studio.cmd`, or run `node make.mjs <site> --studio`. The Studio opens in the browser with every video of the site, by style and format. There you watch each one and render it on this computer, with the tool's own settings and file names. `tools/video/README.md` has a how-to in Hebrew.
+- **Kept to this computer:** Remotion's Studio listens on the whole network; here it answers this computer only. Web pages cannot send it a licence key, and the tool stops if the Studio has updated Remotion.
+- **All five formats** by default, and **silent**, as the owner chose.
+- **A fix:** in v0.23 every export was named "object-Object", so each site's videos replaced the last site's. They are now named after the site's title.
+
+בעברית: גרסה 0.23.1 מיישמת את מה שהבעלים בחר לסרטוני הקידום. רק הכלי שב-`tools/video/` משתנה, ולא הבונה או האתרים שהוא מייצא:
+- ב-Remotion Studio: לחיצה כפולה על `tools/video/studio.cmd`, או `node make.mjs <האתר> --studio`. ה-Studio נפתח בדפדפן עם כל הסרטונים של האתר, לפי סגנון ופורמט. שם צופים בכל סרטון ויוצרים אותו במחשב הזה, בהגדרות ובשמות של הכלי. ב-`tools/video/README.md` יש הוראות בעברית.
+- רק במחשב הזה: ה-Studio של Remotion פתוח לכל הרשת, וכאן הוא עונה רק למחשב הזה. אתרים לא יכולים לשלוח לו מפתח רישיון, והכלי עוצר אם ה-Studio עדכן את Remotion.
+- כל חמשת הפורמטים כברירת מחדל, ובלי קול, כמו שהבעלים בחר.
+- תיקון: בגרסה 0.23 כל ייצוא קיבל את השם "object-Object", ולכן הסרטונים של כל אתר החליפו את אלה של האתר הקודם. עכשיו השם הוא הכותרת של האתר.
+
 v0.23 adds promo videos of a finished site (D-066), made on this computer by a tool beside the composer (`tools/video/`):
 - **From the site itself:** export the site, and the tool makes short videos of it: an opening line of the site's own words, word by word; a tour of the site in a phone, or of its computer layout in a browser window that a slow camera moves around; and a closing card with the business's name, its call to action and how to reach it. Nothing on screen is written for the video, and a detail the site does not give is left out.
 - **The site moves as it does for a visitor:** it is photographed frame by frame at the video's own pace, so the 3D, the scroll film and the entrances play, not frozen. The tour stops at the site's most telling parts, each with its own heading, and plays a 3D story through, chapter by chapter.

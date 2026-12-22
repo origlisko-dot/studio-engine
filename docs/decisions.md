@@ -898,10 +898,10 @@ The owner asked (19 Dec 2026) for Remotion, to promote a site once it is finishe
 - **Output:** H.264, yuv420p in TV range, BT.709, 30 fps, no sound track; a PNG cover for each; `post.txt` (the site's title, description and address, to paste with a post); `video.json` (what was made). `--preview` renders only a few frames of each video (the cover, each stop, the closing card) as pictures, with a page to see them; how much quicker it is on this computer is in `verification.md`.
 - **Safe areas** (`src/formats.js`): in 9:16, our words stay 288 px from the top, 672 from the bottom and 192 from each side, and 300 from each side below y 840. That is the area TikTok, Reels and Shorts all leave clear by their ad guides and templates, as quoted on 21 Dec 2026 (no platform publishes one for ordinary posts). TikTok's right-to-left templates move its buttons to the left, so both sides are kept. WhatsApp Status uses the same area, scaled; the other formats' margins are this tool's own. While rendering, every frame measures each of our words where it shows (its text as tall as its lines, cut by whatever clips it), and a word outside the area stops the render.
 
-**Chosen here until the owner decides** (to be asked with this version's review):
-- A command (`node make.mjs`), not Remotion's Studio (in English, and it warns that no licence key is set), and not yet a Hebrew page of our own.
-- By default the combined style, in 9:16 and WhatsApp Status; `--formats all` makes all five.
-- Silent: the apps start videos muted, and no music has been chosen. The owner's own licensed music could be added later.
+**Chosen here until the owner decides** (to be asked with this version's review), and since decided (D-067):
+- A command (`node make.mjs`), not Remotion's Studio (in English, and it warns that no licence key is set), and not yet a Hebrew page of our own. The owner chose the Studio.
+- By default the combined style, in 9:16 and WhatsApp Status; `--formats all` makes all five. The owner chose all five.
+- Silent: the apps start videos muted, and no music has been chosen. The owner's own licensed music could be added later. The owner chose silent.
 
 **Licences** (D-058): Remotion 4.0.550 under its Free License, for companies of up to 3 people (the owner confirmed). The versions are pinned; Remotion 5.0 counts contractors too, so its licence is read again before upgrading. No licence key is set anywhere: with none, Remotion's renderer sends nothing (its telemetry page, read on 21 Dec 2026). `renderMediaOnWeb()`, which always reports, is not used. Remotion's FFmpeg is GPLv2 or later, and no Remotion licence covers codec patents. React is MIT; Playwright's library is Apache-2.0.
 
@@ -915,3 +915,38 @@ The owner asked (19 Dec 2026) for Remotion, to promote a site once it is finishe
 - How each platform recompresses the videos, and their buttons over a real post: the safe area is taken from their guides. Real phones.
 - Sites with several pages: the tour shows the home page. Sites with many or very large photos.
 - The tool on macOS, and with a Node older than 26. It was run on Windows; the `video` job in GitHub Actions runs its tests on Linux.
+
+## D-067 - The videos in Remotion's Studio, in all five formats, silent (v0.23.1)
+On 21 Dec 2026 the owner answered the three questions D-066 left open: the tool is used through Remotion's Studio, it makes all five formats unless asked otherwise, and the videos stay silent.
+
+**The Studio** (`node make.mjs --studio`, or `tools/video/studio.cmd`):
+- It shows every video of the site, each a composition of its own, in a folder per style: one per format, and one per opening line with `--hooks`. Until now the Studio showed only "Nothing to show yet", as the videos' props came from `make.mjs` alone.
+- `make.mjs` photographs the site as before, or takes the photographs kept, writes every video's props into one file and starts the Studio with it; it serves the photographs on 127.0.0.1 until the Studio is closed.
+- Its Render dialog starts with what the command renders (H.264 in yuv420p, BT.709, CRF 18, JPEG frames at 92, no sound) and with the file's name the command gives, in `out/<site>/`. Each video's props name its composition, so a render the Studio starts, which gets that one video's props, finds the same composition; the command renders the same compositions.
+- It renders with Chrome Headless Shell, as the command does (`--browser-executable`). A second launch starts a Studio of its own (`--force-new`) rather than showing the one already open for another site. Its "Ask AI" is off.
+- `studio.cmd` starts it with a double-click: the newest `studio-site*.zip` in Downloads, or a ZIP or folder dropped on it. The command, given no site, takes the same.
+
+**Kept to this computer.** Read in Remotion 4.0.550's code:
+- **The network:** the Studio listens on every network interface (`0.0.0.0` or `::`), so a device on the same network could open it, and render, install packages or update Remotion through it. A module loaded into its process before it starts (`lib/guard.mjs`, with `node --import`) makes every server there that would listen on every interface listen on 127.0.0.1. Those servers answer only to `localhost`, `127.0.0.1` or `[::1]`, against a web page that points another name at this computer (the Studio's other calls compare the page's origin with that name, so this closes them too).
+- **Web pages:** the guard refuses them the Studio protocol (`/api/studio-protocol`), through which any https site may send the Studio a licence key or an element to install. The Studio's own page may still use it.
+- **No licence key:** the Studio saves its settings, a key among them, into a Remotion config file, and the tool has none (a test checks). With no key, the Studio's own Render sends no usage event: its code checks for a key first.
+- **Client-side render:** the Studio's "Client-side render" (`renderMediaOnWeb()`) always sends one. It cannot be taken out of the Studio without changing Remotion's code, so the tool, the Hebrew how-to and the README say not to choose it.
+- **What it asks when it opens:** npm, for Remotion's newest version (from Node), and bugs.remotion.dev, for known bugs in 4.0.550 (from the browser). Neither carries anything of the site.
+- **Updates:** it offers to update Remotion with one click. The tool now stops when another Remotion is installed (`lib/remotion.mjs`), as another version's licence has to be read first, and says how to go back.
+
+**Defaults:** the command makes all five formats; the Studio shows all four styles. The command's default style stays `combined`, the one with all three parts.
+
+**Silent:** no music. The owner's own licensed music could be added later.
+
+**A fault of v0.23, fixed here:** the composer keeps a site's title per language (`{en, he}`), and v0.23 named the files after the whole object, so every export called `studio-site.zip` became "object-Object" and each site's videos replaced the last site's. The files are now named after the title in the site's own language.
+
+**Versions:** the tool is 0.23.1 (`tools/video/package.json`). The composer and the sites it exports do not change, so they still say 0.23.
+
+**Considered and left out:**
+- **A Hebrew page of our own instead of the Studio:** the owner chose the Studio. It is in English, so `tools/video/README.md` has a how-to in Hebrew.
+- **Taking "Client-side render" out of the Studio, or blocking remotion.pro:** that means changing Remotion's code or the computer's network settings.
+
+**Not done, and not tested:**
+- Covers and `video.json` from the Studio: they come from the command; the Studio writes `post.txt` when it opens.
+- `studio.cmd` from Explorer, double-clicked or with a file dropped on it: it was run from a terminal. Ctrl+C on Windows: the tests end the Studio there by stopping its processes.
+- The Studio in a browser other than Chromium.

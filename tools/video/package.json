@@ -1,12 +1,12 @@
 {
   "name": "form-video",
   "private": true,
-  "version": "0.23.0",
+  "version": "0.23.1",
   "description": "Promo videos of a site exported by the FORM composer (D-066). It runs on this computer; nothing is uploaded.",
   "type": "module",
   "scripts": {
     "make": "node make.mjs",
-    "studio": "remotion studio src/index.jsx",
+    "studio": "node make.mjs --studio",
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
