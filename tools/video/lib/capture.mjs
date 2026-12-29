@@ -159,7 +159,9 @@ export async function shootTour(session, plan, dir, { onFrame = () => {} } = {})
     await page.clock.runFor(Math.round(((k + 1) * 1000) / FPS) - Math.round((k * 1000) / FPS));
     await page.evaluate(() => window.__formStep());
     chapters.push(scrub ? await page.evaluate(() => window.__formChapter()) : null);
-    const shot = await page.screenshot({ type: 'jpeg', quality: 88 });
+    // One photograph once took more than Playwright's default 30 s on a busy CI runner (the merge of #31, 22 Dec
+    // 2026), and stopped the whole run; the page's other waits here get 120 s, so a photograph does too.
+    const shot = await page.screenshot({ type: 'jpeg', quality: 88, timeout: 120000 });
     if (last && shot.equals(last)) files.push(lastName);
     else {
       lastName = `${String(k).padStart(5, '0')}.jpg`;

@@ -25,6 +25,7 @@ Run on 21 and 22 Dec 2026 on this computer (Windows, Node 26.14.0, Remotion 4.0.
 - **The Studio listens on every network interface**, and **a second launch would have shown the Studio already open for another site.** Hence the guard and `--force-new`. Both found by reading Remotion's code.
 - **The note on screen** sent the person to "the blue Render button at the top right"; it is on the right, above the timeline (run 1's screenshots).
 - **The end-to-end test held CI open for a minute** after its last test (CI on 727f786): the wait for the Studio to end kept its one-minute timer running after the Studio had ended. The timer no longer holds the run; the next CI run checks it.
+- **CI on the merge of #31 (run 51090340971) failed in the `video` job:** one photograph of the tour took more than Playwright's default 30 s for a screenshot (its call log shows the fonts loaded; the frame was just not taken in time), and the three tests after it fell with it. The same code had passed 6/6 in both of the PR's own runs, so it was that runner's load, not the code. A photograph now gets the same 120 s the page's other waits get, and a unit test holds it there; the next CI run checks it.
 
 ### Not verified (v0.23.1)
 - `studio.cmd` double-clicked in Explorer, or with a file dropped on it: it was run from a terminal (`cmd /c`), with no site and with a quoted path, as a drop gives one. A path with `&` or `^` in it and no space, which Explorer does not quote, was not tried.
