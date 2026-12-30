@@ -22,9 +22,9 @@
   const handle = mount(document.querySelector('#device'), params);
   window.__formDevice = {
     async step({ screen, yaw } = {}) {
-      if (screen != null) await handle.setScreen(screen);
+      if (screen != null && await handle.setScreen(screen) === false) throw new Error("the screen's image did not load: " + screen);
       if (yaw != null) handle.setPose({ yaw });
-      await handle.renderStill();
+      if (await handle.renderStill() === false) throw new Error('the phone did not render (no stage — did the renderer fall back?)');
       return true;
     },
   };

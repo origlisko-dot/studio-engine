@@ -188,27 +188,30 @@ export async function shootDevice(browser, pageUrl, yaw, screens, dir, { onFrame
   const ctx = await browser.newContext({ viewport: { width: 600, height: 1270 }, deviceScaleFactor: 2 });
   const problems = [];
   const page = await ctx.newPage();
-  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
-  page.on('requestfailed', (r) => { const f = (r.failure() || {}).errorText || ''; if (!f.includes('ERR_ABORTED')) problems.push(`request failed: ${r.url()} (${f})`); });
-  await page.goto(pageUrl, { waitUntil: 'load', timeout: 120000 });
-  await page.waitForFunction("document.documentElement.dataset.ready === 'true' && window.__formDevice", null, { timeout: 120000 });
-  const files = [];
-  let last = null, lastName = '';
-  for (let k = 0; k < yaw.length; k++) {
-    await page.evaluate(({ screen, y }) => window.__formDevice.step({ screen, yaw: y }), { screen: screens[k], y: yaw[k] });
-    const shot = await page.screenshot({ type: 'png', omitBackground: true, timeout: 120000 });
-    if (last && shot.equals(last)) files.push(lastName);
-    else {
-      lastName = `${String(k).padStart(5, '0')}.png`;
-      await writeFile(join(dir, lastName), shot);
-      files.push(lastName);
-      last = shot;
+  try {
+    page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+    page.on('requestfailed', (r) => { const f = (r.failure() || {}).errorText || ''; if (!f.includes('ERR_ABORTED')) problems.push(`request failed: ${r.url()} (${f})`); });
+    await page.goto(pageUrl, { waitUntil: 'load', timeout: 120000 });
+    await page.waitForFunction("document.documentElement.dataset.ready === 'true' && window.__formDevice", null, { timeout: 120000 });
+    const files = [];
+    let last = null, lastName = '';
+    for (let k = 0; k < yaw.length; k++) {
+      await page.evaluate(({ screen, y }) => window.__formDevice.step({ screen, yaw: y }), { screen: screens[k], y: yaw[k] });
+      const shot = await page.screenshot({ type: 'png', omitBackground: true, timeout: 120000 });
+      if (last && shot.equals(last)) files.push(lastName);
+      else {
+        lastName = `${String(k).padStart(5, '0')}.png`;
+        await writeFile(join(dir, lastName), shot);
+        files.push(lastName);
+        last = shot;
+      }
+      onFrame(k + 1, yaw.length);
     }
-    onFrame(k + 1, yaw.length);
+    return { files, problems };
+  } finally {
+    await ctx.close();
   }
-  await ctx.close();
-  return { files, problems };
 }
 
 /** The site's first screen only, for a video that has no tour (headlines in motion). */
