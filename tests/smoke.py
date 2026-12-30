@@ -1224,7 +1224,15 @@ def test_device3d(browser):
         host2 = mount_h(page, 'device3d', {'engine': 'flat', 'screen': SCREEN_PNG})
         img = host2.locator('.fe-device3d__flat img')
         check('device3d: flat fallback shows the screen image in a CSS phone', host2.get_attribute('data-engine') == 'flat' and img.count() == 1 and img.evaluate('(img) => img.naturalWidth') == 390)
-        check('device3d: no console errors or warnings', not errors, str(errors[:4]))
+        if not has_gl:
+            # Three and the lab's WebGL demo report the expected absence of a context.
+            expected = (
+                'console.error: THREE.WebGLRenderer: A WebGL context could not be created.',
+                'console.error: THREE.WebGLRenderer: THREE.WebGLRenderer: Error creating WebGL context.',
+                'console.warning: form/webgl: webgl unavailable (No WebGL)',
+            )
+            errors = [e for e in errors if not e.startswith(expected)]
+        check('device3d: no unexpected console errors or warnings', not errors, str(errors[:4]))
     finally:
         ctx.close()
 
