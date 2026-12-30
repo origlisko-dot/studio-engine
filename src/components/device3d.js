@@ -81,7 +81,7 @@ export function mount(el, params) {
     const ui = { ...UI_DEFAULT, ...p.ui };
     let stage = null, loop = null, tier = p.quality === 'auto' ? autoTier() : p.quality;
     let screen = p.screen, slowFrames = 0, lastStep = -Infinity;
-    let pendingScreen = null;
+    let pendingScreen = null, flatScreenRequest = 0;
 
     function disposeStage() {
       const current = stage; stage = null;
@@ -129,9 +129,14 @@ export function mount(el, params) {
         }
         const flat = el.querySelector('.fe-device3d__flat');
         if (!flat) return false;
+        const request = ++flatScreenRequest;
+        const loaded = new Image();
+        loaded.src = url;
+        try { await loaded.decode(); } catch { return false; }
+        if (scope.disposed || request !== flatScreenRequest) return false;
         const img = flat.querySelector('img');
         if (img) img.src = url;
-        else flat.append(h('img', { src: url, alt: '' }));
+        else { loaded.alt = ''; flat.append(loaded); }
         screen = url;
         return true;
       }
@@ -223,8 +228,8 @@ export function mount(el, params) {
         setScreen,
         /** Set the phone's yaw (radians) outright — for a tool that drives it frame by frame. */
         setPose: ({ yaw } = {}) => { if (stage && typeof yaw === 'number') { stage.setDeviceAngle(yaw); if (loop) loop.invalidate(); } },
-        /** Render one frame without advancing frame time, for deterministic capture. */
-        renderStill: async () => { if (!stage) return false; stage.frame(0); poster.remove(); return true; },
+        /** Draw the current state once, advancing nothing — deterministic for capture. */
+        renderStill: async () => { if (!stage) return false; const drawn = stage.renderOnce(); poster.remove(); return drawn; },
       };
     }
     return api();

@@ -1165,12 +1165,12 @@ def test_device3d(browser):
         eng = wait_engine(page, '#host-device3d')
         expected_engine = 'three' if has_gl else 'flat'
         engine_ok = check('device3d: uses the engine expected for WebGL2 availability', eng == expected_engine, f'WebGL2={has_gl}, engine={eng}')
+        split = 'data:image/png;base64,' + base64.b64encode(make_png_split(390, 844, .5, (160, 40, 20), (20, 40, 160), axis='y')).decode('ascii')
         if has_gl and engine_ok:
             check('device3d: the screen param reaches the component', host.get_attribute('data-screen') == SCREEN_PNG)
             check('device3d: no turntable when asked still (or reduced)', host.get_attribute('data-turntable') == '0')
             wait_state(page, '#host-device3d', ['static'])
             check('device3d: still stage stops scheduling frames', host.get_attribute('data-fe-state') == 'static')
-            split = 'data:image/png;base64,' + base64.b64encode(make_png_split(390, 844, .5, (160, 40, 20), (20, 40, 160), axis='y')).decode('ascii')
             out = page.evaluate("""async ([url, split]) => {
               const h = window.__handle, c = h.el.querySelector('canvas');
               const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
@@ -1217,6 +1217,12 @@ def test_device3d(browser):
             }""", SCREEN_PNG)
             check('device3d: high tier keeps transparency and environment lighting with effects on', gpu['alpha'] == 0 and gpu['lit'], str(gpu))
             check('device3d: stage releases its GL textures on dispose', gpu['peak'] > 0 and gpu['textures'] == 0, str(gpu))
+            set_reduced(page, False)
+            host = mount_h(page, 'device3d', {'quality': 'low', 'autoRotate': True})
+            eng = wait_engine(page, '#host-device3d')
+            turntable = host.get_attribute('data-turntable')
+            stepped = page.evaluate("window.__handle.renderStill()")
+            check('device3d: renderStill() draws with the turntable on', eng == 'three' and float(turntable or 0) > 0 and stepped is True)
         elif not has_gl and engine_ok:
             img = host.locator('.fe-device3d__flat img')
             check('device3d: without WebGL2 the flat phone uses the screen data URL', img.count() == 1 and img.get_attribute('src') == SCREEN_PNG)
@@ -1224,6 +1230,11 @@ def test_device3d(browser):
         host2 = mount_h(page, 'device3d', {'engine': 'flat', 'screen': SCREEN_PNG})
         img = host2.locator('.fe-device3d__flat img')
         check('device3d: flat fallback shows the screen image in a CSS phone', host2.get_attribute('data-engine') == 'flat' and img.count() == 1 and img.evaluate('(img) => img.naturalWidth') == 390)
+        swapped = page.evaluate("url => window.__handle.setScreen(url)", split)
+        after_swap = img.get_attribute('src')
+        # Valid base64, invalid PNG: exercise the load failure without an expected HTTP/console error.
+        broken = page.evaluate("window.__handle.setScreen('data:image/png;base64,bm90IGEgcG5n')")
+        check('device3d: flat setScreen() swaps loaded images and keeps them on failure', swapped is True and after_swap == split and broken is False and img.get_attribute('src') == after_swap)
         if not has_gl:
             # Three and the lab's WebGL demo report the expected absence of a context.
             expected = (

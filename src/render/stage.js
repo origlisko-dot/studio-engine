@@ -716,6 +716,14 @@ export function createStage(container, opts) {
     lastFrameMs = performance.now() - t0;
     return moved || (state.finalOn && accum.count < state.samples);
   }
+  /** Draw the current state once — no controls, no tween, no turntable, no clock. Deterministic for capture. */
+  function renderOnce() {
+    if (state.contactOn && state.contactDirty) { contact.render(scene, [cove, key]); state.contactDirty = false; }
+    contact.group.visible = state.contactOn;
+    if (bokeh) { bokeh.uniforms.focus.value = camera.position.distanceTo(controls.target); }
+    composer.render(0);
+    return true;
+  }
   // yieldBetween: give the main thread back between accumulation samples (only safe on a stage
   // without its own render loop, e.g. story3d's offscreen still renderer) so a slow GPU does not
   // block input for the whole still.
@@ -858,7 +866,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setScreenImage, setDeviceAngle, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose, setExplode, setOrbit,
+    setBackground, setShape, setScreenImage, setDeviceAngle, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     recordTurntable, get recording() { return !!state.recording; },
