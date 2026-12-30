@@ -4,7 +4,7 @@
 //   node make.mjs [site.zip | site folder] [options]      (node make.mjs --help)
 //   node make.mjs [site] --studio                         the videos in Remotion's Studio, to watch and render there
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,10 +27,26 @@ import { FPS } from './src/timeline.js';
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const REPO = join(ROOT, '../..');
 const VERSION = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')).version;
-// Photographs kept from an earlier run are used again only if the code that made them is the same.
+async function treeFiles(dir, prefix = '') {
+  const files = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = `${prefix}${entry.name}`;
+    if (entry.isDirectory()) files.push(...await treeFiles(join(dir, entry.name), `${path}/`));
+    else if (entry.isFile()) files.push(path);
+  }
+  return files;
+}
+
+// Hash the capture tools and device page, plus all of the repo's src/ and vendored vendor/three/.
+// Device photographs render with those trees, so any change there must remake kept photographs.
 const CODE = createHash('sha256');
 for (const f of ['lib/capture.mjs', 'lib/device.mjs', 'lib/plan.mjs', 'src/timeline.js']) CODE.update(await readFile(join(ROOT, f)));
-for (const f of ['device.html', 'src/components/device3d.js', 'src/render/stage.js']) CODE.update(await readFile(join(REPO, f)));
+CODE.update(await readFile(join(REPO, 'device.html')));
+for (const tree of ['src', 'vendor/three']) {
+  for (const path of (await treeFiles(join(REPO, tree))).sort()) {
+    CODE.update(`${tree}/${path}\0`).update(await readFile(join(REPO, tree, path)));
+  }
+}
 const CODE_HASH = CODE.digest('hex').slice(0, 16);
 
 /** How long since `t0`, for the person waiting. */
