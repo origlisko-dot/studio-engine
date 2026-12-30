@@ -1160,10 +1160,12 @@ def test_device3d(browser):
     try:
         open_page(page, 'index.html')
         page.evaluate("window.studioLab.handles.forEach(h => h.destroy())")
+        has_gl = page.evaluate("!!document.createElement('canvas').getContext('webgl2')")
         host = mount_h(page, 'device3d', {'screen': SCREEN_PNG, 'quality': 'low', 'autoRotate': False, 'transparent': True, 'camera': 'front'})
         eng = wait_engine(page, '#host-device3d')
-        check('device3d: mounts on the studio stage (three) or says why', eng == 'three' or (eng == 'flat' and bool(host.get_attribute('data-fallback-reason'))), eng)
-        if eng == 'three':
+        expected_engine = 'three' if has_gl else 'flat'
+        engine_ok = check('device3d: uses the engine expected for WebGL2 availability', eng == expected_engine, f'WebGL2={has_gl}, engine={eng}')
+        if has_gl and engine_ok:
             check('device3d: the screen param reaches the component', host.get_attribute('data-screen') == SCREEN_PNG)
             check('device3d: no turntable when asked still (or reduced)', host.get_attribute('data-turntable') == '0')
             wait_state(page, '#host-device3d', ['static'])
@@ -1215,6 +1217,9 @@ def test_device3d(browser):
             }""", SCREEN_PNG)
             check('device3d: high tier keeps transparency and environment lighting with effects on', gpu['alpha'] == 0 and gpu['lit'], str(gpu))
             check('device3d: stage releases its GL textures on dispose', gpu['peak'] > 0 and gpu['textures'] == 0, str(gpu))
+        elif not has_gl and engine_ok:
+            img = host.locator('.fe-device3d__flat img')
+            check('device3d: without WebGL2 the flat phone uses the screen data URL', img.count() == 1 and img.get_attribute('src') == SCREEN_PNG)
         unmount_h(page)
         host2 = mount_h(page, 'device3d', {'engine': 'flat', 'screen': SCREEN_PNG})
         img = host2.locator('.fe-device3d__flat img')

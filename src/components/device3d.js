@@ -81,6 +81,7 @@ export function mount(el, params) {
     const ui = { ...UI_DEFAULT, ...p.ui };
     let stage = null, loop = null, tier = p.quality === 'auto' ? autoTier() : p.quality;
     let screen = p.screen, slowFrames = 0, lastStep = -Infinity;
+    let pendingScreen = null;
 
     function disposeStage() {
       const current = stage; stage = null;
@@ -94,18 +95,46 @@ export function mount(el, params) {
       el.replaceChildren();
       delete el.dataset.renderer;
       el.dataset.fallbackReason = reason;
-      if (p.engine === 'three') { el.dataset.engine = 'error'; return; }
-      const flat = h('div', { class: 'fe-device3d__flat', role: 'img', 'aria-label': p.label });
-      if (screen) flat.append(h('img', { src: screen, alt: '' }));
-      el.append(flat);
-      el.dataset.engine = 'flat';
+      if (p.engine === 'three') {
+        el.dataset.engine = 'error';
+      } else {
+        const flat = h('div', { class: 'fe-device3d__flat', role: 'img', 'aria-label': p.label });
+        if (screen) flat.append(h('img', { src: screen, alt: '' }));
+        el.append(flat);
+        el.dataset.engine = 'flat';
+      }
+      applyPendingScreen();
     }
-    scope.add(disposeStage);
+    scope.add(() => {
+      pendingScreen?.resolve(false);
+      pendingScreen = null;
+      disposeStage();
+    });
+
+    function applyPendingScreen() {
+      if (!pendingScreen) return;
+      const { url, resolve } = pendingScreen;
+      pendingScreen = null;
+      resolve(setScreen(url));
+    }
 
     async function setScreen(url) {
       if (scope.disposed) return false;
       el.dataset.screen = String(url || '');
-      if (!stage) return false;
+      if (!url) return false;
+      if (!stage) {
+        if (el.dataset.engine === 'loading') {
+          pendingScreen?.resolve(false);
+          return new Promise((resolve) => { pendingScreen = { url, resolve }; });
+        }
+        const flat = el.querySelector('.fe-device3d__flat');
+        if (!flat) return false;
+        const img = flat.querySelector('img');
+        if (img) img.src = url;
+        else flat.append(h('img', { src: url, alt: '' }));
+        screen = url;
+        return true;
+      }
       try {
         const ready = await stage.setScreenImage(url);
         if (ready) { screen = url; if (loop) loop.invalidate(); }
@@ -153,7 +182,6 @@ export function mount(el, params) {
       stage.setLighting(p.lighting);
       stage.setShape('phone');
       stage.setCamera(p.camera, false);
-      if (p.screen) setScreen(p.screen);
       scope.on(stage.controls, 'change', () => loop && loop.invalidate());
       loop = createRenderLoop(el, {
         draw: (t, dt) => {
@@ -176,6 +204,8 @@ export function mount(el, params) {
         ro.observe(el); scope.add(() => ro.disconnect());
       }
       el.dataset.engine = 'three';
+      if (pendingScreen) applyPendingScreen();
+      else if (p.screen) setScreen(p.screen);
     }).catch(() => { if (!scope.disposed) toFlat('three-unavailable'); });
 
     function syncTurntable() {
@@ -193,8 +223,8 @@ export function mount(el, params) {
         setScreen,
         /** Set the phone's yaw (radians) outright — for a tool that drives it frame by frame. */
         setPose: ({ yaw } = {}) => { if (stage && typeof yaw === 'number') { stage.setDeviceAngle(yaw); if (loop) loop.invalidate(); } },
-        /** Render one frame at once and resolve — the tool photographs right after it. */
-        renderStill: async () => { if (!stage) return false; stage.frame(1000 / 30); poster.remove(); return true; },
+        /** Render one frame without advancing frame time, for deterministic capture. */
+        renderStill: async () => { if (!stage) return false; stage.frame(0); poster.remove(); return true; },
       };
     }
     return api();
