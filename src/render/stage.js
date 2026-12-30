@@ -173,7 +173,7 @@ function buildPhone() {
   const add = (geo, role) => { const m = new THREE.Mesh(geo, null); m.castShadow = true; m.receiveShadow = true; parts.push({ mesh: m, role }); return m; };
   const body = add(new RoundedBoxGeometry(W, H, D, 6, R), 'body'); body.position.y = H / 2;
   // The screen is unlit like an OLED. ShapeGeometry uses world-space UVs, so fit the whole photo.
-  const w = W - 0.07, h = H - 0.07;
+  const w = (H - 0.07) * (390 / 844), h = H - 0.07;
   const screen = add(new THREE.ShapeGeometry(roundedRectShape(w, h, R * 0.8), 12), 'screen');
   const uv = screen.geometry.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / w + 0.5, uv.getY(i) / h + 0.5);
