@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { get } from 'node:http';
 import { connect } from 'node:net';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -88,8 +88,10 @@ before(async () => {
   }
   const say = (m) => said.push(m);
   try { await makeVideos({ ...parseCli([zip, '--style', 'combined']), out: join(tmp, 'refused') }, say); } catch (e) { refused = e; }
-  const args = [zip, '--style', 'combined,camera,kinetic', '--formats', '9x16,16x9', '--sample', '--seconds', '1.2', '--max-stops', '3', '--scale', String(SCALE)];
+  const args = [zip, '--style', 'combined,camera,kinetic,device', '--formats', '9x16,16x9', '--sample', '--seconds', '1.2', '--max-stops', '3', '--scale', String(SCALE)];
   summary = await makeVideos({ ...parseCli(args), out: join(tmp, 'out') }, say);
+  const devDir = join(ROOT, '.work', NAME, 'capture', 'device');
+  try { await cp(devDir, join(tmp, 'device-frames'), { recursive: true }); } catch { /* none made */ }
   said.push('--- preview');
   preview = await makeVideos({ ...parseCli([...args, '--preview']), out: join(tmp, 'preview') }, say);
 });
@@ -106,7 +108,7 @@ test('a site with sample copy is refused without --sample, and says what to do',
 });
 
 test('every style and format asked for was made, with a cover, and the summary says what each is', { skip }, async () => {
-  assert.equal(summary.videos.length, 6);
+  assert.equal(summary.videos.length, 8);
   assert.equal(summary.sample, true);
   assert.deepEqual(summary.stops.map((s) => s.type), ['hero3d', 'story', 'cta']);
   assert.deepEqual(summary.problems, [], 'the site logged no error and asked nothing of another host');
@@ -135,11 +137,25 @@ test('the "Sample content" label is on the first, middle and last frame of each 
   }
 });
 
+test('the device style: the phone\'s frames are transparent PNGs and its video is made like the others', { skip }, async () => {
+  const v = summary.videos.filter((x) => x.style === 'device');
+  assert.equal(v.length, 2);
+  for (const d of v) assertVideo(await probe(join(tmp, 'out', d.file)), { w: d.width, h: d.height, frames: d.frames }, d.file);
+  // The tour's words are the phone tour's, and the photographs are reused (no second site photography).
+  assert.ok(said.some((m) => /Photographing the 3D phone/.test(m)), 'the phone was photographed');
+  assert.ok(said.some((m) => /Using the photographs made earlier|photographed the tour/.test(m)), 'the site was photographed once');
+  const frames = await readdir(join(tmp, 'device-frames')).catch(() => []);
+  assert.ok(frames.length >= 2, 'the device frames were kept for the check');
+  const png = await readFile(join(tmp, 'device-frames', frames[0]));
+  assert.equal(png.readUInt32BE(12) & 0xffffffff, 0x49484452, 'a PNG (IHDR)'); // 'IHDR'
+  assert.equal(png.readUInt8(25), 6, 'colour type 6: RGBA, transparent');
+});
+
 test('a quick look (--preview) uses the photographs already made, and shows a few frames of each video', { skip }, async () => {
   const at = said.indexOf('--- preview');
   assert.ok(said.slice(at).some((m) => /Using the photographs made earlier/.test(m)), 'no second photographing');
   assert.equal(preview.preview, true);
-  assert.equal(preview.videos.length, 6);
+  assert.equal(preview.videos.length, 8);
   const html = await readFile(join(tmp, 'preview', 'preview.html'), 'utf8');
   for (const v of preview.videos) {
     // the cover and the closing card, and with a tour its stops too
