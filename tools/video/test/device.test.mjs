@@ -83,6 +83,29 @@ test('the cache keeps the site photographs when only the 3D phone is missing', a
   }
 });
 
+for (const source of ['phone', 'desktop']) {
+  test(`a missing interior ${source} photograph requires a full rebuild even without device metadata`, async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'form-video-'));
+    const key = 'capture-key', need = { phone: 2, desktop: true, device: true };
+    const files = ['00000.jpg', '00001.jpg', '00002.jpg'];
+    const meta = { key, phone: 2, desktop: true, tours: { phone: { files }, desktop: { files } } };
+    const decide = () => captureDecision(meta, key, need, (dev, file) => existsSync(join(dir, dev, file)));
+    try {
+      for (const dev of ['phone', 'desktop']) {
+        await mkdir(join(dir, dev));
+        for (const file of files) await writeFile(join(dir, dev, file), 'photo');
+      }
+      assert.equal(decide(), 'device', 'intact sources allow device-only recovery');
+      await rm(join(dir, source, files[1]));
+      assert.ok(existsSync(join(dir, source, files[0])), 'first photograph is intact');
+      assert.ok(existsSync(join(dir, source, files.at(-1))), 'last photograph is intact');
+      assert.equal(decide(), 'all', 'a missing interior source invalidates device-only recovery');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
+
 const info = {
   title: 'Demo', description: 'A demo site',
   look: { bg: '#101211', ink: '#f3f1ea', accent: '#e0b15c', font: 'Rubik', display: 'Rubik', weight: 700, dir: 'ltr', lang: 'en', h1: 'A demo site' },
