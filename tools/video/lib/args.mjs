@@ -15,6 +15,7 @@ export const HELP = `Promo videos of a site exported by the FORM composer. Every
                       combined: the opening line, then the site in a phone, then the closing card
                       phone: the site in a phone; camera: the computer layout in a window the camera moves around;
                       kinetic: the opening line and the closing card only
+                      device: the opening line, then the site on a 3D phone under studio light, then the closing card
   --formats <list>    9x16, status, 4x5, 1x1, 16x9, or all (default: all)
   --stops <list>      the parts the tour stops at, by type (hero3d, story, features...) or id (default: chosen)
   --max-stops <n>     at most this many stops when the tool chooses them, 1 to 8 (default: 5)

@@ -950,3 +950,23 @@ On 21 Dec 2026 the owner answered the three questions D-066 left open: the tool 
 - Covers and `video.json` from the Studio: they come from the command; the Studio writes `post.txt` when it opens.
 - `studio.cmd` from Explorer, double-clicked or with a file dropped on it: it was run from a terminal. Ctrl+C on Windows: the tests end the Studio there by stopping its processes.
 - The Studio in a browser other than Chromium.
+
+## D-068 - The 3D phone on the studio's stage, and in the promo videos (v0.24)
+On 30 Dec 2026 the owner chose a device for both the videos and the sites, the phone first, and the video style first. The [design](superpowers/specs/2026-12-30-device3d-design.md) put the phone on the studio's own stage: a rounded body, a metal frame, a glass screen and a camera detail at the back, made in code with the vendored Three.js. No model file and no new dependency.
+
+**The component** (`form/device3d`): it has `meta` and `mount(el, params) -> { destroy() }`, and is in the registry, the lab and the catalog. Drag or use the arrow keys to orbit; wheel, pinch or `+`/`−` to zoom. The turntable stops under reduced motion and the render loop pauses offscreen. It works in either reading direction. If Three.js or WebGL 2 is unavailable or the context is lost, the default engine shows the screen's image in a flat CSS phone. `destroy()` releases the stage and its textures, the render loop, observers and listeners.
+
+**The video** (`--style device`): the opening line, the tour in the 3D phone, and the closing card. The opening card carries the phone's first photograph and settles where the tour starts. The flat `phone` style stays, so the two can be compared.
+- **One model, photographed frame by frame.** The tool opens `device.html` and photographs the same component the lab mounts. Remotion puts those PNGs over the graded backdrop with the tour's own words. That keeps one source for the phone, follows the tool's existing photograph-then-compose steps, and lets the browser and video jobs check it with software WebGL. No second Three.js scene inside Remotion and no Blender render.
+- **The screen uses the phone tour's photographs.** The 390 × 844 photograph fits it 1:1, uncropped and without a squeeze. The site is not photographed a second time for this style. The plan (`tools/video/lib/device.mjs`) rests the phone at each stop, alternating the side it leans towards. It drifts between stops while the screen scrolls, and turns slowly throughout so the reflections keep moving.
+- **A frame at a time, without a running clock.** The tool uses the medium tier, the gallery light and the three-quarter camera. It waits for the screen's photograph, sets the angle outright, and draws without advancing the scene. A frame the same as the one before is stored once.
+- **Transparent ground, with light.** The stage drops the background and visible cove, not the environment that lights and reflects in the phone. It keeps the contact shadow. If that shadow does not read over the backdrop, the capture can leave it out and `Device.jsx` can draw a soft ellipse under the phone instead.
+
+**Considered and left out:**
+- **A laptop:** a second shape for the same stage, after the phone.
+- **A live page on the screen:** an image from the existing tour is enough here; it keeps the page's own motion in the video without a second visit to the site.
+- **A section in the composer:** the component is ready to mount on its own; choosing it as a section and exporting it with a site are for a later version.
+
+**Not done, and not tested:**
+- How the light, reflections and shadow look on a real GPU, or how long the photographs take on one. The local runs used SwiftShader.
+- How the phone reads on real phones once the videos are published.

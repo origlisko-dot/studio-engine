@@ -1,5 +1,30 @@
 # Verification
 
+## v0.24 (branch `cursor/device3d-v0.24-1607`): the 3D phone (D-068)
+
+Run on 30 Dec 2026 on Linux. The browser suite used Chrome 157 via `CHROMIUM_PATH`, with SwiftShader. The video test used the composer's Hebrew demo with its sample copy and made the videos at a quarter of their size.
+
+| Run | Result |
+|---|---|
+| `CHROMIUM_PATH=/usr/local/bin/google-chrome python3 tests/smoke.py` | **834/834**, in 808.9 s (13 min 28.9 s). The phone ran on the Three.js stage; the checks covered its screen pixels, angles, transparent background, flat fallback and cleanup, as well as the lab and catalog. Repeated with the v0.24 labels: **834/834** in 809.9 s. |
+| `node --test "test/*.test.mjs"` in `tools/video` (no browser) | **72/72**; the 7 end-to-end tests skipped. New: where the phone points at and between stops, the `device` style and its props, and the server's file mount. |
+| `FORM_VIDEO_E2E=1 node --test test/e2e.test.mjs` in `tools/video`, first run | **7/7**, in 537.5 s (8 min 57.5 s). With `--seconds 1.2 --max-stops 3`, photographing the 3D phone took about 203 s, **37.8%** of this run, and wrote **302 distinct frames**. The four styles in the test made eight videos, in 9:16 and 16:9. The device did not need a second site-phone tour, and the quick look used the photographs already made. |
+| The end-to-end test, again, with the check that decodes the phone's PNG | **7/7**, in 519.4 s (8 min 39.4 s). Remotion's FFmpeg decoded the top-left pixel of a device frame: alpha was 0. The same check rejected a copy made opaque that still had an RGBA PNG header. |
+| CI on [pull request #33](https://github.com/origlisko-dot/studio-engine/pull/33), push and pull request | The `browser` and `video` job results were pending when this was written. |
+
+### Found while testing, and fixed
+- **The first screen squeezed the photograph a little.** Its width now follows the tour photograph's 390 × 844 ratio; the image is not squeezed or cropped.
+- **A still could advance the scene.** `renderStill()` now draws without moving the turntable or updating the controls, camera tween or frame timing.
+- **The flat phone could replace its screen before the new image was ready.** `setScreen()` now waits for the image to decode. A bad or superseded image does not replace the one already on screen.
+- **The opening card did not meet the phone's first frame.** Both now use the same image and placement at the handoff. The match was checked in all five formats, in both reading directions and with two opening lengths.
+- **The local server exposed the whole repository.** It now serves `/site/`, `/capture/`, `/src/`, `/vendor/` and the one file `/device.html`. A file mount in `serve.mjs` lets the page be served without its neighbours.
+- **A change under `src/` or `vendor/three/` could leave old photographs in use.** The photograph cache key now hashes both trees, beside `device.html` and the tool's own capture files.
+- **An RGBA header did not prove transparency.** The end-to-end check now decodes alpha through Remotion's FFmpeg. It rejected the opaque copy, whose header still passed the old check.
+
+### Not verified (v0.24)
+- How the phone looks and how long it takes to photograph on a real GPU, or how it reads on real phones after publishing.
+- `npm ci` reported five moderate audit findings in the unchanged dependency tree. The versions stay pinned; no dependency upgrade was tried.
+
 ## v0.23.1 (branch `v0.23.1`): the videos in Remotion's Studio (D-067)
 
 Run on 21 and 22 Dec 2026 on this computer (Windows, Node 26.14.0, Remotion 4.0.550, Chrome Headless Shell build 1234), its CPU busy with other programs as before. Every site is the composer's Hebrew demo with its sample copy, so every frame says "Sample content".
