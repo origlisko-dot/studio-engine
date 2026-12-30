@@ -175,3 +175,39 @@ test('the local server: only its folders, only GET and HEAD, types and no cachin
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('the local server: a file mount serves only its exact path, with the file type', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'form-video-'));
+  const file = join(dir, 'phone.html');
+  await writeFile(file, '<!doctype html>');
+  const srv = await serve({ '/device.html': file });
+  try {
+    const ok = await fetch(`${srv.url}device.html?zoom=1.15`);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.equal(await ok.text(), '<!doctype html>');
+    for (const path of ['device.html.bak', 'device.html/phone.html', 'device.html/..%2fphone.html']) {
+      assert.equal((await fetch(srv.url + path)).status, 404, path);
+    }
+  } finally {
+    await srv.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the local server: exact files and the most specific directory win on overlapping paths', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'form-video-'));
+  const nested = join(dir, 'nested');
+  await mkdir(nested);
+  await writeFile(join(dir, 'device.html'), 'from the general directory');
+  await writeFile(join(dir, 'phone.html'), 'from the file mount');
+  await writeFile(join(nested, 'index.html'), 'from the specific directory');
+  const srv = await serve({ '/site': dir, '/site/device.html': join(dir, 'phone.html'), '/site/device.html/': nested });
+  try {
+    assert.equal(await (await fetch(`${srv.url}site/device.html`)).text(), 'from the file mount');
+    assert.equal(await (await fetch(`${srv.url}site/device.html/`)).text(), 'from the specific directory');
+  } finally {
+    await srv.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

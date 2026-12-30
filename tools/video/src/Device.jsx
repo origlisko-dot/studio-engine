@@ -9,7 +9,14 @@ import { EXIT } from './timeline.js';
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
 // The photograph carries the phone's perspective, its bezel and its shadow, so it maps onto a rect a
 // little larger than the flat phone's.
-const MARGIN = 1.16;
+export const MARGIN = 1.16;
+
+/** The photo's rect, centered on the phone's body before any vertical arrival offset. */
+export function deviceRect(body, margin, offsetY = 0) {
+  const { x, y, w, h } = body;
+  const width = Math.round(w * margin), height = Math.round(h * margin);
+  return { left: Math.round(x + w / 2 - width / 2), top: Math.round(y + h / 2 - height / 2 + offsetY), width, height };
+}
 
 export const Device = ({ props, g, afterHook, handoff = null }) => {
   const frame = useCurrentFrame();
@@ -18,12 +25,12 @@ export const Device = ({ props, g, afterHook, handoff = null }) => {
   const fadeIn = words && words === handoff ? 1 : words ? (i - words.from + 1) / 10 : 0;
   const appear = words ? Math.max(0, Math.min(1, fadeIn, (words.to - i) / 8)) : 0;
   const leave = interpolate(frame, [n - EXIT, n], [0, 1], { ...CLAMP, easing: Easing.in(Easing.cubic) });
-  const b = g.phone.body, w = Math.round(b.w * MARGIN), h = Math.round(b.h * MARGIN);
+  const body = g.phone.body;
   const arrive = afterHook ? 1 : rise(frame, 0, 20);
   return (
     <>
-      <Img src={base + t.frames[i]} style={{ position: 'absolute', left: Math.round(b.x + b.w / 2 - w / 2), top: Math.round(b.y + b.h / 2 - h / 2 + (1 - arrive) * b.h * 0.25),
-        width: w, height: h, display: 'block', opacity: Math.min(arrive, 1 - leave), transform: `translateY(${Math.round((1 - arrive) * 40 + leave * 160)}px)` }} />
+      <Img src={base + t.frames[i]} style={{ position: 'absolute', ...deviceRect(body, MARGIN, (1 - arrive) * body.h * 0.25),
+        display: 'block', opacity: Math.min(arrive, 1 - leave), transform: `translateY(${Math.round((1 - arrive) * 40 + leave * 160)}px)` }} />
       {words && appear > 0 && leave < 1 ? (
         <Caption props={props} box={g.words} text={words.text} index={words.stop} count={words.count} appear={appear * (1 - leave)} center={g.wide} />
       ) : null}

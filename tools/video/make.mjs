@@ -25,10 +25,12 @@ import { FORMATS } from './src/formats.js';
 import { FPS } from './src/timeline.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
+const REPO = join(ROOT, '../..');
 const VERSION = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')).version;
 // Photographs kept from an earlier run are used again only if the code that made them is the same.
 const CODE = createHash('sha256');
 for (const f of ['lib/capture.mjs', 'lib/device.mjs', 'lib/plan.mjs', 'src/timeline.js']) CODE.update(await readFile(join(ROOT, f)));
+for (const f of ['device.html', 'src/components/device3d.js', 'src/render/stage.js']) CODE.update(await readFile(join(REPO, f)));
 const CODE_HASH = CODE.digest('hex').slice(0, 16);
 
 /** How long since `t0`, for the person waiting. */
@@ -136,7 +138,7 @@ async function prepare(o, say) {
     // Photographs of this same export, made the same way, that hold what these styles need (perhaps more).
     if (meta && !(meta.key === key && meta.phone >= need.phone && (meta.desktop || !need.desktop) && (!need.device || meta.tours.device))) meta = null;
   }
-  const server = await serve({ '/': join(ROOT, '../..'), '/site/': site.dir, '/capture/': capDir });
+  const server = await serve({ '/site/': site.dir, '/capture/': capDir, '/src/': join(REPO, 'src'), '/vendor/': join(REPO, 'vendor'), '/device.html': join(REPO, 'device.html') });
   try {
     if (meta) {
       say('Using the photographs made earlier of this same export (--fresh makes them again).');
