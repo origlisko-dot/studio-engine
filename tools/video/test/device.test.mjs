@@ -1,9 +1,14 @@
 // The device plan (D-068): where the 3D phone points on each frame of the tour it shows. Pure
 // functions of the tour plan, checked without a browser.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { DEVICE, deviceYaw } from '../lib/device.mjs';
 import { parseCli } from '../lib/args.mjs';
+import { captureDecision } from '../lib/cache.mjs';
 import { promoProps, videoList } from '../lib/props.mjs';
 import { scenes, STYLES } from '../src/timeline.js';
 
@@ -12,12 +17,16 @@ const plan = {
   holds: [ { from: 0, to: 2 }, { from: 4, to: 6 } ],
 };
 const rad = (d) => (d * Math.PI) / 180;
+const swayAt = (k) => rad(DEVICE.sway * Math.sin((k / DEVICE.swayPeriod) * Math.PI * 2));
 
-test('the phone rests at each stop, leaning to alternating sides, and turns slowly all the way', () => {
+test('the phone rests at each stop, leaning to alternating sides with a gentle sway', () => {
   const yaw = deviceYaw(plan);
   assert.equal(yaw.length, plan.frames.length);
-  assert.ok(Math.abs(yaw[0] - rad(-DEVICE.rest)) < 1e-9, 'first stop leans to one side');
-  assert.ok(Math.abs(yaw[4] - (rad(DEVICE.spin * 4) + rad(DEVICE.rest))) < 1e-9, 'second stop leans to the other, plus the slow turn');
+  for (const [k, side] of [[0, -1], [1, -1], [4, 1], [5, 1]]) {
+    const sway = yaw[k] - rad(side * DEVICE.rest);
+    assert.ok(Math.abs(sway) <= rad(DEVICE.sway), `frame ${k} stays near its resting angle`);
+    assert.ok(Math.abs(sway - swayAt(k)) < 1e-9, `frame ${k} adds the bounded sway`);
+  }
 });
 
 test('between stops the phone swings through, not past, its resting angles', () => {
@@ -30,7 +39,48 @@ test('between stops the phone swings through, not past, its resting angles', () 
 test('a tour of one stop only rests', () => {
   const one = { frames: [ { y: 0, stop: 0 }, { y: 0, stop: 0 } ], holds: [ { from: 0, to: 2 } ] };
   const yaw = deviceYaw(one);
-  assert.ok(Math.abs(yaw[1] - (rad(DEVICE.spin) + rad(-DEVICE.rest))) < 1e-9);
+  assert.ok(Math.abs(yaw[1] - (swayAt(1) + rad(-DEVICE.rest))) < 1e-9);
+});
+
+test('the phone keeps facing forward over a long tour and still moves within a hold', () => {
+  const long = {
+    frames: Array.from({ length: 1700 }, (_, k) => ({ y: k, stop: Math.min(7, Math.floor(k / 215)) })),
+    holds: Array.from({ length: 8 }, (_, s) => ({ from: s * 215, to: s * 215 + 180 })),
+  };
+  const yaw = deviceYaw(long);
+  const max = Math.max(...yaw.map(Math.abs));
+  assert.ok(max <= rad(DEVICE.rest + DEVICE.drift + DEVICE.sway + 0.001), `maximum yaw: ${max * 180 / Math.PI}°`);
+  assert.ok(Math.abs(yaw[60] - yaw[0]) >= rad(0.1), 'the phone sways while it holds on the first stop');
+});
+
+test('the cache keeps the site photographs when only the 3D phone is missing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'form-video-'));
+  const key = 'capture-key', need = { phone: 2, desktop: true, device: true };
+  const phone = { files: ['00000.jpg', '00001.jpg'] }, desktop = { files: ['00000.jpg', '00001.jpg'] };
+  const device = { files: ['00000.png', '00001.png', '00002.png'] };
+  const meta = { key, phone: 2, desktop: true, tours: { phone, desktop } };
+  const decide = (requested = need) => captureDecision(meta, key, requested, (dev, file) => existsSync(join(dir, dev, file)));
+  try {
+    for (const [dev, tour] of Object.entries({ phone, desktop, device })) {
+      await mkdir(join(dir, dev));
+      for (const file of tour.files) await writeFile(join(dir, dev, file), 'photo');
+    }
+    assert.equal(decide(), 'device', 'metadata lacks the device tour');
+    meta.tours.device = device;
+    assert.equal(decide(), 'reuse', 'all requested stages are intact');
+
+    await rm(join(dir, 'device', device.files[1]));
+    assert.equal(decide(), 'device', 'a missing middle PNG invalidates only the device');
+    assert.equal(decide({ ...need, device: false }), 'reuse', 'a flat style does not need the device');
+    assert.equal(captureDecision(meta, 'changed-key', need, () => true), 'all', 'a stale key invalidates all stages');
+    for (const [dev, file] of [['phone', phone.files[0]], ['desktop', desktop.files.at(-1)]]) {
+      await rm(join(dir, dev, file));
+      assert.equal(decide(), 'all', `a missing ${dev} endpoint requires site photography`);
+      await writeFile(join(dir, dev, file), 'photo');
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 const info = {

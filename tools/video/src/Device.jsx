@@ -4,7 +4,7 @@ import React from 'react';
 import { Easing, Img, interpolate, useCurrentFrame } from 'remotion';
 import { Caption } from './Caption.jsx';
 import { rise } from './motion.js';
-import { EXIT } from './timeline.js';
+import { CROSSFADE, EXIT } from './timeline.js';
 
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
 // The photograph carries the phone's perspective, its bezel and its shadow, so it maps onto a rect a
@@ -27,10 +27,17 @@ export const Device = ({ props, g, afterHook, handoff = null }) => {
   const leave = interpolate(frame, [n - EXIT, n], [0, 1], { ...CLAMP, easing: Easing.in(Easing.cubic) });
   const body = g.phone.body;
   const arrive = afterHook ? 1 : rise(frame, 0, 20);
+  const cut = [...t.cuts].reverse().find((c) => c > 0 && c <= i && i < c + CROSSFADE);
+  const fade = cut == null ? 0 : 1 - (i - cut) / CROSSFADE;
+  const img = (j, extra) => <Img src={base + t.frames[j]} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', ...extra }} />;
   return (
     <>
-      <Img src={base + t.frames[i]} style={{ position: 'absolute', ...deviceRect(body, MARGIN, (1 - arrive) * body.h * 0.25),
-        display: 'block', opacity: Math.min(arrive, 1 - leave), transform: `translateY(${Math.round((1 - arrive) * 40 + leave * 160)}px)` }} />
+      <div style={{ position: 'absolute', ...deviceRect(body, MARGIN, (1 - arrive) * body.h * 0.25), isolation: 'isolate',
+        opacity: Math.min(arrive, 1 - leave), transform: `translateY(${Math.round((1 - arrive) * 40 + leave * 160)}px)` }}>
+        {/* Blend the two transparent photos without their shared opaque screen dipping in opacity. */}
+        {cut != null ? img(cut - 1, { opacity: fade }) : null}
+        {img(i, cut != null ? { opacity: 1 - fade, mixBlendMode: 'plus-lighter' } : null)}
+      </div>
       {words && appear > 0 && leave < 1 ? (
         <Caption props={props} box={g.words} text={words.text} index={words.stop} count={words.count} appear={appear * (1 - leave)} center={g.wide} />
       ) : null}

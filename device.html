@@ -4,7 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FORM · device</title>
-<style>html, body { margin: 0; height: 100%; background: transparent; } #device { position: fixed; inset: 0; }</style>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; }
+  #device { position: fixed; inset: 0; }
+  /* Fit the stage to the CSS viewport, not the canvas's DPI-scaled backing size. */
+  #device canvas { display: block; width: 100%; height: 100%; }
+</style>
 </head>
 <body>
 <div id="device"></div>

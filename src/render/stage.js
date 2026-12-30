@@ -147,8 +147,8 @@ function buildProduct(shape, seg) {
 }
 
 // ---------------------------------------------------------------- the phone (D-068)
-// A plain phone, no brand's shape: a rounded body, a glass screen with rounded corners that shows an
-// image, and a small camera plate on the back.
+// A plain phone, no brand's shape: a rounded body, steel trim around a glass-covered screen,
+// and a small camera plate on the back.
 function roundedRectShape(w, h, r) {
   const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
   s.moveTo(x + r, y);
@@ -174,11 +174,20 @@ function buildPhone() {
   const body = add(new RoundedBoxGeometry(W, H, D, 6, R), 'body'); body.position.y = H / 2;
   // The screen is unlit like an OLED. ShapeGeometry uses world-space UVs, so fit the whole photo.
   const w = (H - 0.07) * (390 / 844), h = H - 0.07;
-  const screen = add(new THREE.ShapeGeometry(roundedRectShape(w, h, R * 0.8), 12), 'screen');
+  const face = roundedRectShape(w, h, R * 0.8);
+  const ring = roundedRectShape(Math.min(W, w + 0.05), h + 0.05, R);
+  ring.holes.push(face);
+  const bezel = add(new THREE.ShapeGeometry(ring, 12), 'trim');
+  bezel.position.set(0, H / 2, D / 2 + 0.001);
+  const screen = add(new THREE.ShapeGeometry(face, 12), 'screen');
   const uv = screen.geometry.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / w + 0.5, uv.getY(i) / h + 0.5);
   screen.position.set(0, H / 2, D / 2 + 0.002);
   screen.material = new THREE.MeshBasicMaterial({ map: placeholderScreen(), toneMapped: false });
+  const glass = add(new THREE.ShapeGeometry(face, 12), 'screen-glass');
+  glass.position.set(0, H / 2, D / 2 + 0.004);
+  glass.material = new THREE.MeshPhysicalMaterial({ color: '#ffffff', metalness: 0, roughness: 0.06, transparent: true, opacity: 0.16, envMapIntensity: 1.4, depthWrite: false });
+  glass.castShadow = false;
   const cam = add(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 32), 'trim');
   cam.rotation.x = Math.PI / 2; cam.position.set(-W / 2 + 0.17, H - 0.22, -D / 2 - 0.011);
   parts.forEach((p) => { p.base = p.mesh.position.clone(); p.explode = [0, 0]; });
@@ -433,7 +442,7 @@ export function createStage(container, opts) {
     const trimName = 'steel';
     let trim = null, brass = null, liquid = null, rubber = null;
     for (const p of parts) {
-      if (p.role === 'screen') continue; // the screen's material is the image it shows, not the body preset
+      if (p.role === 'screen' || p.role === 'screen-glass') continue; // the screen and its glass keep their own materials
       if (p.role === 'body') p.mesh.material = body;
       else if (p.role === 'glass') p.mesh.material = body;
       else if (p.role === 'liquid') {
@@ -500,7 +509,12 @@ export function createStage(container, opts) {
     state.dirty = true;
   }
   function clearParts() {
-    parts.forEach((p) => { p.mesh.geometry.dispose(); if (p.role === 'screen') { p.mesh.material.map.dispose(); p.mesh.material.dispose(); } product.remove(p.mesh); });
+    parts.forEach((p) => {
+      p.mesh.geometry.dispose();
+      if (p.role === 'screen') p.mesh.material.map.dispose();
+      if (p.role === 'screen' || p.role === 'screen-glass') p.mesh.material.dispose();
+      product.remove(p.mesh);
+    });
     parts = [];
   }
   function setShape(shape) {

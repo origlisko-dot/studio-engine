@@ -152,11 +152,12 @@ test('the device style: the phone\'s frames are transparent PNGs and its video i
   const png = await readFile(join(tmp, 'device-frames', frames[0]));
   assert.equal(png.readUInt32BE(12) & 0xffffffff, 0x49484452, 'a PNG (IHDR)'); // 'IHDR'
   assert.equal(png.readUInt8(25), 6, 'colour type 6: RGBA, transparent');
-  // A frame's top-left corner, decoded: fully transparent (the phone is centred with clear margins).
+  // The same frame has a transparent corner and an opaque screen at its centre.
   const { stdout: raw } = await remotion(['ffmpeg', '-v', 'error', '-i', join(tmp, 'device-frames', frames[0]), '-frames:v', '1',
     '-f', 'image2pipe', '-c:v', 'rawvideo', '-pix_fmt', 'rgba', '-']);
   assert.equal(raw.length % 4, 0, 'decoded to RGBA');
   assert.equal(raw[3], 0, 'the top-left pixel is transparent');
+  assert.equal(raw[raw.length / 2 + Math.floor(png.readUInt32BE(16) / 2) * 4 + 3], 255, 'the centre pixel is opaque');
 });
 
 test('a quick look (--preview) uses the photographs already made, and shows a few frames of each video', { skip }, async () => {

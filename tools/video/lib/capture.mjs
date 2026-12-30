@@ -187,8 +187,8 @@ export async function shootDevice(browser, pageUrl, yaw, screens, dir, { onFrame
   await mkdir(dir, { recursive: true });
   const ctx = await browser.newContext({ viewport: { width: 600, height: 1270 }, deviceScaleFactor: 2 });
   const problems = [];
-  const page = await ctx.newPage();
   try {
+    const page = await ctx.newPage();
     page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
     page.on('requestfailed', (r) => { const f = (r.failure() || {}).errorText || ''; if (!f.includes('ERR_ABORTED')) problems.push(`request failed: ${r.url()} (${f})`); });
