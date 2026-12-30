@@ -142,18 +142,27 @@ test('the device style: the phone\'s frames are transparent PNGs and its video i
   assert.equal(v.length, 2);
   for (const d of v) assertVideo(await probe(join(tmp, 'out', d.file)), { w: d.width, h: d.height, frames: d.frames }, d.file);
   // The tour's words are the phone tour's, and the photographs are reused (no second site photography).
-  assert.ok(said.some((m) => /Photographing the 3D phone/.test(m)), 'the phone was photographed');
-  assert.ok(said.some((m) => /Using the photographs made earlier|photographed the tour/.test(m)), 'the site was photographed once');
+  const at = said.indexOf('--- preview');
+  assert.ok(at >= 0, 'the preview logs have a marker');
+  const captureLog = said.slice(0, at);
+  assert.equal(captureLog.filter((m) => /Photographing the 3D phone/.test(m)).length, 1, 'the phone was photographed once');
+  assert.equal(captureLog.filter((m) => /Using the photographs made earlier|Photographing the tour on the phone/.test(m)).length, 1, 'the site phone tour was photographed or reused once');
   const frames = await readdir(join(tmp, 'device-frames')).catch(() => []);
   assert.ok(frames.length >= 2, 'the device frames were kept for the check');
   const png = await readFile(join(tmp, 'device-frames', frames[0]));
   assert.equal(png.readUInt32BE(12) & 0xffffffff, 0x49484452, 'a PNG (IHDR)'); // 'IHDR'
   assert.equal(png.readUInt8(25), 6, 'colour type 6: RGBA, transparent');
+  // A frame's top-left corner, decoded: fully transparent (the phone is centred with clear margins).
+  const { stdout: raw } = await remotion(['ffmpeg', '-v', 'error', '-i', join(tmp, 'device-frames', frames[0]), '-frames:v', '1',
+    '-f', 'image2pipe', '-c:v', 'rawvideo', '-pix_fmt', 'rgba', '-']);
+  assert.equal(raw.length % 4, 0, 'decoded to RGBA');
+  assert.equal(raw[3], 0, 'the top-left pixel is transparent');
 });
 
 test('a quick look (--preview) uses the photographs already made, and shows a few frames of each video', { skip }, async () => {
   const at = said.indexOf('--- preview');
   assert.ok(said.slice(at).some((m) => /Using the photographs made earlier/.test(m)), 'no second photographing');
+  assert.equal(said.slice(at).filter((m) => /Photographing the tour|Photographing the 3D phone/.test(m)).length, 0, 'the preview photographs neither the site nor the phone again');
   assert.equal(preview.preview, true);
   assert.equal(preview.videos.length, 8);
   const html = await readFile(join(tmp, 'preview', 'preview.html'), 'utf8');
