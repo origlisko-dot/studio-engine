@@ -5,6 +5,7 @@ import * as THREE from '../../vendor/three/three.module.js';
 import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from '../../vendor/three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from '../../vendor/three/addons/loaders/GLTFLoader.js';
+import { RoundedBoxGeometry } from '../../vendor/three/addons/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from '../../vendor/three/addons/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from '../../vendor/three/addons/postprocessing/Pass.js';
 import { OutputPass } from '../../vendor/three/addons/postprocessing/OutputPass.js';
@@ -100,7 +101,7 @@ function roundedRing(r0, r1, y0, y1, f) {
 }
 function lathe(points, seg) { const g = new THREE.LatheGeometry(points.map((p) => (p.isVector2 ? p : new THREE.Vector2(p[0], p[1]))), seg); return g; }
 
-export const SHAPES = ['cylinder', 'bottle', 'vase', 'capsule', 'torus', 'knot', 'sphere'];
+export const SHAPES = ['cylinder', 'bottle', 'vase', 'capsule', 'torus', 'knot', 'sphere', 'phone'];
 /** Returns { group, parts: [{mesh, role:'body'|'trim'|'liquid'}] } with the base at y = 0. */
 function buildProduct(shape, seg) {
   const n = Math.max(64, Math.round(seg * 0.6));
@@ -140,6 +141,47 @@ function buildProduct(shape, seg) {
     bottle: [[0, 0], [0, 0.04], [0, 0.72]],
   }[shape] || [];
   parts.forEach((p, i) => { p.base = p.mesh.position.clone(); p.explode = EXPLODE[i] || [0, 0]; });
+  const group = new THREE.Group();
+  parts.forEach((p) => group.add(p.mesh));
+  return { group, parts };
+}
+
+// ---------------------------------------------------------------- the phone (D-068)
+// A plain phone, no brand's shape: a rounded body, a glass screen with rounded corners that shows an
+// image, and a small camera plate on the back.
+function roundedRectShape(w, h, r) {
+  const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+function placeholderScreen() {
+  const c = document.createElement('canvas'); c.width = 78; c.height = 168;
+  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 78, 168);
+  grad.addColorStop(0, '#252a29'); grad.addColorStop(1, '#0f1211');
+  g.fillStyle = grad; g.fillRect(0, 0, 78, 168);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+/** Returns { group, parts } like buildProduct, the phone standing on y = 0. */
+function buildPhone() {
+  const parts = [];
+  const W = 1.05, H = 2.24, D = 0.1, R = 0.16;
+  const add = (geo, role) => { const m = new THREE.Mesh(geo, null); m.castShadow = true; m.receiveShadow = true; parts.push({ mesh: m, role }); return m; };
+  const body = add(new RoundedBoxGeometry(W, H, D, 6, R), 'body'); body.position.y = H / 2;
+  // The screen is unlit like an OLED. ShapeGeometry uses world-space UVs, so fit the whole photo.
+  const w = W - 0.07, h = H - 0.07;
+  const screen = add(new THREE.ShapeGeometry(roundedRectShape(w, h, R * 0.8), 12), 'screen');
+  const uv = screen.geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / w + 0.5, uv.getY(i) / h + 0.5);
+  screen.position.set(0, H / 2, D / 2 + 0.002);
+  screen.material = new THREE.MeshBasicMaterial({ map: placeholderScreen(), toneMapped: false });
+  const cam = add(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 32), 'trim');
+  cam.rotation.x = Math.PI / 2; cam.position.set(-W / 2 + 0.17, H - 0.22, -D / 2 - 0.011);
+  parts.forEach((p) => { p.base = p.mesh.position.clone(); p.explode = [0, 0]; });
   const group = new THREE.Group();
   parts.forEach((p) => group.add(p.mesh));
   return { group, parts };
@@ -296,14 +338,15 @@ function createContactShadow(renderer, size = 4.2, res = 512, height = 1.1) {
     group,
     render(scene, hide) {
       const bg = scene.background, env = scene.environment; scene.background = null;
-      hide.forEach((o) => { o.userData._v = o.visible; o.visible = false; }); plane.visible = false;
+      const hidden = hide.filter(Boolean); // a transparent stage has no cove to hide
+      hidden.forEach((o) => { o.userData._v = o.visible; o.visible = false; }); plane.visible = false;
       scene.overrideMaterial = depth;
       const cc = renderer.getClearAlpha(); renderer.setClearAlpha(0);
       renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam);
       scene.overrideMaterial = null; renderer.setClearAlpha(cc);
       blur(2.2); blur(0.9);
       renderer.setRenderTarget(null);
-      hide.forEach((o) => { o.visible = o.userData._v; }); plane.visible = true; scene.background = bg; scene.environment = env;
+      hidden.forEach((o) => { o.visible = o.userData._v; }); plane.visible = true; scene.background = bg; scene.environment = env;
     },
     dispose() { rt.dispose(); rtBlur.dispose(); planeGeo.dispose(); plane.material.dispose(); depth.dispose(); hBlur.dispose(); vBlur.dispose(); },
   };
@@ -347,7 +390,8 @@ export function createStage(container, opts) {
   opts = opts || {};
   const canvas = document.createElement('canvas');
   canvas.className = 'fe-studio3d__view';
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: !!opts.alpha, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+  if (opts.alpha) renderer.setClearColor(0x000000, 0);
   container.append(canvas);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -378,6 +422,7 @@ export function createStage(container, opts) {
   const owned = new Set(); // materials created here (disposed on change)
 
   function setBackground(hex) {
+    if (opts.alpha) return; // no background and no cove; the environment still lights the scene
     const c = new THREE.Color(hex);
     scene.background = c;
     if (cove) { cove.material.color.copy(c); } else { cove = makeCove(c); scene.add(cove); }
@@ -388,6 +433,7 @@ export function createStage(container, opts) {
     const trimName = 'steel';
     let trim = null, brass = null, liquid = null, rubber = null;
     for (const p of parts) {
+      if (p.role === 'screen') continue; // the screen's material is the image it shows, not the body preset
       if (p.role === 'body') p.mesh.material = body;
       else if (p.role === 'glass') p.mesh.material = body;
       else if (p.role === 'liquid') {
@@ -453,18 +499,55 @@ export function createStage(container, opts) {
     controls.target.copy(target); state.tween = null; controls.update();
     state.dirty = true;
   }
+  function clearParts() {
+    parts.forEach((p) => { p.mesh.geometry.dispose(); if (p.role === 'screen') { p.mesh.material.map.dispose(); p.mesh.material.dispose(); } product.remove(p.mesh); });
+    parts = [];
+  }
   function setShape(shape) {
     state.shape = shape;
-    parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); });
+    clearParts();
     if (model) { disposeTree(model); product.remove(model); model = null; }
-    const built = buildProduct(shape, TIERS[tier].seg);
+    const built = shape === 'phone' ? buildPhone() : buildProduct(shape, TIERS[tier].seg);
     parts = built.parts; parts.forEach((p) => product.add(p.mesh));
     applyMaterials(); frameObject(); // frame the assembled product so exploding never re-zooms
     const ex = state.explode || 0; state.explode = -1; setExplode(ex);
     state.contactDirty = true; invalidateScene();
   }
+  // Each URL loads once, including concurrent requests; point one live texture at the photograph.
+  const screenImages = new Map();
+  let screenRequest = 0;
+  function setScreenImage(url) {
+    const part = parts.find((p) => p.role === 'screen');
+    if (!part) return Promise.resolve(false);
+    const request = ++screenRequest;
+    let ready = screenImages.get(url);
+    if (!ready) {
+      ready = new Promise((ok, fail) => {
+        const img = new Image();
+        img.onload = () => ok(img);
+        img.onerror = () => { screenImages.delete(url); fail(new Error(`The screen's image did not load: ${url}`)); };
+        img.src = url;
+      });
+      screenImages.set(url, ready);
+    }
+    return ready.then((img) => {
+      if (request !== screenRequest || !parts.includes(part)) return false;
+      const t = part.mesh.material.map;
+      if (t.image === img) return true;
+      // WebGL's allocated texture storage is immutable; same-size tour frames can update in place.
+      if (t.image.width !== img.width || t.image.height !== img.height) t.dispose();
+      t.image = img; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+      state.dirty = true; if (accum) accum.reset();
+      return true;
+    });
+  }
+  /** The phone's yaw (radians) — set outright, for a tool that drives it frame by frame. */
+  function setDeviceAngle(yaw) {
+    product.rotation.y = Number(yaw) || 0;
+    state.contactDirty = true; invalidateScene();
+  }
   function setModel(gltfScene, name) {
-    parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); }); parts = [];
+    clearParts();
     if (model) { disposeTree(model); product.remove(model); }
     model = gltfScene; state.shape = 'model'; state.modelName = name;
     const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3());
@@ -523,8 +606,21 @@ export function createStage(container, opts) {
     passes = { accum };
     gtao = null; bokeh = null;
     if (T.ao && state.aoOn) { gtao = new GTAOPass(scene, camera, state.w, state.h); gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.6, thickness: 1.2, scale: 1, samples: 16 }); gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 }); gtao.blendIntensity = 0.8; composer.addPass(gtao); passes.ao = gtao; }
-    if (T.dof && state.dofOn) { bokeh = new BokehPass(scene, camera, { focus: state.fit, aperture: 0.0018, maxblur: 0.006 }); composer.addPass(bokeh); passes.dof = bokeh; }
-    if (T.bloom && state.bloomOn) { composer.addPass(passes.sanitize = new ShaderPass(SANITIZE)); const b = new UnrealBloomPass(new THREE.Vector2(state.w, state.h), 0.07, 0.25, 1.2); composer.addPass(b); passes.bloom = b; }
+    if (T.dof && state.dofOn) {
+      bokeh = new BokehPass(scene, camera, { focus: state.fit, aperture: 0.0018, maxblur: 0.006 });
+      // The stock Bokeh shader overwrites the averaged alpha with 1.
+      if (opts.alpha) bokeh.materialBokeh.fragmentShader = bokeh.materialBokeh.fragmentShader.replace('gl_FragColor.a = 1.0;', '');
+      composer.addPass(bokeh); passes.dof = bokeh;
+    }
+    if (T.bloom && state.bloomOn) {
+      composer.addPass(passes.sanitize = new ShaderPass(SANITIZE));
+      const b = new UnrealBloomPass(new THREE.Vector2(state.w, state.h), 0.07, 0.25, 1.2);
+      if (opts.alpha) Object.assign(b.blendMaterial, {
+        blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+        blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+      });
+      composer.addPass(b); passes.bloom = b;
+    }
     composer.addPass(passes.output = new OutputPass());
     if (state.vignetteOn) { const v = new ShaderPass(SOFT_VIGNETTE); v.uniforms.strength.value = 0.32; composer.addPass(v); passes.vignette = v; }
     if (T.aa === 'smaa') composer.addPass(passes.aa = new SMAAPass());
@@ -547,7 +643,7 @@ export function createStage(container, opts) {
     key.castShadow = T.shadow > 0;
     if (T.shadow) { key.shadow.mapSize.set(T.shadow, T.shadow); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; } }
     resize(state.w, state.h, true);
-    if (state.shape && state.shape !== 'model') setShape(state.shape);
+    if (state.shape && state.shape !== 'model' && state.shape !== 'phone') setShape(state.shape);
   }
   // Keep the orbit direction and the user's zoom (distance / fit) when the aspect ratio changes the fit.
   function refitCamera(ratio) {
@@ -745,7 +841,7 @@ export function createStage(container, opts) {
     if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
     contact.dispose();
     owned.forEach((m) => m.dispose()); owned.clear();
-    parts.forEach((p) => p.mesh.geometry.dispose());
+    clearParts(); screenImages.clear();
     if (model) disposeTree(model);
     if (cove) { cove.geometry.dispose(); cove.material.dispose(); }
     texCache.forEach((t) => t.dispose()); texCache.clear();
@@ -762,7 +858,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose, setExplode, setOrbit,
+    setBackground, setShape, setScreenImage, setDeviceAngle, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     recordTurntable, get recording() { return !!state.recording; },

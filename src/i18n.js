@@ -137,6 +137,7 @@ const ui = {
     'compare.title': '09 / Before–after', 'compare.tag': 'COMPARE / RANGE', 'compare.foot': 'Drag, click or use the arrow keys.',
     'marquee.title': '10 / Marquee', 'marquee.tag': 'TICKER / LOOP', 'marquee.foot': 'Infinite ticker with a pause button; stops off screen.',
     'counter.title': '11 / Counters', 'counter.tag': 'NUMBERS / IN VIEW', 'counter.foot': 'Counts up when scrolled into view.',
+    'device3d.title': '12 / Device in 3D', 'device3d.tag': 'THREE.JS · PHONE · STUDIO LIGHT', 'device3d.foot': 'A real phone under studio light: the screen shows an image, the reflections move as it turns.',
     'toolbar.theme': 'Light theme', 'toolbar.themeBack': 'Dark theme',
     'status.compare': '09 / Comparison at ',
     'cat.editor': 'Live params', 'cat.reset': 'Reset', 'cat.callback': 'callback (set in code)', 'cat.badjson': 'Invalid JSON — keeping the last valid value', 'cat.jump': 'Jump to',
@@ -307,6 +308,7 @@ const ui = {
     'compare.title': '09 / לפני–אחרי', 'compare.tag': 'השוואה / מחוון', 'compare.foot': 'גררו, לחצו או השתמשו בחצים.',
     'marquee.title': '10 / סרט נע', 'marquee.tag': 'טיקר / לולאה', 'marquee.foot': 'סרט אינסופי עם כפתור עצירה; נעצר מחוץ למסך.',
     'counter.title': '11 / מונים', 'counter.tag': 'מספרים / בתצוגה', 'counter.foot': 'סופר כלפי מעלה כשהרכיב נכנס לתצוגה.',
+    'device3d.title': '12 / מכשיר בתלת-ממד', 'device3d.tag': 'THREE.JS · טלפון · אור סטודיו', 'device3d.foot': 'טלפון אמיתי תחת אור סטודיו: המסך מציג תמונה, וההשתקפויות זזות כשהוא מסתובב.',
     'toolbar.theme': 'ערכת צבעים בהירה', 'toolbar.themeBack': 'ערכת צבעים כהה',
     'status.compare': '09 / השוואה ב-',
     'cat.editor': 'פרמטרים חיים', 'cat.reset': 'איפוס', 'cat.callback': 'פונקציה (מוגדרת בקוד)', 'cat.badjson': 'JSON לא תקין — נשמר הערך התקין האחרון', 'cat.jump': 'מעבר אל',
@@ -376,6 +378,8 @@ export function demoParams(key, lang, report) {
         },
       } : {}) };
     }
+    case 'device3d':
+      return he ? { label: 'טלפון בסטודיו', ui: { loading: 'טוען את מנוע הרינדור…' } } : {};
     case 'story3d':
       return he ? {
         label: 'סיפור מוצר בתלת-ממד', sampleLabel: 'טקסט לדוגמה',

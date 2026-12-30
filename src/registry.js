@@ -14,10 +14,11 @@ import * as spotlight from './components/spotlight.js';
 import * as compare from './components/compare.js';
 import * as marquee from './components/marquee.js';
 import * as counter from './components/counter.js';
+import * as device3d from './components/device3d.js';
 
 /** @type {{meta: import('./core.js').ComponentMeta, mount: (el: HTMLElement, params?: Object) => import('./core.js').ComponentHandle}[]} */
-export const components = [studio3d, story3d, webgl, magnet, morph, material, type, scroll, field, spotlight, compare, marquee, counter];
+export const components = [studio3d, story3d, webgl, magnet, morph, material, type, scroll, field, spotlight, compare, marquee, counter, device3d];
 
 export const byKey = Object.fromEntries(components.map((c) => [c.meta.key, c]));
 export const byId = Object.fromEntries(components.map((c) => [c.meta.id, c]));
-export const VERSION = '0.23.0';
+export const VERSION = '0.24.0';
