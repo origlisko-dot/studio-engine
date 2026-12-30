@@ -2,7 +2,7 @@
 // the tool reports and what the video shows agree. Every length is in frames at FPS.
 
 export const FPS = 30;
-export const STYLES = ['combined', 'phone', 'camera', 'kinetic'];
+export const STYLES = ['combined', 'phone', 'camera', 'kinetic', 'device'];
 export const END = 96; // the closing card
 export const CROSSFADE = 10; // where the tour jumps between parts of the page far apart
 export const EXIT = 14; // the phone or the page leaves while the closing card arrives

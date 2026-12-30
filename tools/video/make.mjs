@@ -10,7 +10,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HELP, parseCli } from './lib/args.mjs';
 import { findBrowser } from './lib/browser.mjs';
-import { DEVICES, firstScreen, launch, openPage, shootTour } from './lib/capture.mjs';
+import { DEVICES, firstScreen, launch, openPage, shootDevice, shootTour } from './lib/capture.mjs';
+import { deviceYaw } from './lib/device.mjs';
 import { chooseStops, hookLines, shownUrl, TIMING, tourPlan, tourWords } from './lib/plan.mjs';
 import { previewPage } from './lib/preview.mjs';
 import { coverFrame, previewFrames, videoList } from './lib/props.mjs';
@@ -27,7 +28,7 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')).version;
 // Photographs kept from an earlier run are used again only if the code that made them is the same.
 const CODE = createHash('sha256');
-for (const f of ['lib/capture.mjs', 'lib/plan.mjs', 'src/timeline.js']) CODE.update(await readFile(join(ROOT, f)));
+for (const f of ['lib/capture.mjs', 'lib/device.mjs', 'lib/plan.mjs', 'src/timeline.js']) CODE.update(await readFile(join(ROOT, f)));
 const CODE_HASH = CODE.digest('hex').slice(0, 16);
 
 /** How long since `t0`, for the person waiting. */
@@ -66,7 +67,7 @@ async function photograph({ o, need, server, capDir, browserPath, key, say }) {
   const browser = await launch(browserPath);
   try {
     const url = `${server.url}site/index.html`, tours = {}, problems = [];
-    let info = null, stops = null;
+    let info = null, stops = null, phonePlan = null;
     for (const dev of devices) {
       const d = DEVICES[dev];
       say(`Opening the site on a ${dev === 'phone' ? 'phone' : 'computer'} screen (${d.w} x ${d.h})`);
@@ -91,8 +92,19 @@ async function photograph({ o, need, server, capDir, browserPath, key, say }) {
         const r = await shootTour(s, plan, dir, { onFrame: meter(say, 'frames') });
         say(`  photographed in ${took(t0)}`);
         tours[dev] = { dir: `capture/${dev}/`, files: r.files, plan: { cuts: plan.cuts, holds: plan.holds }, words: tourWords(plan, stops, r.chapters) };
+        if (dev === 'phone') phonePlan = plan;
       }
       await s.ctx.close();
+    }
+    if (need.device) {
+      const yaw = deviceYaw(phonePlan);
+      const screens = tours.phone.files.map((f) => `${server.url}capture/phone/${f}`);
+      say(`Photographing the 3D phone: ${yaw.length} frames`);
+      const t0 = Date.now();
+      const r = await shootDevice(browser, `${server.url}device.html`, yaw, screens, join(capDir, 'device'), { onFrame: meter(say, 'phone') });
+      say(`  photographed in ${took(t0)}`);
+      problems.push(...r.problems.map((p) => `device: ${p}`));
+      tours.device = { dir: 'capture/device/', files: r.files, plan: { cuts: phonePlan.cuts, holds: phonePlan.holds } };
     }
     // The site's fonts are read from where this tool serves the site, whatever port it has next time.
     info.fonts = info.fonts.map((f) => ({ ...f, path: decodeURIComponent(new URL(f.url).pathname.slice(1)) }));
@@ -116,15 +128,15 @@ async function prepare(o, say) {
   say(`Browser: ${browser.path} (${browser.from})`);
   const capDir = join(site.work, 'capture');
   const key = JSON.stringify({ v: VERSION, code: CODE_HASH, hash: site.hash, stops: o.stops, max: o.maxStops, seconds: o.seconds });
-  // What the styles need photographed: on the phone, the tour (2) or only the first screen (1); and the computer.
-  const need = { phone: o.styles.some((s) => s === 'combined' || s === 'phone') ? 2 : o.styles.includes('kinetic') ? 1 : 0, desktop: o.styles.includes('camera') };
+  // What the styles need photographed: the phone tour (2) or first screen (1), the computer and the 3D phone.
+  const need = { phone: o.styles.some((s) => s === 'combined' || s === 'phone' || s === 'device') ? 2 : o.styles.includes('kinetic') ? 1 : 0, desktop: o.styles.includes('camera'), device: o.styles.includes('device') };
   let meta = null;
   if (!o.fresh) {
     try { meta = JSON.parse(await readFile(join(capDir, 'meta.json'), 'utf8')); } catch { meta = null; }
     // Photographs of this same export, made the same way, that hold what these styles need (perhaps more).
-    if (meta && !(meta.key === key && meta.phone >= need.phone && (meta.desktop || !need.desktop))) meta = null;
+    if (meta && !(meta.key === key && meta.phone >= need.phone && (meta.desktop || !need.desktop) && (!need.device || meta.tours.device))) meta = null;
   }
-  const server = await serve({ '/site/': site.dir, '/capture/': capDir });
+  const server = await serve({ '/': join(ROOT, '../..'), '/site/': site.dir, '/capture/': capDir });
   try {
     if (meta) {
       say('Using the photographs made earlier of this same export (--fresh makes them again).');

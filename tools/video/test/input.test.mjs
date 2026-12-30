@@ -107,7 +107,7 @@ test('the command line: defaults, lists, "all", and clear refusals', () => {
   // All five formats unless asked otherwise: the owner's choice of 21 Dec 2026.
   assert.deepEqual([o.input, o.styles, o.formats, o.stops, o.maxStops, o.seconds, o.hooks, o.sample, o.scale, o.studio],
     ['site.zip', ['combined'], ['9x16', 'status', '4x5', '1x1', '16x9'], [], 5, 2, 1, false, 1, false]);
-  assert.deepEqual(parseCli(['s', '--style', 'all', '--formats', '1x1,16x9,1x1']).styles, ['combined', 'phone', 'camera', 'kinetic']);
+  assert.deepEqual(parseCli(['s', '--style', 'all', '--formats', '1x1,16x9,1x1']).styles, ['combined', 'phone', 'camera', 'kinetic', 'device']);
   assert.deepEqual(parseCli(['s', '--formats', '1x1,16x9,1x1']).formats, ['1x1', '16x9']);
   assert.deepEqual(parseCli(['s', '--stops', 'hero3d, cta']).stops, ['hero3d', 'cta']);
   assert.throws(() => parseCli(['s', '--style', 'spin']), /--style: "spin" is not one of/);
@@ -120,7 +120,7 @@ test('the command line: defaults, lists, "all", and clear refusals', () => {
 
 test('the command line for the Studio: every style in every format, and nothing that only rendering here uses', () => {
   const s = parseCli(['site.zip', '--studio']);
-  assert.deepEqual([s.studio, s.open, s.styles, s.formats.length], [true, true, ['combined', 'phone', 'camera', 'kinetic'], 5]);
+  assert.deepEqual([s.studio, s.open, s.styles, s.formats.length], [true, true, ['combined', 'phone', 'camera', 'kinetic', 'device'], 5]);
   assert.deepEqual(parseCli(['--studio', '--style', 'kinetic', '--formats', '9x16']).styles, ['kinetic']);
   assert.equal(parseCli(['--studio', '--no-open']).open, false);
   assert.throws(() => parseCli(['--studio', '--preview']), /do not go together/);
