@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FORM · device</title>
+<style>html, body { margin: 0; height: 100%; background: transparent; } #device { position: fixed; inset: 0; }</style>
+</head>
+<body>
+<div id="device"></div>
+<script type="module">
+  // The tool's page for the 3D phone (D-068): mounts form/device3d with params from the query
+  // (?lighting=gallery&camera=threequarter&material=obsidian&quality=medium&zoom=1.15) and offers the
+  // tool one function, window.__formDevice.step({ screen, yaw }) — set the screen's photograph and
+  // the phone's angle, render at once, resolve when the photograph has loaded. Nothing animates by
+  // itself, so the same site gives the same frames.
+  import { mount } from './src/components/device3d.js';
+  const q = new URLSearchParams(location.search);
+  const params = { autoRotate: false, transparent: true, quality: 'medium', zoom: 1.15 };
+  for (const k of ['lighting', 'camera', 'material', 'color', 'quality']) if (q.get(k)) params[k] = q.get(k);
+  if (q.get('zoom')) params.zoom = Number(q.get('zoom'));
+  const handle = mount(document.querySelector('#device'), params);
+  window.__formDevice = {
+    async step({ screen, yaw } = {}) {
+      if (screen != null) await handle.setScreen(screen);
+      if (yaw != null) handle.setPose({ yaw });
+      await handle.renderStill();
+      return true;
+    },
+  };
+  document.documentElement.dataset.ready = 'true';
+</script>
+</body>
+</html>
