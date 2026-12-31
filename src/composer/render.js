@@ -1,6 +1,7 @@
 // Renders a composed site (from the composer or an exported site.json) into a root element.
 // Each section mounts its component lazily; destroy() releases every component.
-import { SECTION_TYPES, configOptions, LINK_RE, HERO_TYPES } from './sections.js';
+import { SECTION_TYPES, configOptions, LINK_RE, isHero, phoneChoices, phoneScreens } from './sections.js';
+import { phoneSection } from './phone.js';
 import { accentVars, bandVars } from './color.js';
 import { styleOf, STYLE_BG } from './styles.js';
 import { enterOf, lookValue, motionOf, progressOf, scrollOf, titleOf } from './look.js';
@@ -13,6 +14,7 @@ import { h } from '../core.js';
 const LOADERS = {
   studio3d: () => import('../components/studio3d.js'),
   story3d: () => import('../components/story3d.js'),
+  device3d: () => import('../components/device3d.js'),
   type: () => import('../components/type.js'),
   compare: () => import('../components/compare.js'),
   counter: () => import('../components/counter.js'),
@@ -235,7 +237,7 @@ export function renderSection(sec, lang, opts = {}) {
   const head = (cls = 'cx-head') => {
     const box = h('div', { class: cls });
     if (c.eyebrow) box.append(h('span', { class: 'cx-eyebrow' }, txt(c.eyebrow)));
-    if (c.heading) box.append(h(HERO_TYPES.includes(sec.type) ? 'h1' : 'h2', { class: 'cx-h' }, txt(c.heading)));
+    if (c.heading) box.append(h(isHero(sec) ? 'h1' : 'h2', { class: 'cx-h' }, txt(c.heading)));
     if (c.body) box.append(h('p', { class: 'cx-body' }, txt(c.body)));
     return box.childNodes.length ? box : null;
   };
@@ -265,7 +267,10 @@ export function renderSection(sec, lang, opts = {}) {
     return img;
   };
   // handle: the mounted component; onMounted: run after it mounts (the configurator re-applies a choice made while it loaded).
-  let slot = null, headEl = null, handle = null, onMounted = null;
+  let slot = null, headEl = null, handle = null, onMounted = null, phone = null, phoneKey = '';
+  const phoneChoicesKey = sec.type === 'phone' ? JSON.stringify(phoneChoices(sec.params)) : '';
+  const shotsOf = (copy) => phoneScreens(copy).filter((s) => imageRef(s.image));
+  const keyOf = (copy) => JSON.stringify([shotsOf(copy).map((x) => imageRef(x.image)), phoneScreens(copy).length]);
   switch (sec.type) {
     case 'header': {
       inner.append(h('b', { class: 'cx-brand' }, txt(c.brand)), c.note ? h('span', { class: 'cx-note' }, txt(c.note)) : '');
@@ -575,6 +580,28 @@ export function renderSection(sec, lang, opts = {}) {
       fs.addEventListener('change', (e) => { if (e.target && e.target.name === group) show(Number(e.target.value)); });
       break;
     }
+    case 'phone': {
+      const hero = isHero(sec), shots = shotsOf(c);
+      phoneKey = keyOf(c);
+      const words = () => {
+        const href = txt(c.href).trim(), label = txt(c.button).trim(), hd = head();
+        return [...(hd ? [hd] : []), ...(label && href && LINK_RE.test(href) ? [h('p', { class: 'cx-hero__actions' }, h('a', { class: 'cx-contact__btn cx-contact__btn--wa cx-hero__btn', href }, label))] : [])];
+      };
+      phone = phoneSection(el, {
+        lang, hero, choices: phoneChoices(sec.params), opts, words, heading: () => txt(c.heading).trim(),
+        blanks: !shots.length || shots.length < phoneScreens(c).length, empty: ui.imgEmpty,
+        screens: shots.map((s, i) => {
+          const ref = imageRef(s.image), f = imageFiles(ref);
+          const img = picture(s.image, s.alt, '360px', { first: hero && i === 0 });
+          // The 800 px copy is plenty for a phone's screen.
+          const url = () => (opts.client ? Promise.resolve('') : opts.preview ? (typeof opts.imageUrls === 'function' ? opts.imageUrls(ref).then((u) => (u ? u.small || u.src : '')) : Promise.resolve('')) : Promise.resolve(f.small || f.full));
+          return { alt: s.alt, caption: s.caption, img, url };
+        }),
+      });
+      inner.append(phone.el);
+      slot = phone.el.querySelector('.cx-phone__view');
+      break;
+    }
     case 'statement': {
       slot = h('div', { class: 'cx-slot' }); inner.append(slot);
       if (c.body) inner.append(h('p', { class: 'cx-body' }, txt(c.body)));
@@ -610,7 +637,29 @@ export function renderSection(sec, lang, opts = {}) {
   // In the static copy the address goes into data-static-src: an <img> with a src starts loading even
   // while detached, and the poster only exists inside the exported folder. renderStatic() renames it.
   const posterImg = () => h('img', { class: 'cx-poster__img', [opts.static ? 'data-static-src' : 'src']: poster.src, alt: params.label || '', width: String(poster.w || ''), height: String(poster.h || ''), fetchpriority: 'high', decoding: 'async' });
-  if (opts.static && def.component) {
+  if (phone) {
+    // The flat phone is there at once; the 3D phone is fetched when the section comes near (D-069).
+    const start = () => phone.first().then((first) => {
+      if (dead) return;
+      if (!first.ok) { phone.failed(); return; }
+      return LOADERS.device3d().then((mod) => {
+        if (dead) return;
+        handle = mod.mount(phone.mount, { ...params, screen: first.screen, label: first.label, autoRotate: params.autoRotate && opts.motion !== 'off' });
+        phone.attach(handle);
+      }).catch((e) => { if (!dead) { console.warn('composer: the 3D phone could not load', e); phone.failed(); } });
+    });
+    if (!phone.canMount) resolveReady();
+    else if (!opts.posterFirst) start().finally(() => resolveReady());
+    else {
+      resolveReady();
+      if (prefersStill()) phone.offer(start);
+      else if (typeof IntersectionObserver === 'function') {
+        slot.dataset.deferred = 'true';
+        io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); io = null; idleT = idle(() => { if (dead) return; delete slot.dataset.deferred; start(); }); } }, { rootMargin: isHero(sec) ? '200px' : '100% 0px' });
+        io.observe(slot);
+      } else start();
+    }
+  } else if (opts.static && def.component) {
     // Export-time HTML (D-038): the page without scripts, for search engines, link previews and
     // readers without JavaScript. The page script replaces it with the interactive page.
     const list = (items, map) => h('ul', { class: 'cx-static-list' }, ...items.map((x) => h('li', {}, ...map(x))));
@@ -678,6 +727,12 @@ export function renderSection(sec, lang, opts = {}) {
     // The configurator's panel is built from these fields, so a change to them needs a full render.
     if (sec.type === 'configurator' && ['options', 'optionsLabel', 'askLabel', 'askText', 'whatsapp', 'product'].some((k) => JSON.stringify(nc[k]) !== JSON.stringify(c[k]))) return false;
     const np = def.toParams(nc, nextSec.params || {}, nextLang);
+    if (phone) {
+      if (keyOf(nc) !== phoneKey || phoneChoicesKey !== JSON.stringify(phoneChoices(nextSec.params))) return false;
+      Object.assign(c, nc); for (const k of Object.keys(c)) if (!(k in nc)) delete c[k];
+      phone.patch(shotsOf(c));
+      return true;
+    }
     if (Object.values(np).some((v) => typeof v === 'function')) return false;
     const strip = (o) => JSON.stringify({ ...o, label: undefined });
     if (strip(np) !== strip(params)) return false;
@@ -691,7 +746,7 @@ export function renderSection(sec, lang, opts = {}) {
   }
   return {
     el, ready, handle: () => handle, patchCopy,
-    destroy() { dead = true; if (io) { io.disconnect(); io = null; } if (mo) { mo.disconnect(); mo = null; } cancelIdle(idleT); idleT = null; if (handle) { handle.destroy(); handle = null; } el.remove(); },
+    destroy() { dead = true; if (io) { io.disconnect(); io = null; } if (mo) { mo.disconnect(); mo = null; } cancelIdle(idleT); idleT = null; if (phone) phone.destroy(); if (handle) { handle.destroy(); handle = null; } el.remove(); },
   };
 }
 
@@ -737,7 +792,7 @@ export function renderSite(root, site, opts = {}) {
     const statementLink = () => h('a', { class: 'cx-a11y', href: site.statementHref || `#${STATEMENT_ID}` }, ui.statement);
     // A statement on a page of its own is already in the header's page list; the footer still links to it.
     const statementInNav = Array.isArray(site.nav) && site.nav.length > 1 && !!site.statementPage && site.statementPage !== 'home' && site.nav.some((n) => n.page === site.statementPage);
-    const ph = site.pageName && !site.sections.some((s) => HERO_TYPES.includes(s.type)) ? renderPageHead(site.pageName, lang) : null;
+    const ph = site.pageName && !site.sections.some(isHero) ? renderPageHead(site.pageName, lang) : null;
     if (ph && !site.sections.some((s) => s.type === 'header')) { parts.push(ph); root.append(ph.el); }
     for (const sec of site.sections) {
       const extra = hasStatement && sec.type !== 'access' ? [statementLink()] : null;

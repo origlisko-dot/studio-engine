@@ -1,5 +1,29 @@
 # Verification
 
+## v0.25 (branch `cursor/device-section-v0.25-1607`): the 3D phone in the composer (D-069)
+
+Run on 31 Dec 2026 on Linux, Chrome 157 via `CHROMIUM_PATH` with SwiftShader, and Node 22.
+
+| Run | Result |
+|---|---|
+| `python3 tests/smoke.py`, the whole suite, before the button fix below | **865/865**, in 875 s |
+| `ONLY=phone,hero,quality,configurator,styles python3 tests/smoke.py`, after it | **92/92**. The `phone` step's 21 checks: adding the section as an opening; the editor's choices; the quality check on missing screenshots and descriptions; edits that keep the 3D phone running; screens changed by scrolling, buttons and keys, with the phone held in view and the right colour on its screen; reduced motion; side and role; the phone preview; contrast in both themes; unsafe params; client stand-ins; the export and its HTML without scripts; the exported page at 390 × 844 in Hebrew, under reduced motion, and with Three.js blocked |
+| `node --test "test/*.test.mjs"` in `tools/video` | **79/79**; the 7 end-to-end tests skipped here and left to CI |
+| By hand in headless Chromium: three screenshots uploaded in the composer, exported, and the page scrolled | Looked at in screenshots and a recording at 1280 × 760 and 390 × 844 in Hebrew, in the light theme, under reduced motion and without JavaScript. The video tool's capture read the section as the opening and planned to play through its three screens; no video of it was rendered |
+
+### Found while testing, and fixed
+- **The phone scrolled away instead of staying in view.** The extra length was padding, which a sticky element cannot travel through. It is now an empty block after the phone.
+- **The pause button covered a corner of the phone** on narrow screens. It has a row of its own.
+- **Typing the first caption restarted the 3D phone.** The composer now keeps the captions' place ready.
+- **Accent link buttons had the page's text colour** (1.02:1 in the dark theme), in the older sections too. See D-069.
+- **An opening's screen buttons began below the fold.** The pinned opening starts right under the header.
+
+### Not verified (v0.25)
+- Real phones and tablets, Safari, Firefox, a screen reader, a real GPU.
+- The editorial and friendly styles with this section, and its section backgrounds, were not looked at one by one.
+- The client page itself: its stand-ins were checked by rendering the section as that page does.
+
+
 ## v0.24 (branch `cursor/device3d-v0.24-1607`): the 3D phone (D-068)
 
 Run on 30 and 31 Dec 2026 on Linux. The browser suite used Chrome 157 via `CHROMIUM_PATH`, with SwiftShader. The video tests used Node 22, Chrome Headless Shell build 1234 and the composer's Hebrew demo with its sample copy.

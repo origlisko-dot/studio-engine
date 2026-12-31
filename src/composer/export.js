@@ -1,7 +1,7 @@
 // "Export site": turns a composed site into a standalone static folder (as a ZIP) that runs
 // from any static file server. Files are fetched from the running Studio Engine origin and
 // the module graph is crawled so only what the chosen sections need is included.
-import { SECTION_TYPES, filmOf } from './sections.js';
+import { SECTION_TYPES, filmOf, isHero, phoneScreens } from './sections.js';
 import { zipFiles } from './zip.js';
 import { checkFilm, filmFiles } from '../render/film.js';
 import { copyOf, renderStatic, telDigits, EMAIL_RE, businessValue, siteVars } from './render.js';
@@ -50,6 +50,10 @@ function previewImage(sections, lang) {
   const p3 = (sections.find((s) => s.type === 'hero3d' && s.poster) || {}).poster;
   if (p3) return p3;
   for (const s of sections) {
+    if (s.type === 'phone' && isHero(s)) {
+      const shot = phoneScreens(copyOf(s, lang)).map((x) => imageRef(x.image)).find(Boolean);
+      if (shot) return { src: imageFiles(shot).full, w: shot.w, h: shot.h };
+    }
     if (s.type !== 'heroimage') continue;
     const ref = imageRef(copyOf(s, lang).image);
     if (ref) return { src: imageFiles(ref).full, w: ref.w, h: ref.h };

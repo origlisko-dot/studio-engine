@@ -1,4 +1,4 @@
-"""Studio Engine v0.24 browser tests.
+"""Studio Engine v0.25 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -1264,6 +1264,20 @@ def test_device3d(browser):
               return { plain: plain.defaultPrevented, moved: d1 !== d0, zoom: zoom.defaultPrevented, touch: getComputedStyle(c).touchAction };
             }""")
             check('device3d: a plain wheel and a vertical swipe scroll the page; Ctrl + wheel zooms', wheel == {'plain': False, 'moved': False, 'zoom': True, 'touch': 'pan-y'}, str(wheel))
+            unmount_h(page)
+            host = mount_h(page, 'device3d', {'screen': SCREEN_PNG, 'quality': 'low', 'autoRotate': False, 'camera': 'front'})
+            wait_engine(page, '#host-device3d'); wait_state(page, '#host-device3d', ['static'])
+            faded = page.evaluate("""async ([url, split]) => {
+              const h = window.__handle, c = h.el.querySelector('canvas'), copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
+              const g = copy.getContext('2d', { willReadFrequently: true });
+              const red = async () => { await h.renderStill(); g.drawImage(c, 0, 0); return g.getImageData(c.width / 2, c.height * .35, 1, 1).data[0]; };
+              await h.setScreen(url);
+              const ok = await h.fadeTo(split, 300), start = await red();
+              await new Promise((r) => setTimeout(r, 2500));
+              h.setLabel('Another name');
+              return { ok, start, end: await red(), label: c.getAttribute('aria-label') };
+            }""", [SCREEN_PNG, split])
+            check('device3d: fadeTo() cross-fades from the picture shown to the next; setLabel() renames the view', faded['ok'] and faded['start'] < 100 and abs(faded['end'] - 160) <= 6 and faded['label'] == 'Another name', str(faded))
         elif not has_gl and engine_ok:
             img = host.locator('.fe-device3d__flat img')
             check('device3d: without WebGL2 the flat phone uses the screen data URL', img.count() == 1 and img.get_attribute('src') == SCREEN_PNG)
@@ -5945,6 +5959,174 @@ def test_faq(browser):
     check('faq composer: no console errors', not errors, str(errors[:4]))
     ctx.close()
 
+def test_phone_section(browser):
+    """v0.25: the 3D phone as a composer section, its screens changed by buttons, keys and the scroll (D-069)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { studioComposer.remove('s4'); studioComposer.remove('s2'); })()")
+    G = "document.querySelector('.cx-phone')"
+    STATE = f"(() => {{ const g = {G}; return g.dataset.mode + ':' + g.dataset.screen; }})()"
+    LIVE = "(document.querySelector('.cx-phone__view') || {dataset: {}}).dataset.view === '3d'"
+    at = lambda i: f"{G}.dataset.screen === '{i}'"
+    # Scroll the section's track to a share of its run, in the composer's preview or on the page.
+    RUN = """(k) => { const g = document.querySelector('.cx-phone'), t = g.querySelector('.cx-phone__track'), s = g.querySelector('.cx-phone__stage');
+      const sc = document.getElementById('cx-preview'), y0 = sc ? sc.getBoundingClientRect().top : 0, top = parseFloat(g.style.getPropertyValue('--cx-phone-top')) || 0;
+      (sc || window).scrollBy({ top: t.getBoundingClientRect().top - y0 - top + k * (t.offsetHeight - s.offsetHeight), behavior: 'instant' }); }"""
+    IN_VIEW = """(() => { const r = document.querySelector('.cx-phone__view').getBoundingClientRect(), sc = document.getElementById('cx-preview');
+      const b = sc ? sc.getBoundingClientRect() : { top: 0, bottom: innerHeight }; return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; })()"""
+    audit = "(async () => Object.fromEntries((await studioComposer.audit({ quiet: true })).items.map((i) => [i.id, [i.status, (i.found || []).map((f) => f.text).join('|')]])))()"
+
+    page.locator('#cx-add-type').select_option('phone'); page.locator('#cx-add').click()
+    wait_js(page, LIVE, 60000)
+    first = page.evaluate("""(() => { const s = studioComposer.site.sections[1], el = document.querySelector('.cx-sec--phone');
+      return { type: s.type, role: s.params.role, h1: [...document.querySelectorAll('#cx-site h1')].map((n) => n.textContent), empty: !!el.querySelector('.cx-img-empty'),
+        keys: [...document.querySelectorAll('#cx-editor [data-phone-key]')].map((n) => n.dataset.phoneKey), raw: document.querySelectorAll('#cx-editor [data-param]').length }; })()""")
+    check('phone section: added to a home page without an opening, it opens the page with its h1', first['type'] == 'phone' and first['role'] == 'hero' and first['h1'] == ['Sample heading for your app'], str(first))
+    check('phone section: the editor offers its placement and four settings of the look, and no raw params',
+          first['keys'] == ['role', 'side', 'advance', 'color', 'lighting', 'camera', 'autoRotate'] and first['raw'] == 0, str(first))
+    a0 = page.evaluate(audit)
+    check('phone section: without screenshots the quality check warns, as for other image sections', first['empty'] and a0.get('image-empty', [''])[0] == 'warn', str(a0.get('image-empty')))
+
+    page.locator('[data-list=screens] [data-list-add]').click()
+    colours = [(200, 40, 40), (40, 160, 60), (40, 60, 200)]
+    for i, rgb in enumerate(colours):
+        it = f'[data-list=screens] [data-item="{i}"]'
+        page.locator(f'{it} input[type=file]').set_input_files(files=[{'name': f's{i}.png', 'mimeType': 'image/png', 'buffer': make_png(390, 844, rgb)}])
+        page.wait_for_function(f"!!document.querySelector('{it} .cx-imgfield__thumb:not([hidden])')", timeout=30000)
+    a1 = page.evaluate(audit)
+    check('phone section: each screenshot without a description fails the check, the hidden ones too', a1['images'][0] == 'fail' and a1['images'][1] == '3D phone: screen 1|3D phone: screen 2|3D phone: screen 3', str(a1['images']))
+    wait_js(page, LIVE, 60000)
+    page.evaluate("document.querySelector('.cx-phone__mount').dataset.mark = '1'")
+    for i, (alt, cap) in enumerate([('Red home screen', 'Home'), ('Green map', 'Map'), ('Blue profile', 'Profile')]):
+        it = f'[data-list=screens] [data-item="{i}"]'
+        page.locator(f'{it} [data-item-field=alt]').fill(alt); page.locator(f'{it} [data-item-field=caption]').fill(cap)
+    page.locator('#cx-editor [data-copy=heading][data-lang=en]').fill('Your day in one app')
+    page.locator('#cx-editor [data-copy=button][data-lang=en]').fill('Get the app'); page.locator('#cx-editor [data-copy=href][data-lang=en]').fill('#contact')
+    wait_js(page, "!!document.querySelector('.cx-phone .cx-hero__btn')", 10000)
+    check('phone section: typing a heading, descriptions and a button updates the preview', page.evaluate("[document.querySelector('.cx-phone h1').textContent, document.querySelector('.cx-phone__mount canvas').getAttribute('aria-label'), document.querySelectorAll('.cx-phone__dot')[2].getAttribute('aria-label')]") == ['Your day in one app', 'Red home screen', 'Screen 3 of 3: Blue profile'])
+    check('phone section: those edits keep the 3D phone running', page.evaluate("document.querySelector('.cx-phone__mount').dataset.mark") == '1')
+
+    # The scroll changes the screen while the phone stays in view.
+    seen = lambda pg: pg.evaluate(STRIP_RGB, [png_b64(pg.locator('.cx-phone__view')), .45, .55, .45, .55])
+    page.evaluate(RUN, 0.1); wait_js(page, at(0), 5000)
+    page.evaluate(RUN, 0.5); mid = wait_js(page, at(1), 8000)
+    page.wait_for_timeout(1500)
+    px = seen(page); held = page.evaluate(IN_VIEW)
+    page.evaluate(RUN, 0.9); end = wait_js(page, at(2), 8000); held2 = page.evaluate(IN_VIEW)
+    check('phone section: scrolling through the section shows each screen in turn, the phone held in view', mid and end and held and held2 and px[1] > px[0] + 60 and px[1] > px[2] + 50, f'{mid} {end} {held} {held2} {px}')
+    page.locator('.cx-phone__dot').nth(0).click()
+    back = wait_js(page, at(0), 5000); page.wait_for_timeout(1800)
+    st = page.evaluate(f"[{STATE}, document.querySelector('.cx-phone__said').textContent, document.querySelector('.cx-phone__dot[aria-current]').textContent, document.querySelector('.cx-phone__cap.is-on').textContent]")
+    check('phone section: a button goes to its screen, scrolls there and says which screen it is', back and st == ['scroll:0', 'Screen 1 of 3: Home', '1', 'Home'], str(st))
+    page.locator('.cx-phone__dot').nth(0).focus(); page.keyboard.press('ArrowRight')
+    k1 = wait_js(page, at(1), 5000) and page.evaluate("document.activeElement.textContent") == '2'
+    page.keyboard.press('End'); k2 = wait_js(page, at(2), 5000)
+    page.wait_for_timeout(1800)
+    check('phone section: arrow keys and End move between screens and keep focus with them', k1 and k2 and page.evaluate(STATE) == 'scroll:2', page.evaluate(STATE))
+
+    set_reduced(page, True)
+    still = wait_js(page, f"{G}.dataset.mode === 'buttons'", 5000) and page.evaluate("document.querySelector('.cx-phone__mount').dataset.turntable") == '0'
+    set_reduced(page, False)
+    check('phone section: reduced motion stops the scroll-driven change and the sway; it returns afterwards', still and wait_js(page, f"{G}.dataset.mode === 'scroll'", 5000))
+
+    page.locator('[data-phone-key=advance]').select_option('buttons')
+    only = wait_js(page, f"{G}.dataset.mode === 'buttons'", 5000)
+    page.locator('[data-phone-key=side]').select_option('start')
+    wait_js(page, f"{G}.dataset.side === 'start'", 5000)
+    left = page.evaluate("document.querySelector('.cx-phone__track').getBoundingClientRect().left < document.querySelector('.cx-phone__text').getBoundingClientRect().left")
+    page.locator('[data-phone-key=role]').select_option('section')
+    h2 = wait_js(page, "!!document.querySelector('.cx-phone h2') && !document.querySelector('.cx-sec--phone[data-hero]')", 5000)
+    check('phone section: buttons only, the phone before the text, and an ordinary section with an h2', only and left and h2, f'{only} {left} {h2}')
+    page.locator('[data-phone-key=role]').select_option('hero'); page.locator('[data-phone-key=side]').select_option('end'); page.locator('[data-phone-key=advance]').select_option('scroll')
+    wait_js(page, f"{G}.dataset.mode === 'scroll'", 5000)
+    page.locator('.cx-devices [data-device=mobile]').click(); page.wait_for_timeout(500)
+    stacked = page.evaluate("document.querySelector('.cx-phone__track').getBoundingClientRect().top >= document.querySelector('.cx-phone__text').getBoundingClientRect().bottom")
+    page.locator('.cx-devices [data-device=desktop]').click()
+    check("phone section: in the composer's phone preview the phone is under the text", stacked)
+
+    ink = page.evaluate("""(async () => { const { renderSite } = await import('/src/composer/render.js'); const root = document.createElement('main'); document.body.append(root);
+      const ctl = renderSite(root, { accent: '#d8fc83', theme: 'dark', sections: [{ uid: 'a', type: 'heroimage', copy: { en: { heading: 'H', button: 'Go on', href: '#a' } } }] }, {});
+      const out = [document.querySelector('#cx-site .cx-phone .cx-hero__btn'), root.querySelector('.cx-hero__btn')].map((a) => getComputedStyle(a).color); ctl.destroy(); root.remove(); return out; })()""")
+    a_dark = page.evaluate(audit)
+    check('phone section: its button, like the other accent link buttons, has dark text on the light accent in the dark theme', a_dark['contrast'][0] == 'pass' and ink[0] == ink[1] and ink[0] != 'rgb(243, 241, 234)', f"{ink} {a_dark['contrast']}")
+    page.locator('#cx-theme').select_option('light'); wait_js(page, LIVE, 60000)
+    a2 = page.evaluate(audit)
+    check('phone section: in the light theme its text passes contrast, and images, names and motion pass', all(a2[k][0] == 'pass' for k in ('contrast', 'images', 'names', 'motion', 'h1')) and 'engine-phone' in a2, str({k: a2.get(k) for k in ('contrast', 'images', 'names', 'motion', 'h1')}))
+    page.locator('#cx-theme').select_option('dark')
+
+    pure = page.evaluate("""(async () => { const S = await import('/src/composer/sections.js'), R = await import('/src/composer/render.js'), P = await import('/src/composer/phone.js');
+      const bad = S.SECTION_TYPES.phone.toParams({}, { lighting: 'constructor', camera: 'close', color: 'red', screen: 'https://example.com/x.png', engine: 'flat' }, 'he');
+      const ref = { id: 'img-abcdef12', w: 390, h: 844, ext: 'webp' }, sec = { uid: 'q1', type: 'phone', params: {}, copy: { en: { heading: 'H', screens: [{ image: ref, alt: 'A' }, { image: ref, alt: 'B' }, {}, ...Array(6).fill({ image: ref, alt: 'C' })] } } };
+      const root = document.createElement('main'); document.body.append(root);
+      const cl = R.renderSite(root, { sections: [sec] }, { client: true, posterFirst: true });
+      const client = [root.querySelectorAll('.cx-phone__flat .cx-img-standin').length, root.querySelectorAll('.cx-phone img, .cx-phone__mount').length]; cl.destroy();
+      const none = R.renderSite(root, { sections: [{ ...sec, copy: { en: { heading: 'H', screens: [{}] } } }] }, { posterFirst: true });
+      const bare = [!!root.querySelector('.cx-phone__view'), root.querySelector('.cx-phone h2').textContent]; none.destroy(); root.remove();
+      return { bad: [bad.lighting, bad.camera, bad.color, bad.screen || '', bad.engine, bad.mirror], client, bare, at: [0, 0.34, 0.99, 1, -1].map((k) => P.screenAt(k, 3)) }; })()""")
+    check('phone section: unknown choices fall back, and params cannot point the screen elsewhere', pure['bad'] == ['softbox', 'threequarter', '', '', 'three', True] and pure['at'] == [0, 1, 2, 2, 0], str(pure))
+    check('phone section: the client page shows stand-ins (five screens at most); a published section without screenshots shows its words only', pure['client'] == [4, 0] and pure['bare'] == [False, 'H'], str(pure))
+
+    with page.expect_download(timeout=90000) as dl_info:
+        page.locator('#cx-export').click()
+    tmp = Path(tempfile.mkdtemp(prefix='studio-phone-'))
+    with zipfile.ZipFile(io.BytesIO(Path(dl_info.value.path()).read_bytes())) as zf:
+        zf.extractall(tmp)
+    site_root = tmp / 'studio-site'
+    raw_html = (site_root / 'index.html').read_text(encoding='utf-8')
+    check('phone section export: ships the component, its renderer and the screenshots; without scripts all three are listed',
+          all((site_root / f).exists() for f in ('src/components/device3d.js', 'src/render/phone.js', 'src/composer/phone.js')) and len(list((site_root / 'assets').glob('img-*'))) == 3
+          and raw_html.count('<div class="cx-phone__flat"><img') == 3 and 'cx-phone__dot' not in raw_html and 'data-static-src' not in raw_html)
+
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(site_root), **k)
+        def log_message(self, *a): pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    def visit(w, h, errs, **kw):
+        c, p = new_page(browser, w, h, errs, **kw)
+        return c, p
+    def go(p):
+        p.goto(url); p.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=30000)
+    serrors = []
+    c1, p1 = visit(390, 844, serrors); go(p1)
+    p1.locator('.cx-lang').click(); p1.wait_for_function("document.documentElement.dir === 'rtl'", timeout=10000)
+    live = wait_js(p1, LIVE, 60000)
+    p1.evaluate(RUN, 0.5); m1 = wait_js(p1, at(1), 8000) and p1.evaluate(IN_VIEW)
+    p1.locator('.cx-phone__dot').nth(1).focus(); p1.keyboard.press('ArrowLeft'); m2 = wait_js(p1, at(2), 5000)
+    info = p1.evaluate("[document.querySelector('.cx-phone__nav').getAttribute('aria-label'), document.documentElement.scrollWidth > innerWidth + 1, document.querySelector('.fe-device3d__toggle').textContent]")
+    check('phone section exported (390 x 844, Hebrew): the 3D phone loads, follows the scroll, ArrowLeft goes on, nothing overflows', live and m1 and m2 and info == ['מסכים', False, 'עצירת תנועה'], f'{live} {m1} {m2} {info}')
+    c1.close()
+
+    c2, p2 = visit(1280, 800, serrors, reduced_motion='reduce'); go(p2)
+    p2.wait_for_timeout(500)
+    before = p2.evaluate(f"[{STATE}, !!document.querySelector('.cx-phone canvas'), !!document.querySelector('.cx-phone__go')]")
+    p2.locator('.cx-phone__dot').nth(2).click()
+    flat = p2.evaluate("[...document.querySelectorAll('.cx-phone__flat img')].map((i) => i.getAttribute('aria-hidden') || 'shown').join()")
+    p2.locator('.cx-phone__go').click()
+    later = wait_js(p2, LIVE, 60000); p2.wait_for_timeout(800)
+    px = seen(p2)
+    check('phone section exported, reduced motion: a flat phone changed by buttons; "View in 3D" brings the 3D phone on the same screen, standing still',
+          before == ['buttons:0', False, True] and flat == 'true,true,shown' and later and px[2] > px[0] + 80 and p2.evaluate("document.querySelector('.cx-phone__mount').dataset.turntable") == '0', f'{before} {flat} {later} {px}')
+    c2.close()
+
+    c3, p3 = visit(1280, 800, [])
+    p3.route('**/vendor/three/three.module.js', lambda r: r.abort()); go(p3)
+    fell = wait_js(p3, "document.querySelector('.cx-phone__view').dataset.view === 'failed'", 30000)
+    p3.evaluate(RUN, 0.5); f2 = wait_js(p3, at(1), 8000); p3.wait_for_timeout(900)
+    px = seen(p3)
+    check('phone section exported, no 3D: the flat phone stays and its screens still change', fell and f2 and px[1] > px[0] + 60, f'{fell} {f2} {px}')
+    c3.close()
+    serrors[:] = [e for e in serrors if not (e.startswith('requestfailed:') and e.endswith('(net::ERR_ABORTED)'))]
+    check('phone section: no console errors in the composer or on the exported page', not errors and not serrors, str((errors + serrors)[:4]))
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    ctx.close()
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -5966,7 +6148,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('device3d', lambda: test_device3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

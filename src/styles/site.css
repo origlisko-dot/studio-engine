@@ -112,6 +112,8 @@ h2.cx-h{font-size:clamp(26px,calc(5.4 * var(--fe-vw,1vw)),52px)}
 .cx-contact__actions{list-style:none;display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 0;padding:0}
 .cx-contact__btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:12px 20px;border:1px solid var(--cx-line);border-radius:999px;font:600 16px/1.2 var(--cx-font-ui);text-decoration:none;color:inherit}
 .cx-contact__btn--wa{background:var(--fe-accent);border-color:var(--fe-accent);color:var(--fe-accent-ink,#111)}
+/* .cx-site a would otherwise give a link button the page's text colour (v0.25) */
+.cx-site a.cx-contact__btn--wa{color:var(--fe-accent-ink,#111)}
 .cx-contact__btn.is-text{opacity:.75}
 a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 .cx-sec--contact h3{font:600 19px/1.3 var(--cx-font-display);margin:30px 0 8px}
@@ -489,3 +491,63 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 @media (prefers-reduced-motion:reduce){.cx-faq__icon::before,.cx-faq__icon::after{transition:none!important}}
 
 .cx-lightbox__sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* v0.25 (D-069): the 3D phone. Its screenshots sit in a flat phone until the 3D phone has drawn over it. */
+.cx-sec--phone[data-hero]{border-top:0}
+.cx-phone{display:grid;gap:28px;align-items:center}
+.cx-phone[data-alone]{grid-template-columns:minmax(0,1fr)!important}
+.cx-phone__text{min-width:0}
+.cx-phone__text .cx-head{margin-bottom:0}
+.cx-phone__text:empty{display:none}
+.cx-phone[data-side=start] .cx-phone__track,.cx-phone[data-side=start] .cx-phone__all{order:-1}
+.cx-phone__track{min-width:0}
+.cx-phone__stage{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.cx-phone__view{width:100%;height:min(64vh,540px);min-height:300px;container-type:size;isolation:isolate}
+.cx-phone__view::before{content:"";position:absolute;left:50%;top:50%;width:min(100cqw,100cqh);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;z-index:-1;pointer-events:none;
+  background:radial-gradient(closest-side,color-mix(in srgb,var(--fe-accent) 26%,transparent),transparent)}
+.cx-phone__flat{position:relative;display:grid;aspect-ratio:1058/2188;border:6px solid #0b0c0c;border-radius:13%/6.3%;outline:2px solid #9a9da1;background:#0b0c0c;overflow:hidden;box-shadow:0 30px 60px -20px rgba(0,0,0,.55)}
+.cx-phone__view>.cx-phone__flat{position:absolute;left:50%;top:50%;height:min(90cqh,calc(90cqw * 2.07));transform:translate(-50%,-50%);transition:opacity .5s ease}
+.cx-phone__flat>.cx-img,.cx-phone__flat>.cx-img-missing{grid-area:1/1;width:100%;height:100%;min-height:0;aspect-ratio:auto;object-fit:cover;object-position:50% 0;border-radius:0}
+.cx-phone__view .cx-phone__flat>*{opacity:0;transition:opacity .45s ease}
+.cx-phone__view .cx-phone__flat>.is-on{opacity:1}
+.cx-phone__flat>.cx-img-standin{background:var(--cx-bg);border:0}
+.cx-phone[data-still] .cx-phone__flat,.cx-phone[data-still] .cx-phone__flat>*{transition:none}
+.cx-site[data-motion=off] .cx-phone__flat,.cx-site[data-motion=off] .cx-phone__flat>*{transition:none}
+.cx-phone__mount,.cx-site .cx-phone__mount.fe-device3d{position:absolute;inset:0;min-height:0;opacity:0;pointer-events:none;transition:opacity .5s ease;background:none;color:var(--cx-ink);font-family:var(--cx-font-ui)}
+.cx-phone__mount .fe-studio3d__poster{display:none}
+.cx-phone__view[data-view="3d"] .cx-phone__mount{opacity:1;pointer-events:auto}
+.cx-phone__view[data-view="3d"]>.cx-phone__flat{opacity:0;pointer-events:none}
+.cx-phone__view[data-view=failed] .cx-phone__mount{display:none}
+/* The pause button has a row of its own under the phone, kept free before the 3D phone arrives. */
+.cx-phone__view[data-sways]{margin-bottom:40px}
+.cx-phone__mount.fe-device3d{overflow:visible}
+.cx-site .cx-phone__mount .fe-device3d__toggle{inset-inline:0;top:100%;bottom:auto;margin:4px auto 0;width:max-content;min-height:36px;font:500 13px/1 var(--cx-font-ui);color:var(--cx-ink);background:var(--cx-bg);border:1px solid var(--cx-line);backdrop-filter:none;-webkit-backdrop-filter:none}
+.cx-site .cx-phone__mount .fe-device3d__toggle:hover{border-color:var(--cx-ink)}
+.cx-phone__nav{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.cx-phone__dot,.cx-phone__go{min-width:44px;min-height:44px;padding:0 12px;border:1px solid color-mix(in srgb,var(--cx-ink) 35%,transparent);border-radius:999px;background:transparent;color:var(--cx-ink);font:600 15px/1 var(--cx-font-ui);cursor:pointer}
+.cx-phone__go{padding:0 18px}
+.cx-phone__dot:hover,.cx-phone__go:hover{border-color:var(--cx-ink)}
+.cx-phone__dot[aria-current=true]{background:var(--cx-ink);border-color:var(--cx-ink);color:var(--cx-bg)}
+.cx-site[data-style=editorial] :is(.cx-phone__dot,.cx-phone__go){border-radius:2px}
+.cx-phone__caps{display:grid;max-width:30rem;text-align:center}
+.cx-phone__caps[hidden]{display:none}
+.cx-phone__caps>.cx-phone__cap{grid-area:1/1;visibility:hidden}
+.cx-phone__caps>.cx-phone__cap.is-on{visibility:visible}
+.cx-phone__cap{margin:0;font-size:15px;line-height:1.45;color:var(--cx-ink)}
+.cx-phone__said{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.cx-phone__empty{min-height:0;padding:10px 16px}
+.cx-phone__all{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:24px}
+.cx-phone__all li{display:grid;gap:12px;align-content:start;justify-items:center;width:min(240px,100%);text-align:center}
+.cx-phone__all .cx-phone__flat{width:100%}
+/* Following the scroll: the track is longer than the stage, which stays in view below the header. */
+.cx-phone[data-mode=scroll] .cx-phone__run{height:var(--cx-phone-run,0px)}
+.cx-phone[data-mode=scroll] .cx-phone__stage{position:sticky;top:var(--cx-phone-top,0px);min-height:var(--cx-phone-room,100vh);padding-block:16px}
+.cx-phone[data-mode=scroll] .cx-phone__view{height:min(calc(var(--cx-phone-room,100vh) - 220px),680px);min-height:240px}
+@media (min-width:860px){
+  .cx-phone:where(:not([data-narrow] *)){grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:56px}
+  .cx-phone__view:where(:not([data-narrow] *)){height:min(76vh,680px)}
+  .cx-phone[data-mode=scroll] .cx-phone__view:where(:not([data-narrow] *)){height:min(calc(var(--cx-phone-room,100vh) - 220px),720px)}
+  .cx-phone[data-mode=scroll] .cx-phone__text:where(:not([data-narrow] *)){position:sticky;top:var(--cx-phone-top,0px);align-self:start;min-height:var(--cx-phone-room,100vh);display:flex;flex-direction:column;justify-content:center}
+}
+@media (prefers-reduced-motion:reduce){.cx-phone__flat,.cx-phone__flat>*,.cx-phone__mount{transition:none!important}}
+.cx-sec--phone[data-hero]>.cx-inner:has(>.cx-phone[data-mode=scroll]){padding-top:0}
