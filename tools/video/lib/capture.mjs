@@ -46,7 +46,7 @@ function readPage() {
     return {
       index, uid: s.dataset.uid || `#${index}`, type: s.dataset.type || '', top: Math.round(r.top + scrollY), height: Math.round(r.height),
       heading: said(hd), text: said(s).slice(0, 600),
-      chapters: story ? Number(story.dataset.chapters) || 0 : 0, sticky: ['sticky', 'fixed'].includes(getComputedStyle(s).position),
+      chapters: story ? Number(story.dataset.chapters) || 0 : 0, ...(s.hasAttribute('data-hero') ? { hero: true } : {}), sticky: ['sticky', 'fixed'].includes(getComputedStyle(s).position),
     };
   });
   const head = sections.find((s) => s.type === 'header' && s.sticky);

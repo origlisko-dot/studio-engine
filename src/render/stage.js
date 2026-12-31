@@ -438,6 +438,7 @@ export function createStage(container, opts) {
     const set = state.shape === 'phone' ? PHONE_CAM : CAM, c = set[name] || set.threequarter;
     const target = state.center.clone(); target.y += c.ty * (state.fit / 2.6);
     const dir = new THREE.Vector3(...c.dir).normalize();
+    if (opts.mirror) dir.x = -dir.x;
     const span = state.fit * c.scale / state.zoom;
     const dist = THREE.MathUtils.clamp(span, controls.minDistance, controls.maxDistance);
     return { pos: target.clone().add(dir.multiplyScalar(dist)), target };
@@ -526,6 +527,7 @@ export function createStage(container, opts) {
       return true;
     });
   }
+  function setScreenFade(amount) { if (screen) { screen.fade(amount); state.dirty = true; } }
   /** The phone's yaw (radians) — set outright, for a tool that drives it frame by frame. */
   function setDeviceAngle(yaw) {
     product.rotation.y = Number(yaw) || 0;
@@ -857,7 +859,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setScreenImage, setDeviceAngle, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, dispose, setExplode, setOrbit,
+    setBackground, setShape, setScreenImage, setScreenFade, setDeviceAngle, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     recordTurntable, get recording() { return !!state.recording; },

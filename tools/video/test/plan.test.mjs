@@ -1,7 +1,7 @@
 // Which parts the tour stops at, where the page is on every frame, and the words over it (D-066).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseStops, hookLines, moveFrames, shownUrl, steady, TIMING, tourPlan, tourWords } from '../lib/plan.mjs';
+import { chooseStops, hookLines, moveFrames, playsThrough, shownUrl, steady, TIMING, tourPlan, tourWords } from '../lib/plan.mjs';
 import { FPS } from '../src/timeline.js';
 
 // The demo template on a phone (390 x 844), as the capture reads it with motion on (21 Dec 2026).
@@ -85,4 +85,12 @@ test('the site\'s address is shown without its scheme and last slash, and only h
   assert.equal(shownUrl('https://site.example/shop/index.html'), 'site.example/shop');
   assert.equal(shownUrl('javascript:alert(1)'), '');
   assert.equal(shownUrl(''), '');
+});
+
+test('a 3D phone section is worth a stop, can open the page, and is played through when its screens follow the scroll', () => {
+  const phone = { uid: 'a', type: 'phone', hero: true, heading: 'App', text: 'App', chapters: 3, height: 2400, top: 0 };
+  const rest = [{ uid: 'b', type: 'story', heading: 'S', text: 'S' }, { uid: 'c', type: 'cta', heading: 'C', text: 'C' }];
+  assert.deepEqual(chooseStops([phone, ...rest], { max: 2 }).map((s) => s.uid), ['a', 'c']);
+  assert.equal(playsThrough(phone, 844), true);
+  assert.equal(playsThrough({ ...phone, chapters: 0 }, 844), false);
 });

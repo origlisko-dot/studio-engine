@@ -8,6 +8,7 @@ const STUDIO_UI_HE = {
   drop: 'גררו לכאן קובץ glb', badFile: 'לא ניתן לקרוא את הקובץ כמודל glb.', loaded: 'המודל נטען',
   progress: 'רינדור סופי {n}/{total}', done: 'הרינדור הסופי הושלם ({total} דגימות)',
 };
+const PHONE_UI_HE = { loading: 'טוען את הטלפון בתלת-ממד…', pause: 'עצירת תנועה', resume: 'המשך תנועה', unavailable: 'תצוגת התלת-ממד אינה זמינה' };
 const STORY_UI_HE = { loading: 'טוען את סיפור התלת-ממד…', nav: 'פרקים', chapter: 'פרק {n}', still: 'תמונת פרק {n}: {title}', rendering: 'מרנדר תמונות לפרקים…' };
 
 // The studio3d material presets (MATERIALS in src/components/studio3d.js; the configurator test checks
@@ -44,6 +45,34 @@ export const FILMS = {
 export const filmOf = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(FILMS, id) ? FILMS[id] : null);
 /** Where a call-to-action may lead: a web address, mailto:, tel:, an #anchor, a path, or a page of the site (contact.html, D-043). */
 export const LINK_RE = /^(https?:|mailto:|tel:|#|\/|\.)|^[\w-]+\.html(#[\w-]+)?$/i;
+
+/**
+ * The 3D phone section's choices (v0.25, D-069), kept in its params so both languages share them. The first
+ * value of each is the default. `group`: 'place' is edited above the copy, 'look' below it.
+ */
+export const PHONE_MAX = 5;
+export const PHONE_CHOICES = [
+  { name: 'role', group: 'place', label: ['Use as', 'שימוש'], values: { section: ['A section in the page', 'מקטע בתוך העמוד'], hero: ["The page's opening (main heading)", 'פתיח העמוד (כותרת ראשית)'] } },
+  { name: 'side', group: 'place', label: ['Where the phone stands', 'איפה הטלפון'], values: { end: ['After the text', 'אחרי הטקסט'], start: ['Before the text', 'לפני הטקסט'] } },
+  { name: 'advance', group: 'place', label: ['How the screens change', 'איך המסכים מתחלפים'], values: { scroll: ['As the page scrolls, and by buttons', 'בזמן הגלילה, וגם בכפתורים'], buttons: ['By buttons only', 'בכפתורים בלבד'] } },
+  { name: 'lighting', group: 'look', label: ['Lighting', 'תאורה'], values: { softbox: ['Softbox', 'סופטבוקס'], gallery: ['Gallery', 'גלריה'], threepoint: ['Three-point', 'שלוש נקודות'], rim: ['Rim light', 'אור קצה'], noir: ['Noir', 'נואר'], sunset: ['Sunset', 'שקיעה'], room: ['Room', 'חדר'] } },
+  { name: 'camera', group: 'look', label: ['Camera angle', 'זווית מצלמה'], values: { threequarter: ['Slightly from the side', 'מעט מהצד'], front: ['Front', 'חזית'], hero: ['Further from the side', 'יותר מהצד'], high: ['From above', 'מלמעלה'] } },
+];
+export const PHONE_STEEL = '#b9bcc0';
+/** A phone section's choices, checked: an unknown value is the default. */
+export function phoneChoices(p) {
+  const o = p && typeof p === 'object' ? p : {};
+  const out = {};
+  for (const ch of PHONE_CHOICES) out[ch.name] = typeof o[ch.name] === 'string' && Object.prototype.hasOwnProperty.call(ch.values, o[ch.name]) ? o[ch.name] : Object.keys(ch.values)[0];
+  out.color = typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '';
+  out.autoRotate = o.autoRotate !== false;
+  return out;
+}
+/** A phone section's screenshots as written, at most PHONE_MAX: [{image, alt, caption}]. The image is not checked here. */
+export function phoneScreens(c) {
+  const s = (v) => (typeof v === 'string' ? v.trim() : '');
+  return (Array.isArray(c && c.screens) ? c.screens : []).slice(0, PHONE_MAX).map((it) => ({ image: it && typeof it === 'object' ? it.image : null, alt: s(it && it.alt), caption: s(it && it.caption) }));
+}
 
 /**
  * @typedef {Object} CopyField
@@ -128,6 +157,27 @@ export const SECTION_TYPES = {
       const name = String(c.product || c.heading || '3D product').trim();
       return { turntable: true, ...p, controls: false, allowDrop: false, tools: false, label: o.label ? `${name}: ${o.label}` : name,
         ...(o.color ? { color: o.color } : {}), ...(o.material ? { material: o.material } : {}), ...(lang === 'he' ? { ui: STUDIO_UI_HE } : {}) };
+    },
+  },
+  // v0.25 (D-069): the 3D phone showing up to five screenshots. Only the choices in PHONE_CHOICES reach the
+  // component; the renderer gives it its pictures. The section keeps a flat phone of its own for when 3D fails.
+  phone: {
+    type: 'phone', label: '3D phone', labelHe: 'טלפון בתלת-ממד', component: 'device3d',
+    copy: [
+      { name: 'eyebrow', kind: 'text', label: 'Eyebrow (optional)' },
+      { name: 'heading', kind: 'text', label: 'Heading' },
+      { name: 'body', kind: 'textarea', label: 'Text (optional)' },
+      { name: 'screens', kind: 'json', label: 'Screenshots' },
+      { name: 'button', kind: 'text', label: 'Button (optional)' },
+      { name: 'href', kind: 'text', label: 'Button link (a page such as contact.html, tel:…, https://…)' },
+    ],
+    copyParams: ['label', 'ui', 'screen'],
+    toParams: (c, p, lang) => {
+      const o = phoneChoices(p), left = (o.side === 'start') !== (lang === 'he');
+      return { color: o.color, lighting: o.lighting, camera: o.camera, autoRotate: o.autoRotate, mirror: left, rotateSpeed: 0.0001, sway: 12,
+        transparent: true, contactShadow: false, enableZoom: false, fill: 0.9, engine: 'three',
+        label: (phoneScreens(c).find((s) => s.image) || {}).alt || (typeof c.heading === 'string' && c.heading) || (lang === 'he' ? 'טלפון' : 'Phone'),
+        ...(lang === 'he' ? { ui: PHONE_UI_HE } : {}) };
     },
   },
   statement: {
@@ -285,6 +335,7 @@ const FIELD_HE = {
   'form.whatsapp': 'שליחה למספר וואטסאפ (ההודעה נפתחת בוואטסאפ של המבקר)', 'form.email': 'או שליחה לדוא״ל (ההודעה נפתחת בתוכנת הדוא״ל של המבקר)', 'form.button': 'כפתור (ריק = נוסח שאומר לאן ההודעה נשלחת)',
   'configurator.whatsapp': 'מספר וואטסאפ לכפתור "שאלו עליו" (רשות)',
   image: 'תמונה', caption: 'כיתוב מתחת לתמונה (רשות)', layout: 'פריסה', 'image.heading': 'כותרת (רשות)', 'image.body': 'טקסט (רשות)', 'image.alt': 'מה רואים בתמונה, לקורא מסך (חובה)',
+  'phone.eyebrow': 'כותרת קטנה מעל (רשות)', 'phone.body': 'טקסט (רשות)', 'phone.button': 'כפתור (רשות)', 'phone.href': 'קישור הכפתור (עמוד כמו contact.html, קישור טלפון tel:… או https://…)',
   'heroimage.alt': 'מה רואים בתמונה, לקורא מסך (חובה)', 'heroimage.button': 'כפתור (רשות)', 'heroimage.href': 'קישור הכפתור (עמוד כמו contact.html, קישור טלפון tel:… או https://…)',
 };
 const sub = (name, kind, label, labelHe, extra = {}) => ({ name, kind, label, labelHe, ...extra });
@@ -297,6 +348,8 @@ const LISTS = {
   'configurator.options': { label: 'Options', labelHe: 'אפשרויות', max: 8, item: [sub('label', 'text', 'Name', 'שם'), sub('color', 'color', 'Colour', 'צבע'), sub('material', 'select', 'Finish', 'גימור', { values: ['', ...MATERIAL_NAMES] })] },
   'gallery.items': { label: 'Images', labelHe: 'תמונות', max: 12, itemLabel: 'Image', itemLabelHe: 'תמונה',
     item: [sub('image', 'image', 'Image', 'תמונה', { crop: 'gallery' }), sub('alt', 'text', 'What the image shows (required)', 'מה רואים בתמונה (חובה)'), sub('caption', 'text', 'Caption (optional)', 'כיתוב (רשות)')] },
+  'phone.screens': { label: 'Screenshots (up to 5; 390 × 844 fits exactly)', labelHe: 'צילומי מסך (עד 5; יחס של 390 × 844 מתאים בדיוק)', max: PHONE_MAX, itemLabel: 'Screen', itemLabelHe: 'מסך',
+    item: [sub('image', 'image', 'Screenshot', 'צילום מסך'), sub('alt', 'text', 'What the screen shows (required)', 'מה רואים במסך (חובה)'), sub('caption', 'text', 'Caption (optional)', 'כיתוב (רשות)')] },
   'access.adjustments': { label: 'Adjustments made (keep only what is true for this site)', labelHe: 'התאמות שבוצעו (השאירו רק מה שנכון לאתר הזה)', max: 30, itemKind: 'text', multiline: true, itemLabel: 'Sentence', itemLabelHe: 'משפט' },
 };
 for (const def of Object.values(SECTION_TYPES)) {
@@ -310,6 +363,8 @@ for (const def of Object.values(SECTION_TYPES)) {
 
 /** The page openings: each gives its page the h1, so a page that has one shows no page heading (D-040, D-051). */
 export const HERO_TYPES = ['hero3d', 'heroimage'];
-export const SECTION_ORDER = ['header', 'hero3d', 'heroimage', 'statement', 'text', 'image', 'gallery', 'story', 'configurator', 'features', 'specs', 'quote', 'faq', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
+/** Whether a section is its page's opening: one of HERO_TYPES, or a 3D phone used as one (D-069). */
+export const isHero = (sec) => !!sec && (HERO_TYPES.includes(sec.type) || (sec.type === 'phone' && phoneChoices(sec.params).role === 'hero'));
+export const SECTION_ORDER = ['header', 'hero3d', 'heroimage', 'statement', 'text', 'image', 'gallery', 'story', 'configurator', 'phone', 'features', 'specs', 'quote', 'faq', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
 // Every page shares the home page's header and footer, so other pages cannot add their own (D-040).
 export const PAGE_SECTION_ORDER = SECTION_ORDER.filter((t) => t !== 'header' && t !== 'footer');

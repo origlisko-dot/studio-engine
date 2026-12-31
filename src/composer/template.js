@@ -193,6 +193,10 @@ export const SECTION_SAMPLES = {
   gallery: { uid: 'i2', type: 'gallery', params: {}, copy: {
     en: { heading: 'Our work (sample)', items: [{}, {}, {}] },
     he: { heading: 'מהעבודה שלנו (לדוגמה)', items: [{}, {}, {}] } } },
+  // v0.25 (D-069): the Hebrew page shares the English screenshots until it gets its own.
+  phone: { uid: 'd1', type: 'phone', params: {}, copy: {
+    en: { eyebrow: 'Sample eyebrow', heading: 'Sample heading for your app', body: 'Sample copy: what people do with it. Choose up to five screenshots taken on a phone.', screens: [{}, {}] },
+    he: { eyebrow: 'כותרת קטנה לדוגמה', heading: 'כותרת לדוגמה לאפליקציה שלכם', body: 'טקסט לדוגמה: מה עושים בה. בחרו עד חמישה צילומי מסך שצולמו בטלפון.' } } },
   contact: { uid: 'c1', type: 'contact', params: {}, copy: {
     en: { heading: 'Contact', body: 'Sample copy: how to reach the business. Replace every detail below with real, checked details.', whatsapp: '000-0000000', whatsappText: 'Hello, I have a question about…', phone: '000-0000000', email: SAMPLE_EMAIL, address: 'Sample street 1, Sample city', hours: 'Sun–Thu 09:00–17:00 (sample)\nFri 09:00–13:00 (sample)' },
     he: { heading: 'יצירת קשר', body: 'טקסט לדוגמה: איך יוצרים קשר עם העסק. החליפו כל פרט למטה בפרטים אמיתיים ובדוקים.', whatsappText: 'שלום, יש לי שאלה לגבי…', address: 'רחוב לדוגמה 1, עיר לדוגמה', hours: 'א׳–ה׳ 09:00–17:00 (לדוגמה)\nו׳ 09:00–13:00 (לדוגמה)' } } },

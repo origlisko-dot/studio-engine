@@ -11,7 +11,7 @@ const CAMERAS = ['threequarter', 'front', 'hero', 'high', 'close'];
 const QUALITY = ['auto', 'low', 'medium', 'high', 'ultra'];
 
 export const UI_DEFAULT = { loading: 'Loading the studio renderer…', pause: 'Pause motion', resume: 'Resume motion', unavailable: 'The 3D view is unavailable' };
-const SWAY = 0.38; // radians each way: the phone sways, so its screen stays in view
+const NUDGE = 0.16; // radians the phone turns out and back while its screen changes
 
 /**
  * @typedef {Object} Device3DParams
@@ -26,6 +26,7 @@ const SWAY = 0.38; // radians each way: the phone sways, so its screen stays in 
  * @property {boolean} enableZoom Allow zoom input.
  * @property {boolean} autoRotate Sway the phone when motion is allowed.
  * @property {number} rotateSpeed Top speed of the sway in radians per millisecond.
+ * @property {number} sway How far the phone sways each way, in degrees.
  * @property {string} quality Render tier or automatic selection.
  * @property {number} maxPixelRatio Device pixel ratio cap.
  * @property {boolean} transparent Render without a background or cove.
@@ -35,6 +36,7 @@ const SWAY = 0.38; // radians each way: the phone sways, so its screen stays in 
  * @property {boolean} vignette Enable vignette.
  * @property {boolean} contactShadow Enable contact shadow.
  * @property {number} fill Share of the view the phone fills.
+ * @property {boolean} mirror See the phone from the other side.
  * @property {string} engine 'auto', 'three' or 'flat'.
  */
 
@@ -60,6 +62,7 @@ export const meta = {
     { name: 'enableZoom', kind: 'boolean', type: 'boolean', default: true, description: 'Allow zoom by pinch, Ctrl + wheel (or the wheel once the view has focus) and the +/− keys. The 0 key resets the view.' },
     { name: 'autoRotate', kind: 'boolean', type: 'boolean', default: true, description: 'Sway the phone slowly from side to side, with a button to pause it. Never under reduced motion unless the user presses that button.' },
     { name: 'rotateSpeed', kind: 'number', type: 'number', default: 0.00018, min: 0, max: 0.003, step: 0.00002, description: 'Top speed of the sway in radians per millisecond.' },
+    { name: 'sway', kind: 'number', type: 'number', default: 22, min: 2, max: 60, step: 1, description: 'How far the phone sways each way, in degrees. It sways, so its screen stays in view.' },
     { name: 'quality', kind: 'enum', type: QUALITY.map((s) => `'${s}'`).join(' | '), values: QUALITY, default: 'auto', description: "Render tier. 'auto' picks medium or high from the device and steps down when frames are slow." },
     { name: 'maxPixelRatio', kind: 'number', type: 'number', default: 2, min: 1, max: 3, step: 0.25, description: 'Cap for devicePixelRatio.' },
     { name: 'transparent', kind: 'boolean', type: 'boolean', default: false, description: 'Render with a transparent background (for compositing over another surface); the environment still lights the phone.' },
@@ -69,6 +72,7 @@ export const meta = {
     { name: 'vignette', kind: 'boolean', type: 'boolean', default: false, description: 'Lens vignette.' },
     { name: 'contactShadow', kind: 'boolean', type: 'boolean', default: true, description: 'Blurred contact shadow where the phone meets the floor.' },
     { name: 'fill', kind: 'number', type: 'number', default: 0.76, min: 0.4, max: 1, step: 0.01, description: 'Share of the view the phone fills at zoom 1.' },
+    { name: 'mirror', kind: 'boolean', type: 'boolean', default: false, description: 'See the phone from the other side, so it faces what stands on its right.' },
     { name: 'engine', kind: 'enum', type: "'auto' | 'three' | 'flat'", values: ['auto', 'three', 'flat'], default: 'auto', description: "'auto' uses Three.js and falls back to the flat phone; 'flat' skips Three.js; 'three' never falls back." },
   ],
 };
@@ -128,6 +132,8 @@ export function mount(el, params) {
     let slowFrames = 0, lastStep = -Infinity;
     let pendingScreen = null, flatScreenRequest = 0;
     let swayOn = p.autoRotate, userOverride = false, speed = 0, phase = 0, rest = 0, drawn = false;
+    const SWAY = (p.sway * Math.PI) / 180;
+    let label = p.label, shown = '', change = null, changes = 0; // change: a cross-fade under way
     const redraw = () => { drawn = false; if (loop) loop.invalidate(); };
 
     function disposeStage() {
@@ -146,7 +152,7 @@ export function mount(el, params) {
         el.append(h('div', { class: 'fe-device3d__note', role: 'status' }, ui.unavailable));
         el.dataset.engine = 'error';
       } else {
-        const flat = h('div', { class: 'fe-device3d__flat', role: 'img', 'aria-label': p.label });
+        const flat = h('div', { class: 'fe-device3d__flat', role: 'img', 'aria-label': label });
         flat.append(h('div', { class: 'fe-device3d__body' }, ...(screen ? [h('img', { src: screen, alt: '' })] : [])));
         el.append(flat);
         el.dataset.engine = 'flat';
@@ -164,6 +170,15 @@ export function mount(el, params) {
       const { url, mix, resolve } = pendingScreen;
       pendingScreen = null;
       resolve(setScreen(url, mix));
+    }
+
+    async function fadeTo(url, ms = 450) {
+      const mine = ++changes;
+      if (!stage || !shown || shown === url || motion.reduced || !(ms > 0)) { change = null; return setScreen(url); }
+      const from = shown;
+      const ok = await setScreen(url, { from, fade: 1 });
+      if (ok && mine === changes && stage) { change = { t: 0, ms, dir: (changes % 2 ? 1 : -1) }; redraw(); }
+      return ok;
     }
 
     async function setScreen(url, mix) {
@@ -188,7 +203,7 @@ export function mount(el, params) {
       }
       try {
         const ready = await stage.setScreenImage(url, mix || {});
-        if (ready) { screen = url; el.dataset.screen = String(url); redraw(); }
+        if (ready) { screen = url; shown = url; el.dataset.screen = String(url); redraw(); }
         return ready;
       } catch { return false; }
     }
@@ -219,10 +234,10 @@ export function mount(el, params) {
     import('../render/stage.js').then((mod) => {
       if (scope.disposed) return;
       try {
-        stage = mod.createStage(el, { alpha: p.transparent, phone: true, phoneFill: p.fill, enableZoom: p.enableZoom, zoom: p.zoom });
+        stage = mod.createStage(el, { alpha: p.transparent, phone: true, phoneFill: p.fill, mirror: p.mirror, enableZoom: p.enableZoom, zoom: p.zoom });
       } catch { toFlat('webgl2-unavailable'); return; }
       const canvas = stage.canvas;
-      canvas.tabIndex = 0; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', p.label);
+      canvas.tabIndex = 0; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', label);
       // A page must still scroll past the phone: vertical swipes and a plain wheel belong to the page.
       canvas.style.touchAction = 'pan-y';
       scope.on(el, 'wheel', (e) => {
@@ -260,10 +275,18 @@ export function mount(el, params) {
       loop = createRenderLoop(el, {
         draw: (t, dt) => {
           if (!stage) return;
-          if (drawn && !speed) return; // renderStill() has drawn this already
+          if (drawn && !speed && !change) return; // renderStill() has drawn this already
           drawn = false;
-          if (speed) { phase += (speed * dt) / SWAY; stage.setDeviceAngle(rest + SWAY * Math.sin(phase)); }
-          stage._moving = stage.frame(dt) || speed > 0;
+          let nudge = 0;
+          if (change) {
+            change.t = Math.min(1, change.t + dt / change.ms);
+            const e = change.t * change.t * (3 - 2 * change.t);
+            stage.setScreenFade(1 - e);
+            if (speed) nudge = change.dir * NUDGE * Math.sin(Math.PI * e);
+            if (change.t >= 1) change = null;
+          }
+          if (speed) { phase += (speed * dt) / SWAY; stage.setDeviceAngle(rest + SWAY * Math.sin(phase) + nudge); }
+          stage._moving = stage.frame(dt) || speed > 0 || !!change;
           poster.remove();
           if (p.quality === 'auto' && tier !== 'low' && stage._moving) {
             slowFrames = stage.frameMs > 45 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
@@ -273,7 +296,7 @@ export function mount(el, params) {
             }
           }
         },
-        animating: () => !!stage && (stage._moving !== false || speed > 0),
+        animating: () => !!stage && (stage._moving !== false || speed > 0 || !!change),
       }, scope);
       if (typeof ResizeObserver === 'function') {
         const ro = new ResizeObserver(() => { const b = el.getBoundingClientRect(); if (stage && b.width > 0 && stage.resize(Math.round(b.width), Math.round(b.height))) redraw(); });
@@ -294,7 +317,11 @@ export function mount(el, params) {
          * Show `url` on the phone's screen. Resolves whether it was shown. On the 3D phone, `{ from, fade }`
          * keeps `fade` (0..1) of an earlier picture mixed in, for a cross-fade driven frame by frame.
          */
-        setScreen,
+        setScreen: (url, mix) => { changes++; change = null; return setScreen(url, mix); },
+        /** Cross-fade to `url` over `ms`; at once under reduced motion, before the first picture, and on the flat phone. */
+        fadeTo,
+        /** Change the view's accessible name. */
+        setLabel: (text) => { label = String(text || ''); el.querySelectorAll('[role="img"]').forEach((n) => n.setAttribute('aria-label', label)); },
         /** Set the phone's yaw (radians) outright — for a tool that drives it frame by frame. */
         setPose: ({ yaw } = {}) => { if (stage && typeof yaw === 'number') { rest = yaw; phase = 0; stage.setDeviceAngle(yaw); redraw(); } },
         /** Draw the current state once, advancing nothing — deterministic for capture. */

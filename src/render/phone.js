@@ -157,6 +157,11 @@ export function buildPhone(anisotropy = 4) {
           uniforms.tBefore.value = before; uniforms.fade.value = Math.min(1, amount);
         } else { uniforms.tBefore.value = first; uniforms.fade.value = 0; }
       },
+      /** How much of the earlier picture is still mixed in (0 ends the cross-fade). */
+      fade(amount) {
+        uniforms.fade.value = uniforms.tBefore.value === first ? 0 : Math.max(0, Math.min(1, amount));
+        if (!uniforms.fade.value) uniforms.tBefore.value = first;
+      },
       /** The colour of the light the glass reflects. */
       light(color) { uniforms.tint.value.set(color); },
       dispose() {
