@@ -980,3 +980,31 @@ On 30 Dec 2026 the owner chose a device for both the videos and the sites, the p
 - How the light, reflections and shadow look on a real GPU, or how long the photographs take on one. The local runs used SwiftShader.
 - How the phone reads on real phones once the videos are published.
 - Depth of field and ambient occlusion act on the phone's body only; the screen's picture is laid over them.
+
+## D-069 - The 3D phone as a section in the composer (v0.25)
+On 31 Dec 2026 the owner chose the second half of D-068: a section for the composer with up to five screenshots, usable as the page's opening or anywhere in it, whose screens also change by themselves as the page scrolls. [Design](superpowers/specs/2026-12-31-phone-section-design.md).
+
+**The section** (`phone`, "3D phone" / "טלפון בתלת-ממד"): an eyebrow, a heading, text and an optional button beside the phone; on narrow screens one above the other. One to five screenshots, each with a description for screen readers and an optional caption. They are stored, carried in project files and exported like every other photo (D-049). The Hebrew page shares the English screenshots until it gets its own.
+
+**Choices shared by both languages**, kept in the section's params: opening or ordinary section, the phone after or before the text, and screens that follow the scroll or change by buttons only. Of the component's settings the editor offers four, named in the editor's language: frame colour, lighting, camera angle and sway. Only these reach the component, so a shared link cannot give the screen an address of its own. A phone added to a home page that has no opening becomes its opening and goes to the top.
+
+**Changing screens.**
+- A numbered button for each screen; arrow keys, Home and End move between them, mirrored in Hebrew. A change made by hand is announced. The screen cross-fades in 0.45 s and the phone turns slightly out and back.
+- Following the scroll, the default with two screens or more: the phone stays in view below the header while the page scrolls on, 0.6 of a window's height for each further screen. On wide screens the words stay beside it; on narrow ones only the phone stays. A button scrolls to its screen's place. Where the phone or the words would not fit in the window, the buttons alone change screens.
+- Under reduced motion, and with the site's motion off, nothing is held in view, nothing follows the scroll, the phone stands still and screens change at once.
+
+**The flat phone first.** The screenshots are real images in a flat phone from the start. On an exported page the 3D code loads when the section comes near and the browser is idle, and the 3D phone fades in over the flat one. If 3D is unavailable or fails, the flat phone stays and works the same. Under reduced motion or Save-Data the exported page keeps the flat phone and offers "View in 3D". Without JavaScript all the screenshots are listed side by side. The client page shows stand-ins.
+
+**The look.** The phone floats over the section's own background with a soft glow in the accent colour, so it suits both themes and the section backgrounds. It faces the words, whichever side it stands on, and sways 12° each way. Its pause button has a row of its own under it. Zoom is off.
+
+**Checks and the rest.** The quality check warns about a missing screenshot, fails any screenshot without a description (the hidden ones too), counts the section among the 3D views and checks that its motion can be paused. An opening's first screenshot is the page's link-preview image. The promo video tool stops at the section and plays through it when its screens follow the scroll.
+
+**A fault found on the way, fixed here:** every accent-coloured link button (the photo opening's, WhatsApp in the contact section, the configurator's) took the page's text colour, because the rule for links outweighed the button's. In the dark theme that was near-white on a pale accent. They now take the text colour worked out for the accent.
+
+**Considered and left out:**
+- **Two section types**, one for the opening: one type with a choice keeps the screenshots when the role changes.
+- **Screens that change on a timer:** moving content nobody asked for; the scroll and the buttons leave the visitor in charge.
+- **A video or a live page on the screen.**
+- **The new-site dialog** still offers the 3D view or a photo as the opening.
+
+**Not done, and not tested:** real phones and tablets, Safari and Firefox, a screen reader, and how long a tall pinned section feels to visitors.

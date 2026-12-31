@@ -41,6 +41,7 @@ git push -u origin main
 - `device.html`: the page the video tool opens to photograph `form/device3d` on a transparent ground (D-068).
 - `src/core/timeline.js`: keyframes, easing library (including spring), time- and scroll-linked playback.
 - `src/components/story3d.js`: scroll-driven 3D chapters (camera path, lighting, material, exploded parts, text) on the studio3d renderer.
+- `src/composer/phone.js`: the composer's 3D phone section, its screen buttons and its scroll (D-069).
 - `src/components/device3d.js` + `src/render/phone.js`: the phone on the same stage, with an image on the screen and a flat CSS phone when WebGL 2 is unavailable.
 - `tools/perf/measure.py`: synthetic performance measurements (see `docs/performance.md`).
 - `catalog.html`: component catalog: params, usage, live params editor, live demo, Copy ID, Destroy/Mount and Reset per component.
@@ -103,7 +104,14 @@ node make.mjs path/to/studio-site.zip --style device # the opening, the site in 
 `--style` takes `combined`, `phone`, `camera`, `kinetic`, `device` or `all`. The command defaults to `combined`; the Studio shows all five styles. `tools/video/README.md` explains the formats and options, the Studio (with a how-to in Hebrew), and the licences (Remotion's Free License covers companies of up to 3 people; no licence key is set, so its renderer sends nothing).
 
 ## Status / limitations
-v0.24 adds the 3D phone (D-068). In the lab and catalog it is `form/device3d`, a phone on the studio's stage with a screen that shows an image. In the `device` video the screen shows the site's phone tour, using the photographs the tool already made. The flat `phone` style stays. The phone is not yet a section in the composer.
+v0.25 brings the 3D phone into the composer (D-069):
+- **3D phone (`phone`):** words and an optional button beside a phone that shows one to five screenshots. Use it as the page's opening or anywhere in the page, with the phone on either side.
+- **Changing screens:** as the page scrolls, the phone stays in view and shows the next screen; numbered buttons and the arrow keys work too. Under reduced motion only the buttons change screens.
+- **Without 3D** the same screenshots show in a flat phone, and without JavaScript they are all listed.
+
+v0.25 מוסיפה לבונה העמודים מקטע "טלפון בתלת-ממד" (D-069): טקסט וכפתור ליד טלפון שמציג עד חמישה צילומי מסך. אפשר להשתמש בו כפתיח או בכל מקום בעמוד. המסכים מתחלפים בזמן הגלילה, וגם בכפתורים ובמקלדת.
+
+v0.24 adds the 3D phone (D-068). In the lab and catalog it is `form/device3d`, a phone on the studio's stage with a screen that shows an image. In the `device` video the screen shows the site's phone tour, using the photographs the tool already made. The flat `phone` style stays.
 
 v0.23.1 follows the owner's choices for the promo videos (D-067). Only `tools/video/` changes; the composer and the sites it exports do not.
 - **In Remotion's Studio:** double-click `tools/video/studio.cmd`, or run `node make.mjs <site> --studio`. The Studio opens in the browser with every video of the site, by style and format. There you watch each one and render it on this computer, with the tool's own settings and file names. `tools/video/README.md` has a how-to in Hebrew.

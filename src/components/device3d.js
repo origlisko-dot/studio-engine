@@ -1,7 +1,7 @@
 // form/device3d — a phone on the studio's 3D stage (D-068): a rounded body, a metal frame and a glass
 // screen that shows an image, under studio light with reflections and a contact shadow. The promo
-// video tool photographs this component frame by frame (tools/video, device.html); sites mount it as
-// a section in a later version. Uses the vendored Three.js build through a lazy import; falls back to
+// video tool photographs this component frame by frame (tools/video, device.html); sites mount it in
+// the composer's phone section (D-069). Uses the vendored Three.js build through a lazy import; falls back to
 // the screen's image in a flat CSS phone when Three.js or WebGL 2 is unavailable.
 import { createComponent, createRenderLoop, motion, coarsePointer, dirOf, h } from '../core.js';
 

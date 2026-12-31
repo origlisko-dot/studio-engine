@@ -6047,6 +6047,11 @@ def test_phone_section(browser):
     page.locator('.cx-devices [data-device=desktop]').click()
     check("phone section: in the composer's phone preview the phone is under the text", stacked)
 
+    ink = page.evaluate("""(async () => { const { renderSite } = await import('/src/composer/render.js'); const root = document.createElement('main'); document.body.append(root);
+      const ctl = renderSite(root, { accent: '#d8fc83', theme: 'dark', sections: [{ uid: 'a', type: 'heroimage', copy: { en: { heading: 'H', button: 'Go on', href: '#a' } } }] }, {});
+      const out = [document.querySelector('#cx-site .cx-phone .cx-hero__btn'), root.querySelector('.cx-hero__btn')].map((a) => getComputedStyle(a).color); ctl.destroy(); root.remove(); return out; })()""")
+    a_dark = page.evaluate(audit)
+    check('phone section: its button, like the other accent link buttons, has dark text on the light accent in the dark theme', a_dark['contrast'][0] == 'pass' and ink[0] == ink[1] and ink[0] != 'rgb(243, 241, 234)', f"{ink} {a_dark['contrast']}")
     page.locator('#cx-theme').select_option('light'); wait_js(page, LIVE, 60000)
     a2 = page.evaluate(audit)
     check('phone section: in the light theme its text passes contrast, and images, names and motion pass', all(a2[k][0] == 'pass' for k in ('contrast', 'images', 'names', 'motion', 'h1')) and 'engine-phone' in a2, str({k: a2.get(k) for k in ('contrast', 'images', 'names', 'motion', 'h1')}))
