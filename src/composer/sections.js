@@ -42,7 +42,13 @@ export const FILMS = {
  * The film a site names, or null. Only FILMS' own entries count: a site from a link or a file may carry any
  * string, and a name such as "constructor" or "toString" would otherwise find what every object inherits.
  */
-export const filmOf = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(FILMS, id) ? FILMS[id] : null);
+export const filmOf = (id) => (typeof id !== 'string' ? null : Object.prototype.hasOwnProperty.call(FILMS, id) ? FILMS[id] : isOwnFilm(id) ? ownFilm(id) : null);
+/** Films made in the film studio (v0.26, D-070) and kept in this browser. The id alone makes their folder. */
+export const FILM_ID_RE = /^film-[a-z0-9]{8,16}$/;
+export const isOwnFilm = (id) => typeof id === 'string' && FILM_ID_RE.test(id);
+const ownFilm = (id) => ({ own: true, src: `assets/films/${id}/`, name: ['A film made in the film studio', 'סרט שנוצר בסטודיו הסרטים'], label: ['A film of the product that moves as the page scrolls', 'סרט של המוצר שזז בזמן הגלילה'] });
+/** The ids of the studio films these sections use, each once. */
+export const ownFilmsIn = (sections) => [...new Set(sections.filter((s) => s && s.type === 'story' && s.params && isOwnFilm(s.params.film)).map((s) => s.params.film))];
 /** Where a call-to-action may lead: a web address, mailto:, tel:, an #anchor, a path, or a page of the site (contact.html, D-043). */
 export const LINK_RE = /^(https?:|mailto:|tel:|#|\/|\.)|^[\w-]+\.html(#[\w-]+)?$/i;
 

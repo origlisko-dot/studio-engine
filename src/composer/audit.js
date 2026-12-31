@@ -6,7 +6,7 @@
 // review, not a certificate: automated checks cover only part of the standard, and every result
 // lists the checks a person still has to do. Nothing here claims compliance.
 import { parseColor, over, contrast } from './color.js';
-import { SECTION_TYPES, filmOf, phoneScreens } from './sections.js';
+import { SECTION_TYPES, filmOf, isOwnFilm, phoneScreens } from './sections.js';
 import { copyOf, waNumber, telDigits, isStarNumber, formTarget } from './render.js';
 import { allSections, pagesOf } from './pages.js';
 import { styleOf, STYLE_FONTS } from './styles.js';
@@ -237,6 +237,9 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   // Photos (D-049): an image that is not on this device is left out of the export; an image section without one shows nothing.
   const byUid = (sel) => [...new Map([...root.querySelectorAll(sel)].map((n) => [uidOf(n), { uid: uidOf(n), text: label(uidOf(n))[lang] }])).values()];
   const missingImgs = byUid('.cx-img-missing'), emptyImgs = byUid('.cx-img-empty');
+  const lostFilms = byUid('[data-film-missing]');
+  if (lostFilms.length) items.push(item('film-files', 'content', '', 'fail', M('Every film is in this browser', 'כל הסרטים נמצאים בדפדפן הזה'),
+    M('A 3D story uses a film from the film studio that is not in this browser, so the export uses the live 3D view instead. Open the project file that holds the film, or choose another.', 'סיפור תלת-ממד משתמש בסרט מסטודיו הסרטים שלא נמצא בדפדפן הזה, ולכן הייצוא ישתמש בתצוגה החיה. פתחו את קובץ הפרויקט שמכיל את הסרט, או בחרו סרט אחר.'), lostFilms));
   if (missingImgs.length) items.push(item('image-files', 'content', '', 'fail', M('Every image is on this device', 'כל התמונות נמצאות במכשיר הזה'),
     M('These images are not stored on this device (they came in a shared link, or in a file without photos), so the export leaves them out. Open the project file that has them, or choose them again.', 'התמונות האלה לא שמורות במכשיר הזה (הן הגיעו בקישור שיתוף, או בקובץ בלי תמונות), ולכן הייצוא משמיט אותן. פתחו את קובץ הפרויקט שבו הן נמצאות, או בחרו אותן שוב.'), missingImgs));
   if (emptyImgs.length) items.push(item('image-empty', 'content', '', 'warn', M('Image sections have their images', 'למקטעי התמונות יש תמונות'),
@@ -349,7 +352,8 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
     ['publish', '', M('The exported page is real HTML that reads without JavaScript, with a description, link-preview tags, business details for search engines, a favicon, robots.txt and (with the site address) a sitemap', 'העמוד המיוצא הוא HTML אמיתי שנקרא גם בלי JavaScript, עם תיאור, תגיות לתצוגה מקדימה, פרטי עסק למנועי חיפוש, סמליל, robots.txt ו(עם כתובת האתר) מפת אתר')],
   ];
   if (acc) engine.push(['statement-link', '35E', M('The header and footer link to the accessibility statement', 'הכותרת העליונה והתחתונה מקשרות להצהרת הנגישות')]);
-  if (every.some(film)) engine.push(['film', '', M('A film made in Blender loads only when its section comes near, its chapter pictures first; with less motion or data saving asked for, only those pictures load, with descriptions', 'סרט מבלנדר נטען רק כשהמקטע שלו מתקרב, ותמונות הפרקים קודם; למי שביקש פחות תנועה או חיסכון בנתונים נטענות רק התמונות האלה, עם תיאור')]);
+  if (every.some((s) => film(s) && isOwnFilm(s.params.film))) engine.push(['own-film', '', M('A film from the film studio loads only when its section comes near, its chapter pictures first; with less motion or data saving asked for, only those pictures load, with descriptions', 'סרט מסטודיו הסרטים נטען רק כשהמקטע שלו מתקרב, ותמונות הפרקים קודם; למי שביקש פחות תנועה או חיסכון בנתונים נטענות רק התמונות האלה, עם תיאור')]);
+  if (every.some((s) => film(s) && !isOwnFilm(s.params.film))) engine.push(['film', '', M('A film made in Blender loads only when its section comes near, its chapter pictures first; with less motion or data saving asked for, only those pictures load, with descriptions', 'סרט מבלנדר נטען רק כשהמקטע שלו מתקרב, ותמונות הפרקים קודם; למי שביקש פחות תנועה או חיסכון בנתונים נטענות רק התמונות האלה, עם תיאור')]);
   if (every.some((s) => s.type === 'phone')) engine.push(['phone', '', M('A 3D phone shows its screenshots in a flat phone first and without 3D; each screen has a button, and screens never change with the scroll under reduced motion', 'טלפון בתלת-ממד מציג את צילומי המסך קודם בטלפון שטוח, וגם בלי תלת-ממד; לכל מסך יש כפתור, ובהפחתת תנועה המסכים לא מתחלפים בגלילה')]);
   if (STYLE_FONTS[styleOf(whole || site)].length) engine.push(['fonts', '', M('The fonts are part of the site (no requests to other servers) and are under the SIL Open Font License', 'הגופנים הם חלק מהאתר (בלי פניות לשרתים אחרים) והם ברישיון SIL Open Font License')]);
   if (refsIn(every.map((s) => s.copy)).size) engine.push(['images', '', M('Images are resized in the browser (WebP, at most 1600 px wide, and an 800 px copy for phones when wider), have their width and height so nothing moves, and load when they come near the screen', 'התמונות מוקטנות בדפדפן (WebP, עד 1600 פיקסלים ברוחב, ועותק ברוחב 800 לטלפונים כשהתמונה רחבה יותר), יש להן רוחב וגובה כך ששום דבר לא זז, והן נטענות כשהן מתקרבות למסך')]);

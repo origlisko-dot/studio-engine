@@ -15,6 +15,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:24p
 .micro{font:11px monospace;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
 [dir=rtl] .micro{letter-spacing:0}
 nav{display:flex;gap:16px}
+header>nav{flex-wrap:wrap;row-gap:4px}
 nav a{font:11px monospace;letter-spacing:1px;text-transform:uppercase;text-decoration:none;color:var(--muted);padding:6px 0;border-bottom:1px solid transparent}
 nav a[aria-current=page]{color:var(--accent);border-color:var(--accent)}
 .banner{background:#3a2b12;border:1px solid #c58b2a;color:#ffe3b0;padding:14px 5vw;line-height:1.5}

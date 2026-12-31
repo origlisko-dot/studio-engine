@@ -52,8 +52,18 @@ export function checkFilm(m, base = '') {
   return { base, frames, ext: m.ext, digits, chapters: chapters.length >= 2 ? chapters : [0, frames - 1], sets };
 }
 
+// Films that are not in a folder on the server: the composer plays those kept in this browser (D-070).
+let provider = null;
+/** `fn(dir)` returns a promise of {manifest, url(name)} for a folder it holds, or null to let it be fetched. */
+export function provideFilms(fn) { provider = fn; }
+
 /** Read a film's manifest from its folder (an address relative to the page, or absolute). @returns {Promise<Film>} */
 export async function loadFilm(dir, { fetchFn = fetch, signal } = {}) {
+  const held = provider ? provider(String(dir)) : null;
+  if (held) {
+    const { manifest, url } = await held;
+    return { ...checkFilm(manifest, ''), url };
+  }
   const base = new URL(String(dir).replace(/\/*$/, '/'), document.baseURI).href;
   const r = await fetchFn(new URL('film.json', base).href, signal ? { signal } : undefined);
   if (!r.ok) throw new Error(`film: ${base}film.json → HTTP ${r.status}`);
@@ -63,7 +73,7 @@ export async function loadFilm(dir, { fetchFn = fetch, signal } = {}) {
 /** Frame f of a set, relative to the film's folder ("wide/0007.webp"). */
 export const frameName = (film, set, f) => `${film.sets[set].path}${String(f).padStart(film.digits, '0')}.${film.ext}`;
 /** The address of frame f of a set. */
-export const frameUrl = (film, set, f) => film.base + frameName(film, set, f);
+export const frameUrl = (film, set, f) => (film.url ? film.url(frameName(film, set, f)) : film.base + frameName(film, set, f));
 /** Every frame of every set, relative to the film's folder (what an export ships besides film.json). */
 export const filmFiles = (film) => Object.keys(film.sets).flatMap((set) => Array.from({ length: film.frames }, (_, f) => frameName(film, set, f)));
 

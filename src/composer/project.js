@@ -3,6 +3,7 @@
 // Explorer, Finder and unzip open:
 //   form-project.json   {format: 'form-project', version: 1, app, saved, site, images[]}
 //   assets/…            the photos, named as in an exported site (imageref.js): <id>.<ext> and <id>-800.<ext>
+//   assets/films/film-…/  the films made in the film studio that the site uses (D-070)
 //   README.txt          what the file is and how to open it, in English and Hebrew
 // Opening also takes an exported site (its site.json and assets/) or a site.json on its own. The site inside
 // is checked as a share link is (validateSite) and each photo as images.js checks one. Nothing in the file is
@@ -12,6 +13,8 @@ import { validateSite } from './share.js';
 import { imageRef, imageFiles, refsIn, withFocus, IMG_ID_RE, SMALL_WIDTH } from './imageref.js';
 import { getImage, importImage } from './images.js';
 import { allSections } from './pages.js';
+import { filmOf, ownFilmsIn } from './sections.js';
+import { getFilm, filmEntries, importFilm } from './films.js';
 
 export const PROJECT_JSON = 'form-project.json';
 export const MAX_FILE = 300 * 1024 * 1024;
@@ -73,9 +76,14 @@ export async function buildProject(site, { version = '', date = new Date() } = {
     if (f.small) files.push({ name: f.small, data: new Uint8Array(await rec.small.arrayBuffer()) });
     images.push({ id: own.id, ext: own.ext, w: own.w, h: own.h, name: rec.name || '' });
   }
+  let films = 0, filmsMissing = 0;
+  for (const id of ownFilmsIn(allSections(site))) {
+    const rec = await getFilm(id);
+    if (rec) { files.push(...await filmEntries(rec)); films++; } else filmsMissing++;
+  }
   const manifest = { format: 'form-project', version: 1, app: version, saved: date.toISOString(), site, images };
   const data = zipFiles([{ name: PROJECT_JSON, data: JSON.stringify(manifest, null, 2) }, ...files, { name: 'README.txt', data: readme(site, images.length, version, date) }], date);
-  return { data, photos: images.length, missing };
+  return { data, photos: images.length, missing, films, filmsMissing };
 }
 
 /** The site in a parsed file: a project manifest's `site`, or the object itself (a site.json). */
@@ -112,7 +120,12 @@ async function readArchive(file) {
     const full = byName.get(at.prefix + imageFiles(ref).full), small = byName.get(`${at.prefix}assets/${ref.id}-${SMALL_WIDTH}.${ref.ext}`);
     if (full) photos.set(ref.id, { full, small: small || null, name: r.labels.get(ref.id) || '' });
   }
-  return { kind: at.want === PROJECT_JSON && r.project ? 'project' : 'export', site: r.site, photos, used: r.used, saved: r.saved, app: r.app };
+  const films = new Map();
+  for (const id of ownFilmsIn(allSections(r.site))) {
+    const dir = at.prefix + filmOf(id).src;
+    if (byName.has(`${dir}film.json`)) films.set(id, (name, max) => { const e = byName.get(dir + name); return e ? e.read(max) : null; });
+  }
+  return { kind: at.want === PROJECT_JSON && r.project ? 'project' : 'export', site: r.site, photos, films, used: r.used, saved: r.saved, app: r.app };
 }
 
 /**
@@ -131,7 +144,7 @@ export async function readProject(file) {
   let o;
   try { o = JSON.parse(await file.text()); } catch { throw fail('bad'); }
   const r = fromJson(o);
-  return { kind: 'json', site: r.site, photos: new Map(), used: r.used, saved: r.saved, app: r.app };
+  return { kind: 'json', site: r.site, photos: new Map(), films: new Map(), used: r.used, saved: r.saved, app: r.app };
 }
 
 /**
@@ -157,5 +170,10 @@ export async function importProject(r, onProgress) {
   }
   const fix = (v) => (Array.isArray(v) ? v.map(fix) : v && typeof v === 'object'
     ? (imageRef(v) && map.has(v.id) ? withFocus({ ...map.get(v.id) }, v) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fix(x)]))) : v);
-  return { site: fix(r.site), stored: map.size, failed, missing: r.used - r.photos.size };
+  const site = fix(r.site), kept = new Map();
+  for (const [id, read] of r.films || []) {
+    try { kept.set(id, await importFilm(id, read)); } catch { /* counted below */ }
+  }
+  for (const s of allSections(site)) if (s.type === 'story' && s.params && kept.has(s.params.film)) s.params.film = kept.get(s.params.film);
+  return { site, stored: map.size, failed, missing: r.used - r.photos.size, films: kept.size, filmsLost: ownFilmsIn(allSections(r.site)).length - kept.size };
 }

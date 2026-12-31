@@ -414,7 +414,11 @@ export function createStage(container, opts) {
       else if (p.role === 'brass') { if (!brass) { brass = makeMaterial('gold', '#d6a85a', tex); brass.roughness = 0.24; owned.add(brass); } p.mesh.material = brass; }
       else { if (!trim) { trim = makeMaterial(trimName, '', tex); owned.add(trim); } p.mesh.material = trim; }
     }
-    if (model && opts.applyMaterialToModel) model.traverse((o) => { if (o.isMesh) o.material = body; });
+    if (model && (opts.applyMaterialToModel || state.dress)) model.traverse((o) => {
+      if (!o.isMesh) return;
+      if (state.dress && body.anisotropy > 0 && !o.geometry.attributes.uv && !o.geometry.attributes.tangent) body.anisotropy = 0;
+      o.material = body;
+    });
     state.contactDirty = true;
   }
   function frameObject() {
@@ -487,7 +491,7 @@ export function createStage(container, opts) {
   }
   function setShape(shape) {
     state.shape = shape;
-    clearParts();
+    clearParts(); undress();
     if (model) { disposeTree(model); product.remove(model); model = null; }
     const had = !!passes.screen;
     const built = shape === 'phone' ? buildPhone(Math.min(8, renderer.capabilities.getMaxAnisotropy())) : buildProduct(shape, TIERS[tier].seg);
@@ -533,7 +537,17 @@ export function createStage(container, opts) {
     product.rotation.y = Number(yaw) || 0;
     state.contactDirty = true; invalidateScene();
   }
+  const ownLooks = new Map(); // a model's own materials, kept while another is put on it (D-070)
+  function undress() { ownLooks.forEach((m, o) => { o.material = m; }); ownLooks.clear(); state.dress = false; }
+  /** Give a loaded model the chosen material (on), or its own materials back. */
+  function dressModel(on) {
+    if (!model) return;
+    if (on && !state.dress) { model.traverse((o) => { if (o.isMesh) ownLooks.set(o, o.material); }); state.dress = true; applyMaterials(); }
+    else if (!on && state.dress) undress();
+    invalidateScene();
+  }
   function setModel(gltfScene, name) {
+    undress();
     clearParts();
     if (model) { disposeTree(model); product.remove(model); }
     model = gltfScene; state.shape = 'model'; state.modelName = name;
@@ -736,6 +750,19 @@ export function createStage(container, opts) {
     return blob;
   }
   /**
+   * One picture of the current state at the canvas's own size, for a film made frame by frame (D-070). Unlike
+   * snapshot() it keeps the render targets, so the next picture costs only its drawing.
+   */
+  function capture({ samples = 1, type = 'image/webp', quality = 0.8 } = {}) {
+    const n = Math.max(1, samples);
+    accum.active = n > 1; accum.reset();
+    if (state.contactOn && state.contactDirty) { contact.render(scene, [cove, key]); state.contactDirty = false; }
+    contact.group.visible = state.contactOn;
+    for (let i = 0; i < n; i++) composer.render(0);
+    accum.active = state.finalOn; accum.reset();
+    return new Promise((res) => canvas.toBlob(res, type, quality));
+  }
+  /**
    * Record one 360° turn of the current view as a video (D-031, D-033). Resolves
    * { blob, mime, method, frames, seconds, fps, width, height }; rejects with 'video-unsupported',
    * 'video-empty', 'video-busy' or 'aborted'. Orbit input, the turntable and final-render
@@ -842,7 +869,7 @@ export function createStage(container, opts) {
     if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
     contact.dispose();
     owned.forEach((m) => m.dispose()); owned.clear();
-    clearParts(); screenImages.clear();
+    clearParts(); screenImages.clear(); undress();
     if (model) disposeTree(model);
     if (cove) { cove.geometry.dispose(); cove.material.dispose(); }
     texCache.forEach((t) => t.dispose()); texCache.clear();
@@ -859,7 +886,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setScreenImage, setScreenFade, setDeviceAngle, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, dispose, setExplode, setOrbit,
+    setBackground, setShape, setScreenImage, setScreenFade, setDeviceAngle, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, capture, dressModel, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     recordTurntable, get recording() { return !!state.recording; },
