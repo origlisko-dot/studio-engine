@@ -13,7 +13,7 @@ import { HELP, parseCli } from './lib/args.mjs';
 import { findBrowser } from './lib/browser.mjs';
 import { captureDecision } from './lib/cache.mjs';
 import { DEVICES, firstScreen, launch, openPage, shootDevice, shootTour } from './lib/capture.mjs';
-import { deviceYaw } from './lib/device.mjs';
+import { DEVICE, deviceScreens, deviceYaw } from './lib/device.mjs';
 import { chooseStops, hookLines, shownUrl, TIMING, tourPlan, tourWords } from './lib/plan.mjs';
 import { previewPage } from './lib/preview.mjs';
 import { coverFrame, previewFrames, videoList } from './lib/props.mjs';
@@ -42,7 +42,7 @@ async function treeFiles(dir, prefix = '') {
 // Hash the capture tools and device page, plus all of the repo's src/ and vendored vendor/three/.
 // Device photographs render with those trees, so any change there must remake kept photographs.
 const CODE = createHash('sha256');
-for (const f of ['lib/browser.mjs', 'lib/capture.mjs', 'lib/device.mjs', 'lib/plan.mjs', 'src/timeline.js']) CODE.update(await readFile(join(ROOT, f)));
+for (const f of ['lib/browser.mjs', 'lib/capture.mjs', 'lib/device.mjs', 'lib/plan.mjs', 'src/geometry.js', 'src/timeline.js']) CODE.update(await readFile(join(ROOT, f)));
 CODE.update(await readFile(join(REPO, 'device.html')));
 for (const tree of ['src', 'vendor/three']) {
   for (const path of (await treeFiles(join(REPO, tree))).sort()) {
@@ -81,8 +81,8 @@ function refuseSample(parts) {
 /** Photograph only the 3D phone, using the phone tour's existing screens and holds. */
 async function photographDevice(browser, { server, capDir, say }, meta) {
   const phone = meta.tours.phone;
-  const yaw = deviceYaw({ frames: phone.files, holds: phone.plan.holds });
-  const screens = phone.files.map((f) => `${server.url}capture/phone/${f}`);
+  const yaw = deviceYaw({ frames: phone.files, holds: phone.plan.holds }, DEVICE, meta.info.look.dir === 'rtl');
+  const screens = deviceScreens(phone.files.map((f) => `${server.url}${phone.dir}${f}`), phone.plan.cuts);
   say(`Photographing the 3D phone: ${yaw.length} frames`);
   const t0 = Date.now();
   const r = await shootDevice(browser, `${server.url}device.html`, yaw, screens, join(capDir, 'device'), { onFrame: meter(say, 'phone') });
@@ -137,8 +137,10 @@ async function photograph({ o, need, server, capDir, browserPath, key, say }) {
     // The site's fonts are read from where this tool serves the site, whatever port it has next time.
     info.fonts = info.fonts.map((f) => ({ ...f, path: decodeURIComponent(new URL(f.url).pathname.slice(1)) }));
     const meta = { key, phone: need.phone, desktop: need.desktop, info, stops, tours, problems };
-    if (need.device) await photographDevice(browser, { server, capDir, say }, meta);
-    return await keepPhotographs(capDir, meta);
+    await keepPhotographs(capDir, meta);
+    // The site's photographs are kept first, so a failure with the 3D phone does not cost them.
+    if (need.device) { await photographDevice(browser, { server, capDir, say }, meta); await keepPhotographs(capDir, meta); }
+    return meta;
   } finally {
     await browser.close();
   }
@@ -173,6 +175,7 @@ async function prepare(o, say) {
       say('Using the photographs made earlier of this same export (--fresh makes them again).');
       if (meta.info.sample.length && !o.sample) throw refuseSample(meta.info.sample);
       if (capture === 'device') {
+        if (meta.tours.device) { delete meta.tours.device; await writeFile(join(capDir, 'meta.json'), JSON.stringify(meta)); }
         const b = await launch(browser.path);
         try { await photographDevice(b, { server, capDir, say }, meta); } finally { await b.close(); }
         await keepPhotographs(capDir, meta);

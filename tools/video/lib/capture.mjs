@@ -5,6 +5,7 @@
 import { chromium } from 'playwright-core';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DEVICE_SHOT } from '../src/geometry.js';
 import { FPS } from '../src/timeline.js';
 import { BROWSER_ARGS } from './browser.mjs';
 
@@ -177,27 +178,32 @@ export async function shootTour(session, plan, dir, { onFrame = () => {} } = {})
 }
 
 /**
- * Photograph the 3D phone (D-068): one transparent PNG per frame into `dir`, the phone's screen
- * showing `screens[k]` and the phone at `yaw[k]`, on `pageUrl` (device.html, which mounts
- * form/device3d and renders on demand — no clock, nothing animates by itself). A frame the same as
+ * Photograph the 3D phone (D-068): one transparent PNG per frame into `dir`, the phone's screen showing
+ * `screens[k]` ({screen, from, fade}, deviceScreens()) and the phone at `yaw[k]`, on `pageUrl` (device.html,
+ * which mounts form/device3d and draws on demand: no clock, nothing animates by itself). A frame the same as
  * the one before is not written again.
  */
 export async function shootDevice(browser, pageUrl, yaw, screens, dir, { onFrame = () => {} } = {}) {
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
-  const ctx = await browser.newContext({ viewport: { width: 600, height: 1270 }, deviceScaleFactor: 2 });
-  const problems = [];
+  const ctx = await browser.newContext({ viewport: { width: DEVICE_SHOT.w, height: DEVICE_SHOT.h }, deviceScaleFactor: 1, serviceWorkers: 'block' });
+  const problems = [], origin = new URL(pageUrl).origin;
   try {
+    await ctx.route('**/*', (route) => {
+      const u = route.request().url();
+      return u.startsWith(`${origin}/`) || u.startsWith('data:') || u.startsWith('blob:') ? route.continue() : route.abort('blockedbyclient');
+    });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
     page.on('requestfailed', (r) => { const f = (r.failure() || {}).errorText || ''; if (!f.includes('ERR_ABORTED')) problems.push(`request failed: ${r.url()} (${f})`); });
-    await page.goto(pageUrl, { waitUntil: 'load', timeout: 120000 });
+    page.on('response', (r) => { if (r.status() >= 400) problems.push(`HTTP ${r.status()}: ${r.url()}`); });
+    await page.goto(`${pageUrl}?fill=${DEVICE_SHOT.fill}`, { waitUntil: 'load', timeout: 120000 });
     await page.waitForFunction("document.documentElement.dataset.ready === 'true' && window.__formDevice", null, { timeout: 120000 });
     const files = [];
     let last = null, lastName = '';
     for (let k = 0; k < yaw.length; k++) {
-      await page.evaluate(({ screen, y }) => window.__formDevice.step({ screen, yaw: y }), { screen: screens[k], y: yaw[k] });
+      await page.evaluate((step) => window.__formDevice.step(step), { ...screens[k], yaw: yaw[k] });
       const shot = await page.screenshot({ type: 'png', omitBackground: true, timeout: 120000 });
       if (last && shot.equals(last)) files.push(lastName);
       else {

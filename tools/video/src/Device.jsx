@@ -1,22 +1,20 @@
 // The device tour (D-068): the site's tour photographs on the screen of a real 3D phone, photographed
-// frame by frame on the studio's own renderer (capture.mjs), with each stop's own words beside it.
+// frame by frame on the studio's own renderer (capture.mjs), with each stop's own words beside it. The
+// phone's turn and the cross-fades on its screen are in the photographs; here it arrives, leaves and casts a shadow.
 import React from 'react';
 import { Easing, Img, interpolate, useCurrentFrame } from 'remotion';
 import { Caption } from './Caption.jsx';
+import { deviceRect } from './geometry.js';
 import { rise } from './motion.js';
-import { CROSSFADE, EXIT } from './timeline.js';
+import { EXIT } from './timeline.js';
 
 const CLAMP = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' };
-// The photograph carries the phone's perspective, its bezel and its shadow, so it maps onto a rect a
-// little larger than the flat phone's.
-export const MARGIN = 1.16;
 
-/** The photo's rect, centered on the phone's body before any vertical arrival offset. */
-export function deviceRect(body, margin, offsetY = 0) {
-  const { x, y, w, h } = body;
-  const width = Math.round(w * margin), height = Math.round(h * margin);
-  return { left: Math.round(x + w / 2 - width / 2), top: Math.round(y + h / 2 - height / 2 + offsetY), width, height };
-}
+/** One photograph of the 3D phone, placed so the phone covers `body`, with a soft shadow that follows its outline. */
+export const DeviceShot = ({ src, body, style }) => (
+  <Img src={src} style={{ position: 'absolute', ...deviceRect(body), display: 'block',
+    filter: `drop-shadow(0 ${Math.round(body.h * 0.035)}px ${Math.round(body.h * 0.04)}px rgba(0,0,0,.42))`, ...style }} />
+);
 
 export const Device = ({ props, g, afterHook, handoff = null }) => {
   const frame = useCurrentFrame();
@@ -27,17 +25,10 @@ export const Device = ({ props, g, afterHook, handoff = null }) => {
   const leave = interpolate(frame, [n - EXIT, n], [0, 1], { ...CLAMP, easing: Easing.in(Easing.cubic) });
   const body = g.phone.body;
   const arrive = afterHook ? 1 : rise(frame, 0, 20);
-  const cut = [...t.cuts].reverse().find((c) => c > 0 && c <= i && i < c + CROSSFADE);
-  const fade = cut == null ? 0 : 1 - (i - cut) / CROSSFADE;
-  const img = (j, extra) => <Img src={base + t.frames[j]} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', ...extra }} />;
   return (
     <>
-      <div style={{ position: 'absolute', ...deviceRect(body, MARGIN, (1 - arrive) * body.h * 0.25), isolation: 'isolate',
-        opacity: Math.min(arrive, 1 - leave), transform: `translateY(${Math.round((1 - arrive) * 40 + leave * 160)}px)` }}>
-        {/* Blend the two transparent photos without their shared opaque screen dipping in opacity. */}
-        {cut != null ? img(cut - 1, { opacity: fade }) : null}
-        {img(i, cut != null ? { opacity: 1 - fade, mixBlendMode: 'plus-lighter' } : null)}
-      </div>
+      <DeviceShot src={base + t.frames[i]} body={body} style={{ opacity: Math.min(arrive, 1 - leave),
+        transform: `translateY(${Math.round((1 - arrive) * body.h * 0.3 + leave * 160)}px) scale(${(1 - leave * 0.1).toFixed(4)})` }} />
       {words && appear > 0 && leave < 1 ? (
         <Caption props={props} box={g.words} text={words.text} index={words.stop} count={words.count} appear={appear * (1 - leave)} center={g.wide} />
       ) : null}

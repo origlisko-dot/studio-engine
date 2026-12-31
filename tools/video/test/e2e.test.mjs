@@ -90,8 +90,9 @@ before(async () => {
   try { await makeVideos({ ...parseCli([zip, '--style', 'combined']), out: join(tmp, 'refused') }, say); } catch (e) { refused = e; }
   const args = [zip, '--style', 'combined,camera,kinetic,device', '--formats', '9x16,16x9', '--sample', '--seconds', '1.2', '--max-stops', '3', '--scale', String(SCALE)];
   summary = await makeVideos({ ...parseCli(args), out: join(tmp, 'out') }, say);
-  const devDir = join(ROOT, '.work', NAME, 'capture', 'device');
-  try { await cp(devDir, join(tmp, 'device-frames'), { recursive: true }); } catch { /* none made */ }
+  const capDir = join(ROOT, '.work', NAME, 'capture');
+  await cp(join(capDir, 'device'), join(tmp, 'device-frames'), { recursive: true });
+  await cp(join(capDir, 'phone', '00000.jpg'), join(tmp, 'first-screen.jpg'));
   said.push('--- preview');
   preview = await makeVideos({ ...parseCli([...args, '--preview']), out: join(tmp, 'preview') }, say);
 });
@@ -141,7 +142,7 @@ test('the device style: the phone\'s frames are transparent PNGs and its video i
   const v = summary.videos.filter((x) => x.style === 'device');
   assert.equal(v.length, 2);
   for (const d of v) assertVideo(await probe(join(tmp, 'out', d.file)), { w: d.width, h: d.height, frames: d.frames }, d.file);
-  // The tour's words are the phone tour's, and the photographs are reused (no second site photography).
+  // The site is photographed once; the 3D phone's frames are made from those photographs.
   const at = said.indexOf('--- preview');
   assert.ok(at >= 0, 'the preview logs have a marker');
   const captureLog = said.slice(0, at);
@@ -153,11 +154,36 @@ test('the device style: the phone\'s frames are transparent PNGs and its video i
   assert.equal(png.readUInt32BE(12) & 0xffffffff, 0x49484452, 'a PNG (IHDR)'); // 'IHDR'
   assert.equal(png.readUInt8(25), 6, 'colour type 6: RGBA, transparent');
   // The same frame has a transparent corner and an opaque screen at its centre.
-  const { stdout: raw } = await remotion(['ffmpeg', '-v', 'error', '-i', join(tmp, 'device-frames', frames[0]), '-frames:v', '1',
-    '-f', 'image2pipe', '-c:v', 'rawvideo', '-pix_fmt', 'rgba', '-']);
-  assert.equal(raw.length % 4, 0, 'decoded to RGBA');
+  const decode = async (file) => (await remotion(['ffmpeg', '-v', 'error', '-i', file, '-frames:v', '1',
+    '-f', 'image2pipe', '-c:v', 'rawvideo', '-pix_fmt', 'rgba', '-'])).stdout;
+  const raw = await decode(join(tmp, 'device-frames', frames[0]));
+  const W = png.readUInt32BE(16), H = png.readUInt32BE(20);
+  assert.equal(raw.length, W * H * 4, 'decoded to RGBA');
   assert.equal(raw[3], 0, 'the top-left pixel is transparent');
-  assert.equal(raw[raw.length / 2 + Math.floor(png.readUInt32BE(16) / 2) * 4 + 3], 255, 'the centre pixel is opaque');
+  assert.equal(raw[(H / 2) * W * 4 + (W / 2) * 4 + 3], 255, 'the centre pixel is opaque');
+  // The phone fills most of the photograph's height, and touches none of its edges.
+  let top = H, bottom = 0, left = W, right = 0;
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+    if (raw[(y * W + x) * 4 + 3] < 128) continue;
+    top = Math.min(top, y); bottom = Math.max(bottom, y); left = Math.min(left, x); right = Math.max(right, x);
+  }
+  assert.ok((bottom - top) / H > 0.8, `the phone fills ${Math.round((100 * (bottom - top)) / H)}% of the height`);
+  assert.ok(top > 4 && left > 4 && bottom < H - 6 && right < W - 6, `the phone is whole: ${[left, top, right, bottom]}`);
+  // Its screen shows the site's first photograph in the site's own colours: the mean colour of the middle of
+  // each is close.
+  const mean = (px, w, h, [x0, y0, x1, y1]) => {
+    const sum = [0, 0, 0]; let n = 0;
+    for (let y = Math.round(y0 * h); y < y1 * h; y += 3) for (let x = Math.round(x0 * w); x < x1 * w; x += 3) {
+      for (let c = 0; c < 3; c++) sum[c] += px[(y * w + x) * 4 + c];
+      n++;
+    }
+    return sum.map((v) => v / n);
+  };
+  const site = await decode(join(tmp, 'first-screen.jpg')), sw = 780, sh = site.length / 4 / sw;
+  const bw = right - left, bh = bottom - top, inset = [0.2, 0.15, 0.8, 0.85];
+  const want = mean(site, sw, sh, inset);
+  const got = mean(raw, W, H, [(left + inset[0] * bw) / W, (top + inset[1] * bh) / H, (left + inset[2] * bw) / W, (top + inset[3] * bh) / H]);
+  assert.ok(got.every((v, c) => Math.abs(v - want[c]) < 15), `the screen's mean colour ${got.map(Math.round)} is near the site's ${want.map(Math.round)}`);
 });
 
 test('a quick look (--preview) uses the photographs already made, and shows a few frames of each video', { skip }, async () => {

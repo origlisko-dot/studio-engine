@@ -6,51 +6,72 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { DEVICE, deviceYaw } from '../lib/device.mjs';
+import { DEVICE, deviceScreens, deviceYaw } from '../lib/device.mjs';
 import { parseCli } from '../lib/args.mjs';
 import { captureDecision } from '../lib/cache.mjs';
 import { promoProps, videoList } from '../lib/props.mjs';
-import { scenes, STYLES } from '../src/timeline.js';
+import { FORMAT_NAMES } from '../src/formats.js';
+import { DEVICE_SHOT, deviceRect, geometry } from '../src/geometry.js';
+import { CROSSFADE, scenes, STYLES } from '../src/timeline.js';
 
-const plan = {
-  frames: [ { y: 0, stop: 0 }, { y: 0, stop: 0 }, { y: 1, stop: 0 }, { y: 2, stop: 1 }, { y: 2, stop: 1 }, { y: 3, stop: 1 } ],
-  holds: [ { from: 0, to: 2 }, { from: 4, to: 6 } ],
-};
+const tour = (holds, n = holds.at(-1).to) => ({ frames: Array.from({ length: n }, (_, k) => k), holds });
+// Three stops: a scroll of 30 frames from the first to the second, a jump from the second to the third.
+const plan = tour([{ from: 0, to: 60 }, { from: 90, to: 150 }, { from: 150, to: 210 }]);
 const rad = (d) => (d * Math.PI) / 180;
 const swayAt = (k) => rad(DEVICE.sway * Math.sin((k / DEVICE.swayPeriod) * Math.PI * 2));
+const lean = (yaw, k) => yaw[k] - swayAt(k);
+const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, `${what}: ${a} is not ${b}`);
 
 test('the phone rests at each stop, leaning to alternating sides with a gentle sway', () => {
   const yaw = deviceYaw(plan);
   assert.equal(yaw.length, plan.frames.length);
-  for (const [k, side] of [[0, -1], [1, -1], [4, 1], [5, 1]]) {
-    const sway = yaw[k] - rad(side * DEVICE.rest);
-    assert.ok(Math.abs(sway) <= rad(DEVICE.sway), `frame ${k} stays near its resting angle`);
-    assert.ok(Math.abs(sway - swayAt(k)) < 1e-9, `frame ${k} adds the bounded sway`);
-  }
+  near(lean(yaw, 0), rad(-DEVICE.rest), 'first stop');
+  near(lean(yaw, 59), rad(-DEVICE.rest), 'end of the first stop');
+  near(lean(yaw, 90), rad(DEVICE.rest), 'second stop');
+  near(lean(yaw, 200), rad(-DEVICE.rest), 'third stop');
+  const mirrored = deviceYaw(plan, DEVICE, true);
+  for (const k of [0, 70, 100, 150]) near(lean(mirrored, k), -lean(yaw, k), `mirrored at frame ${k}`);
 });
 
-test('between stops the phone swings through, not past, its resting angles', () => {
+test('between stops the phone eases to the other side, swinging further out on the way', () => {
   const yaw = deviceYaw(plan);
-  const lo = Math.min(yaw[1], yaw[4]), hi = Math.max(yaw[1], yaw[4]);
-  assert.ok(yaw[2] >= lo - rad(DEVICE.drift) && yaw[2] <= hi + rad(DEVICE.drift), `frame 2 inside the swing: ${yaw[2]}`);
-  assert.ok(yaw[3] >= lo - rad(DEVICE.drift) && yaw[3] <= hi + rad(DEVICE.drift), `frame 3 inside the swing: ${yaw[3]}`);
+  near(lean(yaw, 75), rad(-DEVICE.drift), 'half way: centred, plus the whole drift');
+  const quarter = lean(yaw, 66) / rad(1), x = 6 / 30;
+  near(quarter, -DEVICE.rest + 2 * DEVICE.rest * 4 * x ** 3 - DEVICE.drift * Math.sin(Math.PI * x), 'early in the move');
+});
+
+test('where the tour jumps, the phone turns across the jump and the screen cross-fades', () => {
+  const yaw = deviceYaw(plan);
+  for (let k = 130; k < 170; k++) assert.ok(Math.abs(yaw[k + 1] - yaw[k]) < rad(4), `no jump at frame ${k}`);
+  near(lean(yaw, 150), 0, 'half way round at the jump');
+  const files = plan.frames.map((k) => `${k}.jpg`), screens = deviceScreens(files, [150]);
+  assert.deepEqual(screens[149], { screen: '149.jpg' });
+  assert.deepEqual(screens[150], { screen: '150.jpg', from: '149.jpg', fade: 1 });
+  assert.deepEqual(screens[155], { screen: '155.jpg', from: '149.jpg', fade: 1 - 5 / CROSSFADE });
+  assert.deepEqual(screens[150 + CROSSFADE], { screen: `${150 + CROSSFADE}.jpg` });
 });
 
 test('a tour of one stop only rests', () => {
-  const one = { frames: [ { y: 0, stop: 0 }, { y: 0, stop: 0 } ], holds: [ { from: 0, to: 2 } ] };
-  const yaw = deviceYaw(one);
-  assert.ok(Math.abs(yaw[1] - (swayAt(1) + rad(-DEVICE.rest))) < 1e-9);
+  const yaw = deviceYaw(tour([{ from: 0, to: 40 }]));
+  near(lean(yaw, 39), rad(-DEVICE.rest), 'the only stop');
 });
 
 test('the phone keeps facing forward over a long tour and still moves within a hold', () => {
-  const long = {
-    frames: Array.from({ length: 1700 }, (_, k) => ({ y: k, stop: Math.min(7, Math.floor(k / 215)) })),
-    holds: Array.from({ length: 8 }, (_, s) => ({ from: s * 215, to: s * 215 + 180 })),
-  };
-  const yaw = deviceYaw(long);
+  const yaw = deviceYaw(tour(Array.from({ length: 8 }, (_, s) => ({ from: s * 215, to: s * 215 + 180 })), 1700));
   const max = Math.max(...yaw.map(Math.abs));
   assert.ok(max <= rad(DEVICE.rest + DEVICE.drift + DEVICE.sway + 0.001), `maximum yaw: ${max * 180 / Math.PI}°`);
+  assert.ok(max <= rad(25), 'the screen stays readable');
   assert.ok(Math.abs(yaw[60] - yaw[0]) >= rad(0.1), 'the phone sways while it holds on the first stop');
+});
+
+test('in every format the 3D phone stands where the flat phone does, undistorted', () => {
+  for (const f of FORMAT_NAMES) for (const dir of ['ltr', 'rtl']) {
+    const { body } = geometry(f, dir).phone, r = deviceRect(body);
+    assert.ok(Math.abs(r.width / r.height - DEVICE_SHOT.w / DEVICE_SHOT.h) < 0.002, `${f}: the photograph keeps its shape`);
+    assert.ok(Math.abs(r.left + r.width / 2 - (body.x + body.w / 2)) <= 1 && Math.abs(r.top + r.height / 2 - (body.y + body.h / 2)) <= 1, `${f}: centred`);
+    const tall = r.height * DEVICE_SHOT.fill;
+    assert.ok(tall > body.h * 0.9 && tall <= body.h, `${f}: about as tall as the flat phone`);
+  }
 });
 
 test('the cache keeps the site photographs when only the 3D phone is missing', async () => {
@@ -139,4 +160,6 @@ test('videoList makes a device video per format, named like the others', () => {
   const videos = videoList({ site: 'demo', styles: ['device'], formats: ['9x16', '16x9'], hooks: ['Hello'], info, tours, sample: false, assets: 'http://x/', url: '' });
   assert.deepEqual(videos.map((v) => v.id), ['device-9x16', 'device-16x9']);
   assert.equal(videos[0].props.outName, 'demo/demo-device-9x16');
+  const two = videoList({ site: 'demo', styles: ['device'], formats: ['9x16'], hooks: ['Hello', 'Again'], info, tours, sample: false, assets: 'http://x/', url: '' });
+  assert.deepEqual(two.map((v) => [v.id, v.props.hook.text]), [['device-9x16', 'Hello'], ['device-9x16-hook2', 'Again']]);
 });

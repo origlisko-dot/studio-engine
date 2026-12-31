@@ -518,7 +518,7 @@ def test_lifecycle(browser):
     check('registry: every component documents its params (JSDoc typedef == meta.params) and exports mount()', jsdoc_ok, '; '.join(detail))
 
     # per-component destroy() leaves nothing behind
-    variants = [(k, None, k) for k in COMPONENT_KEYS] + [  # includes the default device3d
+    variants = [(k, None, k) for k in COMPONENT_KEYS] + [
         ('webgl', {'forceRenderer': 'software'}, 'webgl/software'),
         ('webgl', {'forceRenderer': 'none'}, 'webgl/none'),
         ('webgl', {'shape': 'torus', 'material': 'glass'}, 'webgl/torus+glass'),
@@ -1159,6 +1159,8 @@ def test_device3d(browser):
     ctx, page = new_page(browser, 1440, 1000, errors)
     try:
         open_page(page, 'index.html')
+        tile = page.locator('[data-slot=device3d]').bounding_box()
+        check('device3d: the lab gives the phone a tile tall enough to see it', tile['height'] >= 400, str(tile))
         page.evaluate("window.studioLab.handles.forEach(h => h.destroy())")
         has_gl = page.evaluate("!!document.createElement('canvas').getContext('webgl2')")
         host = mount_h(page, 'device3d', {'screen': SCREEN_PNG, 'quality': 'low', 'autoRotate': False, 'transparent': True, 'camera': 'front'})
@@ -1184,14 +1186,27 @@ def test_device3d(browser):
               const stepped = await h.renderStill(), first = pixels(), textures = h.info().textures;
               const swapped = await h.setScreen(split);
               await h.renderStill(); const second = pixels(), after = h.info().textures, front = c.toDataURL();
+              const col = ctx.getImageData(c.width / 2, 0, 1, c.height).data;
+              let tall = 0; for (let i = 3; i < col.length; i += 4) if (col[i] > 128) tall++;
+              await h.setScreen(url, { from: split, fade: 0.5 });
+              await h.renderStill(); const mixed = pixels();
+              await h.setScreen(split);
               h.setPose({ yaw: 0.5 });
               await h.renderStill();
-              return { stepped, swapped, first, second, yawed: front !== c.toDataURL(), textures, after };
+              const yawed = front !== c.toDataURL();
+              h.setPose({ yaw: Math.PI });
+              await h.renderStill();
+              return { stepped, swapped, first, second, mixed, yawed, back: pixels(), tall: tall / c.height, textures, after };
             }""", [SCREEN_PNG, split])
             check('device3d: renderStill() renders on demand', out['stepped'] is True and out['first']['top'][2] > out['first']['top'][0] + 40, str(out))
             check('device3d: transparent stage draws the screen but no background', out['first']['corner'][3] == 0 and out['first']['top'][3] == 255, str(out['first']))
             check('device3d: setScreen() shows both halves of the photograph without allocating another texture', out['swapped'] and out['textures'] == out['after'] and out['second']['top'][0] > out['second']['top'][2] + 40 and out['second']['bottom'][2] > out['second']['bottom'][0] + 40, str(out))
             check('device3d: setPose() is part of the handle and changes the rendered yaw', out['yawed'])
+            close = lambda px, rgb, tol=6: all(abs(a - b) <= tol for a, b in zip(px[:3], rgb))
+            check('device3d: the screen keeps the colours of its image', close(out['first']['top'], (40, 90, 160)) and close(out['second']['top'], (160, 40, 20)), str(out))
+            check('device3d: the phone fills most of the height of its view', 0.65 < out['tall'] < 0.95, str(out['tall']))
+            check('device3d: setScreen() can mix in an earlier image for a cross-fade', close(out['mixed']['top'], (100, 65, 90), 8), str(out['mixed']))
+            check('device3d: seen from behind, the body hides the screen', out['back']['top'][3] == 255 and abs(out['back']['top'][0] - out['back']['top'][2]) < 40, str(out['back']))
             unmount_h(page)
             gpu = page.evaluate("""async url => {
               const { createStage } = await import('/src/render/stage.js');
@@ -1221,8 +1236,34 @@ def test_device3d(browser):
             host = mount_h(page, 'device3d', {'quality': 'low', 'autoRotate': True})
             eng = wait_engine(page, '#host-device3d')
             turntable = host.get_attribute('data-turntable')
-            stepped = page.evaluate("window.__handle.renderStill()")
-            check('device3d: renderStill() draws with the turntable on', eng == 'three' and float(turntable or 0) > 0 and stepped is True)
+            same = page.evaluate("""async () => {
+              const h = window.__handle, c = h.el.querySelector('canvas');
+              h.setPose({ yaw: 0.2 });
+              const a = await h.renderStill(), one = c.toDataURL(), b = await h.renderStill();
+              return a && b && one === c.toDataURL();
+            }""")
+            check('device3d: renderStill() advances nothing while the sway is on', eng == 'three' and float(turntable or 0) > 0 and same is True)
+            wait_state(page, '#host-device3d', ['running'])
+            toggle = host.locator('.fe-device3d__toggle')
+            toggle.focus(); page.keyboard.press('Enter')
+            wait_state(page, '#host-device3d', ['static'], 8000)
+            check('device3d: its button pauses the sway, from the keyboard too', host.get_attribute('data-turntable') == '0' and host.get_attribute('data-fe-state') == 'static' and toggle.get_attribute('aria-pressed') == 'false', str(host.get_attribute('data-fe-state')))
+            toggle.click()
+            wait_state(page, '#host-device3d', ['running'])
+            resumed = host.get_attribute('data-fe-state')
+            set_reduced(page, True)
+            wait_state(page, '#host-device3d', ['static'], 8000)
+            check('device3d: the button resumes the sway, and reduced motion stops it', resumed == 'running' and host.get_attribute('data-turntable') == '0' and host.get_attribute('data-fe-state') == 'static')
+            set_reduced(page, False)
+            wheel = page.evaluate("""() => {
+              const c = window.__handle.el.querySelector('canvas'); c.blur();
+              const d0 = window.__handle.info().distance;
+              const plain = new WheelEvent('wheel', { deltaY: -200, bubbles: true, cancelable: true }); c.dispatchEvent(plain);
+              const d1 = window.__handle.info().distance;
+              const zoom = new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, bubbles: true, cancelable: true }); c.dispatchEvent(zoom);
+              return { plain: plain.defaultPrevented, moved: d1 !== d0, zoom: zoom.defaultPrevented, touch: getComputedStyle(c).touchAction };
+            }""")
+            check('device3d: a plain wheel and a vertical swipe scroll the page; Ctrl + wheel zooms', wheel == {'plain': False, 'moved': False, 'zoom': True, 'touch': 'pan-y'}, str(wheel))
         elif not has_gl and engine_ok:
             img = host.locator('.fe-device3d__flat img')
             check('device3d: without WebGL2 the flat phone uses the screen data URL', img.count() == 1 and img.get_attribute('src') == SCREEN_PNG)
@@ -1230,11 +1271,17 @@ def test_device3d(browser):
         host2 = mount_h(page, 'device3d', {'engine': 'flat', 'screen': SCREEN_PNG})
         img = host2.locator('.fe-device3d__flat img')
         check('device3d: flat fallback shows the screen image in a CSS phone', host2.get_attribute('data-engine') == 'flat' and img.count() == 1 and img.evaluate('(img) => img.naturalWidth') == 390)
+        outer, inner = host2.bounding_box(), host2.locator('.fe-device3d__body').bounding_box()
+        check('device3d: the flat phone keeps a phone\'s shape inside its box', inner['height'] > outer['height'] * 0.6 and inner['height'] <= outer['height'] and abs(inner['width'] / inner['height'] - 0.48) < 0.03, f'{outer} {inner}')
         swapped = page.evaluate("url => window.__handle.setScreen(url)", split)
         after_swap = img.get_attribute('src')
         # Valid base64, invalid PNG: exercise the load failure without an expected HTTP/console error.
         broken = page.evaluate("window.__handle.setScreen('data:image/png;base64,bm90IGEgcG5n')")
         check('device3d: flat setScreen() swaps loaded images and keeps them on failure', swapped is True and after_swap == split and broken is False and img.get_attribute('src') == after_swap)
+        unmount_h(page)
+        host3 = mount_h(page, 'device3d', {'engine': 'flat'})
+        check('device3d: with no image given, the screen shows the drawn sample layout', host3.locator('.fe-device3d__flat img').evaluate('(img) => img.decode().then(() => img.naturalHeight > img.naturalWidth)'))
+        unmount_h(page)
         if not has_gl:
             # Three and the lab's WebGL demo report the expected absence of a context.
             expected = (

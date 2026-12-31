@@ -70,3 +70,16 @@ function place(format, dir) {
     end,
   };
 }
+
+// The 3D phone's photographs (D-068): their size in px, and the share of their height the phone fills seen from
+// the front. device.html frames the phone to match.
+export const DEVICE_SHOT = { w: 700, h: 1300, fill: 0.88 };
+
+/**
+ * Where a photograph of the 3D phone goes so that the phone in it stands in `body` ({x, y, w, h}), centred on it.
+ * A little smaller than `body`, so the near corner of a turned phone stays clear of the words above.
+ */
+export function deviceRect(body) {
+  const h = Math.round((body.h * 0.95) / DEVICE_SHOT.fill), w = Math.round((h * DEVICE_SHOT.w) / DEVICE_SHOT.h);
+  return { left: Math.round(body.x + body.w / 2 - w / 2), top: Math.round(body.y + body.h / 2 - h / 2), width: w, height: h };
+}

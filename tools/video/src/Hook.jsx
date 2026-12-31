@@ -5,7 +5,7 @@
 import React from 'react';
 import { Easing, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { Caption, captionLayout } from './Caption.jsx';
-import { deviceRect, MARGIN } from './Device.jsx';
+import { DeviceShot } from './Device.jsx';
 import { PHONE } from './geometry.js';
 import { fitText } from './parts.jsx';
 import { WORD_START, WORD_STEP } from './timeline.js';
@@ -35,13 +35,13 @@ export const Hook = ({ props, g, scene, toPhone, handoff = null }) => {
   const fadeOut = toPhone ? 1 : 1 - leave;
   let deviceCard = null;
   if (props.tour?.device === 'device') {
-    // The PNG already has its bezel and shadow. Settle the spring and tilt by the last frame so
-    // the tour takes over the same photo, at full opacity and in exactly the same place.
+    // The 3D phone itself arrives where the card would, below the line, and moves to where the tour starts. On
+    // the last frame it is exactly as Device.jsx draws it first.
     const settle = interpolate(frame, [n - 20, n - 1], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) });
-    const arrive = lerp(cardIn, 1, settle);
-    deviceCard = <Img src={props.assets + props.hook.card} style={{ position: 'absolute', ...deviceRect(g.phone.body, MARGIN), display: 'block',
-      opacity: Math.min(1, arrive * 1.5),
-      transform: settle === 1 ? 'translateY(0px)' : `perspective(2000px) translateY(${Math.round((1 - arrive) * 420)}px) rotateX(${((1 - arrive) * 22).toFixed(2)}deg) rotate(${((1 - settle) * (props.dir === 'rtl' ? 2.5 : -2.5)).toFixed(2)}deg)` }} />;
+    const arrive = lerp(cardIn, 1, settle), to = g.phone.body;
+    const body = { x: lerp(start.x, to.x, settle), y: lerp(start.y, to.y, settle), w: lerp(start.w, to.w, settle), h: lerp(start.h, to.h, settle) };
+    deviceCard = <DeviceShot src={props.assets + props.hook.card} body={body} style={{ opacity: Math.min(1, arrive * 1.5),
+      transform: settle === 1 ? 'translateY(0px) scale(1.0000)' : `perspective(2000px) translateY(${Math.round((1 - arrive) * 420)}px) rotateX(${((1 - arrive) * 22).toFixed(2)}deg) rotate(${((1 - settle) * (props.dir === 'rtl' ? 2.5 : -2.5)).toFixed(2)}deg)` }} />;
   }
   // Handing over: the line shrinks to the caption's size and place while it fades, and the caption fades in.
   let words = { opacity: 1 - leave, transform: 'none' }, caption = null;

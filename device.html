@@ -4,30 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FORM · device</title>
+<link rel="icon" href="data:,">
 <style>
-  html, body { margin: 0; height: 100%; background: transparent; }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   #device { position: fixed; inset: 0; }
   /* Fit the stage to the CSS viewport, not the canvas's DPI-scaled backing size. */
   #device canvas { display: block; width: 100%; height: 100%; }
+  #device > div { display: none; }
 </style>
 </head>
 <body>
 <div id="device"></div>
 <script type="module">
-  // The tool's page for the 3D phone (D-068): mounts form/device3d with params from the query
-  // (?lighting=gallery&camera=threequarter&material=obsidian&quality=medium&zoom=1.15) and offers the
-  // tool one function, window.__formDevice.step({ screen, yaw }) — set the screen's photograph and
-  // the phone's angle, render at once, resolve when the photograph has loaded. Nothing animates by
-  // itself, so the same site gives the same frames.
+  // The tool's page for the 3D phone (D-068): mounts form/device3d with fixed settings, which the query may
+  // change (?lighting=softbox&camera=front&material=rubber&quality=medium), and offers the tool one function,
+  // window.__formDevice.step({ screen, from, fade, yaw }): set the screen's photograph and the phone's angle and
+  // draw at once. Nothing animates by itself, so the same site gives the same frames. The phone floats: the
+  // video draws its shadow (tools/video/src/Device.jsx).
   import { mount } from './src/components/device3d.js';
   const q = new URLSearchParams(location.search);
-  const params = { autoRotate: false, transparent: true, quality: 'medium', zoom: 1.15 };
+  const params = { autoRotate: false, transparent: true, engine: 'three', quality: 'medium', camera: 'front', lighting: 'softbox',
+    material: 'rubber', fill: 0.88, contactShadow: false, enableZoom: false };
   for (const k of ['lighting', 'camera', 'material', 'color', 'quality']) if (q.get(k)) params[k] = q.get(k);
-  if (q.get('zoom')) params.zoom = Number(q.get('zoom'));
+  for (const k of ['zoom', 'fill']) if (q.get(k)) params[k] = Number(q.get(k));
   const handle = mount(document.querySelector('#device'), params);
   window.__formDevice = {
-    async step({ screen, yaw } = {}) {
-      if (screen != null && await handle.setScreen(screen) === false) throw new Error("the screen's image did not load: " + screen);
+    async step({ screen, from = '', fade = 0, yaw } = {}) {
+      if (screen != null && await handle.setScreen(screen, { from, fade }) === false) {
+        const { engine } = handle.info();
+        throw new Error(engine === 'three' ? "the screen's image did not load: " + screen : 'the 3D phone could not start: this browser gave no WebGL 2');
+      }
       if (yaw != null) handle.setPose({ yaw });
       if (await handle.renderStill() === false) throw new Error('the phone did not render (no stage — did the renderer fall back?)');
       return true;

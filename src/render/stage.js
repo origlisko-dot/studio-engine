@@ -5,7 +5,6 @@ import * as THREE from '../../vendor/three/three.module.js';
 import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from '../../vendor/three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from '../../vendor/three/addons/loaders/GLTFLoader.js';
-import { RoundedBoxGeometry } from '../../vendor/three/addons/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from '../../vendor/three/addons/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from '../../vendor/three/addons/postprocessing/Pass.js';
 import { OutputPass } from '../../vendor/three/addons/postprocessing/OutputPass.js';
@@ -19,6 +18,7 @@ import { CopyShader } from '../../vendor/three/addons/shaders/CopyShader.js';
 import { HorizontalBlurShader } from '../../vendor/three/addons/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from '../../vendor/three/addons/shaders/VerticalBlurShader.js';
 import { webmFile } from './webm.js';
+import { buildPhone, PHONE, ScreenPass } from './phone.js';
 
 export const REVISION = THREE.REVISION;
 
@@ -141,56 +141,6 @@ function buildProduct(shape, seg) {
     bottle: [[0, 0], [0, 0.04], [0, 0.72]],
   }[shape] || [];
   parts.forEach((p, i) => { p.base = p.mesh.position.clone(); p.explode = EXPLODE[i] || [0, 0]; });
-  const group = new THREE.Group();
-  parts.forEach((p) => group.add(p.mesh));
-  return { group, parts };
-}
-
-// ---------------------------------------------------------------- the phone (D-068)
-// A plain phone, no brand's shape: a rounded body, steel trim around a glass-covered screen,
-// and a small camera plate on the back.
-function roundedRectShape(w, h, r) {
-  const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
-  s.moveTo(x + r, y);
-  s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r);
-  s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r);
-  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
-  return s;
-}
-function placeholderScreen() {
-  const c = document.createElement('canvas'); c.width = 78; c.height = 168;
-  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 78, 168);
-  grad.addColorStop(0, '#252a29'); grad.addColorStop(1, '#0f1211');
-  g.fillStyle = grad; g.fillRect(0, 0, 78, 168);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-/** Returns { group, parts } like buildProduct, the phone standing on y = 0. */
-function buildPhone() {
-  const parts = [];
-  const W = 1.05, H = 2.24, D = 0.1, R = 0.16;
-  const add = (geo, role) => { const m = new THREE.Mesh(geo, null); m.castShadow = true; m.receiveShadow = true; parts.push({ mesh: m, role }); return m; };
-  const body = add(new RoundedBoxGeometry(W, H, D, 6, R), 'body'); body.position.y = H / 2;
-  // The screen is unlit like an OLED. ShapeGeometry uses world-space UVs, so fit the whole photo.
-  const w = (H - 0.07) * (390 / 844), h = H - 0.07;
-  const face = roundedRectShape(w, h, R * 0.8);
-  const ring = roundedRectShape(Math.min(W, w + 0.05), h + 0.05, R);
-  ring.holes.push(face);
-  const bezel = add(new THREE.ShapeGeometry(ring, 12), 'trim');
-  bezel.position.set(0, H / 2, D / 2 + 0.001);
-  const screen = add(new THREE.ShapeGeometry(face, 12), 'screen');
-  const uv = screen.geometry.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / w + 0.5, uv.getY(i) / h + 0.5);
-  screen.position.set(0, H / 2, D / 2 + 0.002);
-  screen.material = new THREE.MeshBasicMaterial({ map: placeholderScreen(), toneMapped: false });
-  const glass = add(new THREE.ShapeGeometry(face, 12), 'screen-glass');
-  glass.position.set(0, H / 2, D / 2 + 0.004);
-  glass.material = new THREE.MeshPhysicalMaterial({ color: '#ffffff', metalness: 0, roughness: 0.06, transparent: true, opacity: 0.16, envMapIntensity: 1.4, depthWrite: false });
-  glass.castShadow = false;
-  const cam = add(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 32), 'trim');
-  cam.rotation.x = Math.PI / 2; cam.position.set(-W / 2 + 0.17, H - 0.22, -D / 2 - 0.011);
-  parts.forEach((p) => { p.base = p.mesh.position.clone(); p.explode = [0, 0]; });
   const group = new THREE.Group();
   parts.forEach((p) => group.add(p.mesh));
   return { group, parts };
@@ -390,6 +340,14 @@ const CAM = {
   high: { dir: [0.45, 0.72, 0.53], scale: 1.05, ty: -0.1 },
   close: { dir: [0.5, 0.25, 0.83], scale: 0.62, ty: 0.25 },
 };
+// The same presets for the phone (D-068), nearer its front so the screen stays readable.
+const PHONE_CAM = {
+  threequarter: { dir: [0.36, 0.1, 0.93], scale: 1, ty: 0 },
+  front: { dir: [0, 0.04, 1], scale: 1, ty: 0 },
+  hero: { dir: [0.5, 0.03, 0.87], scale: 1, ty: 0 },
+  high: { dir: [0.3, 0.5, 0.81], scale: 1, ty: 0 },
+  close: { dir: [0.36, 0.12, 0.92], scale: 0.6, ty: 0.3 },
+};
 
 /**
  * Create a studio stage inside `container`.
@@ -429,6 +387,7 @@ export function createStage(container, opts) {
     if (accum) accum.reset();
   }
   const owned = new Set(); // materials created here (disposed on change)
+  let screen = null; // the phone's screen (phone.js)
 
   function setBackground(hex) {
     if (opts.alpha) return; // no background and no cove; the environment still lights the scene
@@ -440,10 +399,13 @@ export function createStage(container, opts) {
     owned.forEach((m) => m.dispose()); owned.clear();
     const body = makeMaterial(state.material, state.color, tex); owned.add(body);
     const trimName = 'steel';
-    let trim = null, brass = null, liquid = null, rubber = null;
+    let trim = null, brass = null, liquid = null, rubber = null, frame = null;
     for (const p of parts) {
-      if (p.role === 'screen' || p.role === 'screen-glass') continue; // the screen and its glass keep their own materials
-      if (p.role === 'body') p.mesh.material = body;
+      if (p.own) continue; // the phone's glass and lenses keep their own materials
+      if (p.role === 'frame') {
+        if (!frame) { frame = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(state.color || '#b9bcc0'), metalness: 1, roughness: 0.26, envMapIntensity: 1.25 }); owned.add(frame); }
+        p.mesh.material = frame;
+      } else if (p.role === 'body') p.mesh.material = body;
       else if (p.role === 'glass') p.mesh.material = body;
       else if (p.role === 'liquid') {
         if (!liquid) { liquid = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, roughness: 0.05, ior: 1.34, thickness: 0.8, attenuationColor: new THREE.Color('#f2a43a'), attenuationDistance: 2.4 }); owned.add(liquid); }
@@ -456,6 +418,15 @@ export function createStage(container, opts) {
     state.contactDirty = true;
   }
   function frameObject() {
+    if (state.shape === 'phone') {
+      // A phone is tall and flat: seen from the front it fills `phoneFill` of the view's height or width, where
+      // fitting a sphere around it would leave it small.
+      const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), tanH = tanV * camera.aspect, fill = opts.phoneFill || 0.8;
+      state.fit = Math.max(PHONE.h / 2 / tanV, PHONE.w / 2 / tanH) / fill + PHONE.d / 2;
+      state.center = new THREE.Vector3(0, PHONE.h / 2, 0);
+      controls.minDistance = state.fit * 0.35; controls.maxDistance = state.fit * 2.6;
+      return;
+    }
     const box = new THREE.Box3().setFromObject(product);
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     const vfov = THREE.MathUtils.degToRad(camera.fov), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
@@ -464,7 +435,7 @@ export function createStage(container, opts) {
     controls.minDistance = state.fit * 0.35; controls.maxDistance = state.fit * 2.6;
   }
   function cameraTarget(name) {
-    const c = CAM[name] || CAM.threequarter;
+    const set = state.shape === 'phone' ? PHONE_CAM : CAM, c = set[name] || set.threequarter;
     const target = state.center.clone(); target.y += c.ty * (state.fit / 2.6);
     const dir = new THREE.Vector3(...c.dir).normalize();
     const span = state.fit * c.scale / state.zoom;
@@ -509,49 +480,49 @@ export function createStage(container, opts) {
     state.dirty = true;
   }
   function clearParts() {
-    parts.forEach((p) => {
-      p.mesh.geometry.dispose();
-      if (p.role === 'screen') p.mesh.material.map.dispose();
-      if (p.role === 'screen' || p.role === 'screen-glass') p.mesh.material.dispose();
-      product.remove(p.mesh);
-    });
+    parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); });
     parts = [];
+    if (screen) { screen.dispose(); screen = null; }
   }
   function setShape(shape) {
     state.shape = shape;
     clearParts();
     if (model) { disposeTree(model); product.remove(model); model = null; }
-    const built = shape === 'phone' ? buildPhone() : buildProduct(shape, TIERS[tier].seg);
+    const had = !!passes.screen;
+    const built = shape === 'phone' ? buildPhone(Math.min(8, renderer.capabilities.getMaxAnisotropy())) : buildProduct(shape, TIERS[tier].seg);
     parts = built.parts; parts.forEach((p) => product.add(p.mesh));
+    screen = built.screen || null;
+    if (screen) screen.light((LIGHT[state.lighting] || LIGHT.softbox).key.color);
+    if (composer && (had || screen)) buildComposer();
     applyMaterials(); frameObject(); // frame the assembled product so exploding never re-zooms
     const ex = state.explode || 0; state.explode = -1; setExplode(ex);
     state.contactDirty = true; invalidateScene();
   }
-  // Each URL loads once, including concurrent requests; point one live texture at the photograph.
+  // A picture loads once while it is among the last few asked for, concurrent requests included.
   const screenImages = new Map();
   let screenRequest = 0;
-  function setScreenImage(url) {
-    const part = parts.find((p) => p.role === 'screen');
-    if (!part) return Promise.resolve(false);
-    const request = ++screenRequest;
+  function loadPicture(url) {
     let ready = screenImages.get(url);
-    if (!ready) {
-      ready = new Promise((ok, fail) => {
-        const img = new Image();
-        img.onload = () => ok(img);
-        img.onerror = () => { screenImages.delete(url); fail(new Error(`The screen's image did not load: ${url}`)); };
-        img.src = url;
-      });
-      screenImages.set(url, ready);
-    }
-    return ready.then((img) => {
-      if (request !== screenRequest || !parts.includes(part)) return false;
-      const t = part.mesh.material.map;
-      if (t.image === img) return true;
-      // WebGL's allocated texture storage is immutable; same-size tour frames can update in place.
-      if (t.image.width !== img.width || t.image.height !== img.height) t.dispose();
-      t.image = img; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
-      state.dirty = true; if (accum) accum.reset();
+    if (ready) { screenImages.delete(url); screenImages.set(url, ready); return ready; }
+    ready = new Promise((ok, fail) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = () => { screenImages.delete(url); fail(new Error(`The screen's image did not load: ${url}`)); };
+      img.src = url;
+    });
+    screenImages.set(url, ready);
+    if (screenImages.size > 6) screenImages.delete(screenImages.keys().next().value);
+    return ready;
+  }
+  /** Show `url` on the phone's screen. `from` and `fade` (0..1) keep that much of an earlier picture mixed in. */
+  function setScreenImage(url, { from = '', fade = 0 } = {}) {
+    const target = screen;
+    if (!target) return Promise.resolve(false);
+    const request = ++screenRequest;
+    return Promise.all([loadPicture(url), from && fade > 0 ? loadPicture(from) : null]).then(([img, earlier]) => {
+      if (request !== screenRequest || target !== screen) return false;
+      target.show(img, earlier, fade);
+      state.dirty = true;
       return true;
     });
   }
@@ -604,6 +575,7 @@ export function createStage(container, opts) {
     }
     envTex = envTarget.texture;
     scene.environment = envTex; scene.environmentIntensity = def.env;
+    if (screen) screen.light(def.key.color);
     keyBase.set(...def.key.pos); key.position.copy(keyBase); key.intensity = def.key.i; key.color.set(def.key.color);
     state.contactDirty = true;
     invalidateScene();
@@ -611,7 +583,9 @@ export function createStage(container, opts) {
   function buildComposer() {
     if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
     const T = TIERS[tier];
-    const rt = new THREE.WebGLRenderTarget(Math.max(1, state.w * state.dpr), Math.max(1, state.h * state.dpr), { type: THREE.HalfFloatType, samples: T.msaa });
+    // The phone's thin metal edges get multisampling from the medium tier up: FXAA would blur its screen's text.
+    const msaa = screen && T.aa === 'fxaa' ? 4 : T.msaa;
+    const rt = new THREE.WebGLRenderTarget(Math.max(1, state.w * state.dpr), Math.max(1, state.h * state.dpr), { type: THREE.HalfFloatType, samples: msaa });
     composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(state.dpr); composer.setSize(state.w, state.h);
     accum = new AccumulatePass(scene, camera); accum.active = state.finalOn;
@@ -636,9 +610,10 @@ export function createStage(container, opts) {
       composer.addPass(b); passes.bloom = b;
     }
     composer.addPass(passes.output = new OutputPass());
+    if (screen) composer.addPass(passes.screen = new ScreenPass(screen, camera));
     if (state.vignetteOn) { const v = new ShaderPass(SOFT_VIGNETTE); v.uniforms.strength.value = 0.32; composer.addPass(v); passes.vignette = v; }
     if (T.aa === 'smaa') composer.addPass(passes.aa = new SMAAPass());
-    else if (T.aa === 'fxaa') composer.addPass(passes.aa = new FXAAPass());
+    else if (T.aa === 'fxaa' && !screen) composer.addPass(passes.aa = new FXAAPass());
     renderer.transmissionResolutionScale = T.transmission;
   }
   const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
@@ -653,8 +628,10 @@ export function createStage(container, opts) {
   function setTier(name) {
     tier = name;
     const T = TIERS[tier];
-    renderer.shadowMap.enabled = T.shadow > 0;
-    key.castShadow = T.shadow > 0;
+    // A phone over a transparent ground has no floor to cast on.
+    const shadows = T.shadow > 0 && !(opts.alpha && opts.phone);
+    renderer.shadowMap.enabled = shadows;
+    key.castShadow = shadows;
     if (T.shadow) { key.shadow.mapSize.set(T.shadow, T.shadow); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; } }
     resize(state.w, state.h, true);
     if (state.shape && state.shape !== 'model' && state.shape !== 'phone') setShape(state.shape);

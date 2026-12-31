@@ -221,12 +221,21 @@
 .fe-webgl__studio>.fe{flex:1;min-height:0}
 @media(max-width:760px){.fe-studio3d{min-height:520px}.fe-studio3d__stage{min-height:380px}.fe-studio3d__hud{display:none}.fe-studio3d__tools{top:10px;inset-inline-end:10px;inset-inline-start:10px;justify-content:center;gap:6px}.fe-studio3d__tools button{padding:7px 10px;font-size:11px}.fe-studio3d__status{bottom:12px;inset-inline-start:12px}.fe-studio3d__bar{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;padding:12px}.fe-studio3d__field{flex-direction:column;align-items:stretch;gap:5px}.fe-studio3d__field select{width:100%;padding:9px 10px}}
 
-/* form/device3d (D-068): the studio stage showing a phone; a flat CSS phone when WebGL is unavailable. */
-.fe-device3d { position: relative; display: block; min-height: 200px; }
-.fe-device3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-.fe-device3d__flat { display: flex; align-items: center; justify-content: center; height: 100%; min-height: 200px; }
-.fe-device3d__flat img { max-width: 100%; max-height: 100%; border-radius: 14px; box-shadow: 0 24px 60px rgba(0, 0, 0, .5); }
-.fe-device3d__flat:empty::before { content: ''; height: 160px; aspect-ratio: 390 / 844; border: 3px solid #4b4c4e; border-radius: 14px; background: linear-gradient(135deg, #252a29, #0f1211); }
+/* ---------- form/device3d (v0.24, D-068): a phone on the studio stage; a flat CSS phone without WebGL ---------- */
+.fe-device3d{--fe-3d-bg:#2b2d2c;position:relative;display:block;min-height:520px;overflow:hidden;background:var(--fe-3d-bg);color:#f6f4ed;isolation:isolate}
+[data-theme=light] .fe-device3d{--fe-3d-bg:#d8d5cd;color:#1b1c18}
+.fe-device3d[data-transparent=true]{background:transparent}
+.fe-device3d[data-transparent=true] .fe-studio3d__poster{background:transparent}
+.fe-device3d canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.fe-device3d canvas:focus-visible{outline-offset:-3px}
+.fe-device3d__flat,.fe-device3d__note{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;container-type:size}
+.fe-device3d__note{font:14px/1.4 Arial,Helvetica,sans-serif;text-align:center}
+.fe-device3d__body{height:min(84cqh,calc(90cqw * 2.07));aspect-ratio:1058/2188;padding:0;border:5px solid #0b0c0c;border-radius:13%/6.3%;outline:2px solid #9a9da1;background:#0b0c0c;overflow:hidden;box-shadow:0 28px 60px rgba(0,0,0,.45)}
+.fe-device3d__body img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+.fe-device3d__toggle{position:absolute;inset-inline-end:14px;bottom:14px;z-index:2;min-height:36px;padding:9px 14px;font:500 12px/1 Arial,Helvetica,sans-serif;color:inherit;background:color-mix(in srgb,var(--fe-3d-bg) 70%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:999px;cursor:pointer;transition:background var(--fe-speed),border-color var(--fe-speed)}
+.fe-device3d__toggle:hover{border-color:color-mix(in srgb,currentColor 55%,transparent)}
+.fe-device3d__toggle[aria-pressed=true]{background:var(--fe-accent);color:var(--fe-accent-ink,#111);border-color:var(--fe-accent)}
+@media(max-width:760px){.fe-device3d{min-height:480px}.fe-device3d__toggle{inset-inline:0;margin-inline:auto;width:fit-content;bottom:10px}}
 
 /* ---------- form/story3d (v0.5) ---------- */
 .fe-story3d{--fe-story-bg:#1b1d1c;--fe-story-ink:#f5f3ec;position:relative;display:block;background:var(--fe-story-bg);color:var(--fe-story-ink);isolation:isolate}
