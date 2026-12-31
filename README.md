@@ -41,7 +41,7 @@ git push -u origin main
 - `device.html`: the page the video tool opens to photograph `form/device3d` on a transparent ground (D-068).
 - `src/core/timeline.js`: keyframes, easing library (including spring), time- and scroll-linked playback.
 - `src/components/story3d.js`: scroll-driven 3D chapters (camera path, lighting, material, exploded parts, text) on the studio3d renderer.
-- `src/components/device3d.js`: the phone on the same stage, with an image on the screen and a flat CSS phone when WebGL 2 is unavailable.
+- `src/components/device3d.js` + `src/render/phone.js`: the phone on the same stage, with an image on the screen and a flat CSS phone when WebGL 2 is unavailable.
 - `tools/perf/measure.py`: synthetic performance measurements (see `docs/performance.md`).
 - `catalog.html`: component catalog: params, usage, live params editor, live demo, Copy ID, Destroy/Mount and Reset per component.
 - `src/core.js`: shared runtime (param validation, cleanup scope, global motion preference, visibility-gated render loop).
@@ -53,7 +53,7 @@ git push -u origin main
 - `vendor/three/`: Three.js r187 module build and the addons it uses, with LICENSE and README (imports rewritten to relative paths).
 - `tools/blender/build_product.py`: headless Blender/Cycles script; it builds the demo product, renders stills and a turntable, and exports `assets/models/gas-cylinder.glb`.
 - `tools/video/`: promo videos of an exported site, made on this computer with Remotion (D-066). A Node project of its own; the site and the composer do not depend on it.
-- `tools/video/lib/device.mjs` and `tools/video/src/Device.jsx`: the phone's angle on each frame, and the composition that puts its photographs over the video's backdrop (`device`, D-068).
+- `tools/video/lib/device.mjs` and `tools/video/src/Device.jsx`: the phone's angle and screen on each frame, and the composition that puts its photographs over the video's backdrop (`device`, D-068).
 - `src/components/*.js`: the eleven no-dependency ES modules (`webgl`, `magnet`, `morph`, `material`, `type`, `scroll`, `field`, `spotlight`, `compare`, `marquee`, `counter`), each exporting `meta` (documented params) and `mount(el, params) -> { destroy() }`.
 - `src/registry.js`: the component list used by the lab, the catalog and the tests.
 - `src/i18n.js`, `src/controls.js`, `src/lab.js`, `src/catalog.js`: page code (English/Hebrew strings, palette/speed/reduced-motion/direction controls).
