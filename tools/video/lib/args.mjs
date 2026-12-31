@@ -11,10 +11,11 @@ export const HELP = `Promo videos of a site exported by the FORM composer. Every
   --studio            open the videos in Remotion's Studio, to watch them and render each one there into
                       out/<site name>: every style in every format, unless --style or --formats says otherwise
   --no-open           with --studio: print the Studio's address instead of opening it in the browser
-  --style <list>      combined, phone, camera, kinetic, or all (default: combined; with --studio, all)
+  --style <list>      combined, phone, camera, kinetic, device, or all (default: combined; with --studio, all)
                       combined: the opening line, then the site in a phone, then the closing card
                       phone: the site in a phone; camera: the computer layout in a window the camera moves around;
                       kinetic: the opening line and the closing card only
+                      device: the opening line, then the site on a 3D phone under studio light, then the closing card
   --formats <list>    9x16, status, 4x5, 1x1, 16x9, or all (default: all)
   --stops <list>      the parts the tour stops at, by type (hero3d, story, features...) or id (default: chosen)
   --max-stops <n>     at most this many stops when the tool chooses them, 1 to 8 (default: 5)

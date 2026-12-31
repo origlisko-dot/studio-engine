@@ -1,5 +1,5 @@
 // A static file server on 127.0.0.1 for the site and its photographs while the videos are made (D-066): GET and
-// HEAD only, files below the folders it serves only, nothing cached, and no other computer can reach it. Any page
+// HEAD only, mounted files and files below mounted folders only, nothing cached, and no other computer can reach it. Any page
 // may read the files (the videos are rendered from another local address, and the site's fonts are read there),
 // but only by this server's own address.
 import { createServer } from 'node:http';
@@ -17,13 +17,19 @@ const TYPES = {
 };
 
 /**
- * Serve folders on a free port of 127.0.0.1: `{ '/site/': dir, '/capture/': dir2 }`, or one folder at "/".
+ * Serve folders by URL prefix and files by exact path on a free port of 127.0.0.1:
+ * `{ '/site/': dir, '/device.html': file }`, or pass one folder to serve at "/".
  * @returns {Promise<{url:string, close:()=>Promise<void>}>}  url ends with "/"
  */
-export function serve(mounts) {
-  const table = Object.entries(typeof mounts === 'string' ? { '/': mounts } : mounts)
-    .map(([prefix, dir]) => [prefix.endsWith('/') ? prefix : `${prefix}/`, resolve(dir)])
-    .sort((a, b) => b[0].length - a[0].length);
+export async function serve(mounts) {
+  const table = await Promise.all(Object.entries(typeof mounts === 'string' ? { '/': mounts } : mounts)
+    .map(async ([prefix, target]) => {
+      const base = resolve(target);
+      // A directory such as /capture/ may be created after the server starts.
+      const isFile = (await stat(base).catch(() => null))?.isFile() ?? false;
+      return { prefix: isFile || prefix.endsWith('/') ? prefix : `${prefix}/`, base, isFile };
+    }));
+  table.sort((a, b) => b.prefix.length - a.prefix.length);
   const server = createServer(async (req, res) => {
     // Only by its own address: a web page that points another name at 127.0.0.1 gets nothing.
     const port = server.address().port;
@@ -31,12 +37,12 @@ export function serve(mounts) {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
     let path;
     try { path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname); } catch { res.writeHead(400).end(); return; }
-    if (path.endsWith('/')) path += 'index.html';
-    const hit = table.find(([prefix]) => path.startsWith(prefix));
+    const indexPath = path.endsWith('/') ? `${path}index.html` : path;
+    const hit = table.find(({ prefix, isFile }) => isFile ? path === prefix : indexPath.startsWith(prefix));
     if (!hit || path.includes('\0')) { res.writeHead(404).end(); return; }
-    const [prefix, base] = hit;
-    const file = resolve(base, `./${path.slice(prefix.length)}`);
-    if (!file.startsWith(base + sep)) { res.writeHead(403).end(); return; }
+    const { prefix, base, isFile } = hit;
+    const file = isFile ? base : resolve(base, `./${indexPath.slice(prefix.length)}`);
+    if (!isFile && !file.startsWith(base + sep)) { res.writeHead(403).end(); return; }
     let st;
     try { st = await stat(file); } catch { st = null; }
     if (!st || !st.isFile()) { res.writeHead(404).end(); return; }

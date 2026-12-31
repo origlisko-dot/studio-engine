@@ -1,5 +1,54 @@
 # Verification
 
+## v0.24 (branch `cursor/device3d-v0.24-1607`): the 3D phone (D-068)
+
+Run on 30 and 31 Dec 2026 on Linux. The browser suite used Chrome 157 via `CHROMIUM_PATH`, with SwiftShader. The video tests used Node 22, Chrome Headless Shell build 1234 and the composer's Hebrew demo with its sample copy.
+
+### After the phone was rebuilt (31 Dec, 6904fd0)
+
+| Run | Result |
+|---|---|
+| `ONLY=lab,catalog,lifecycle,device3d,editor,studio3d,fallback python3 tests/smoke.py` | **308/308**. New: the lab's tile is tall enough; the screen keeps its image's colours (within 6 of 255); the phone fills most of its view; a cross-fade mixes two images; the body hides the screen from behind; `renderStill()` advances nothing; the button pauses and resumes, from the keyboard too, and reduced motion stops the sway; a plain wheel scrolls the page and Ctrl + wheel zooms; the flat phone's shape; the sample layout. The rest of the suite runs in CI |
+| `node --test "test/*.test.mjs"` in `tools/video` | **78/78**; the 7 end-to-end tests skipped. New: the exact path between stops, the turn and cross-fade at a jump, mirroring, the placement in every format, two opening lines |
+| `FORM_VIDEO_E2E=1 node --test test/e2e.test.mjs` | **7/7**, in 549 s, with the browser tests above running beside it for most of that time. Photographing the 3D phone took about 120 s for 302 frames (60 MB of PNGs); alone, a short run took 0.33 s a frame. The phone fills more than 80% of its photograph's height, touches no edge, and its screen's mean colour is within 15 of 255 of the site's |
+| Measured on one frame, before and after | The phone filled **44%** of the photograph's height before and **88%** after. The mean colour of the middle of the site's photograph is 75, 61, 61; on the phone's screen it was 137, 132, 132 before and is 74, 62, 61 after |
+| `node make.mjs … --style device --sample --preview` in all five formats, and a 9:16 video at half size | **Made**: 25 pictures, and a 16.3 s video rendered in 19 s. Looked at by eye: the opening, the handoff to the tour (the same picture on both sides), each stop, a swing between stops and a cross-fade |
+| The lab at 1440 × 1000 and, in Hebrew, at 390 × 844; the catalog; the flat phone; the high tier; other cameras, lights and materials | Looked at by eye in screenshots. No console errors |
+
+### Found by looking at the frames, and fixed
+Every test had passed on 247ae01, and nobody had looked at what it drew.
+- **The phone was small.** The camera fitted a sphere around a tall, flat object. It now fits the outline.
+- **The screen was washed grey.** A white glass layer at 16% and the ACES tone curve lay over it. The picture now goes over the finished frame, with a low sheen.
+- **The phone was seen from the side.** The three-quarter camera stood 37° off the front, and the lean added to that. The video's camera now faces the phone.
+- **The model's corners did not match.** The body's corner radius was capped by its thickness, so the screen's corners were rounder than the body's. The model is rebuilt from one outline.
+- **The opening put the phone where the tour starts at once,** which with a full-size phone covers the opening line. It now arrives below the line.
+- **A jump showed two outlines.** The whole photograph cross-faded between two poses. Now only the screen cross-fades and the phone turns across the jump.
+- **In the lab the phone was 200 px tall with an empty screen,** turned its back half the time, could not be paused, and held the page's scroll. The flat fallback had no phone frame.
+
+### Before (30 Dec)
+
+| Run | Result |
+|---|---|
+| `python3 tests/smoke.py` | **834/834**, in 808.9 s; again with the v0.24 labels, **834/834** in 809.9 s |
+| `node --test "test/*.test.mjs"` in `tools/video` | **72/72**, then **76/76** after the last review fixes |
+| `FORM_VIDEO_E2E=1 node --test test/e2e.test.mjs` | **7/7** three times, in 519 to 538 s. Photographing the 3D phone took about 203 s for 302 frames |
+| CI on 247ae01 ([pull request #33](https://github.com/origlisko-dot/studio-engine/pull/33)), push and pull request | Both jobs passed both times: `browser` in 21.8 and 24.4 min, `video` in 13.6 and 14.9 min |
+
+### Found earlier, in review, and fixed
+- **The first screen squeezed the photograph a little.** Its width follows the tour photograph's 390 × 844 ratio.
+- **A still could advance the scene.** `renderStill()` now draws without moving the turntable or updating the controls, camera tween or frame timing.
+- **The flat phone could replace its screen before the new image was ready.** `setScreen()` now waits for the image to decode. A bad or superseded image does not replace the one already on screen.
+- **The opening card did not meet the phone's first frame.** Both now use the same image and placement at the handoff. The match was checked in all five formats, in both reading directions and with two opening lengths.
+- **The local server exposed the whole repository.** It now serves `/site/`, `/capture/`, `/src/`, `/vendor/` and the one file `/device.html`. A file mount in `serve.mjs` lets the page be served without its neighbours.
+- **A change under `src/` or `vendor/three/` could leave old photographs in use.** The photograph cache key now hashes both trees, beside `device.html` and the tool's own capture files.
+- **An RGBA header did not prove transparency.** The end-to-end check now decodes alpha through Remotion's FFmpeg. It rejected the opaque copy, whose header still passed the old check.
+
+### Not verified (v0.24)
+- How the phone looks and how long it takes to photograph on a real GPU, or how it reads on real phones after publishing.
+- A site with a light theme: only the backdrop was made light, behind the dark demo's photographs.
+- Touch on a real phone; the tool on Windows since v0.23.1.
+- `npm ci` reported five moderate audit findings in the unchanged dependency tree. The versions stay pinned; no dependency upgrade was tried.
+
 ## v0.23.1 (branch `v0.23.1`): the videos in Remotion's Studio (D-067)
 
 Run on 21 and 22 Dec 2026 on this computer (Windows, Node 26.14.0, Remotion 4.0.550, Chrome Headless Shell build 1234), its CPU busy with other programs as before. Every site is the composer's Hebrew demo with its sample copy, so every frame says "Sample content".

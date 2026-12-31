@@ -1,4 +1,4 @@
-"""Studio Engine v0.23 browser tests.
+"""Studio Engine v0.24 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -26,7 +26,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 APP_VERSION = re.search(r"VERSION = '([\d.]+)'", (ROOT / 'src' / 'registry.js').read_text(encoding='utf-8')).group(1)
 # Registry order (catalog). The lab shows studio3d as its hero and leaves the lightweight webgl to the catalog.
-COMPONENT_KEYS = ['studio3d', 'story3d', 'webgl', 'magnet', 'morph', 'material', 'type', 'scroll', 'field', 'spotlight', 'compare', 'marquee', 'counter']
+COMPONENT_KEYS = ['studio3d', 'story3d', 'webgl', 'magnet', 'morph', 'material', 'type', 'scroll', 'field', 'spotlight', 'compare', 'marquee', 'counter', 'device3d']
 LAB_KEYS = [k for k in COMPONENT_KEYS if k != 'webgl']
 VIEWPORTS = [(1440, 1000), (390, 844)]
 results = []  # (name, passed, detail)
@@ -488,9 +488,9 @@ def wait_state(page, sel, states, timeout=5000):
 
 
 def wait_engine(page, sel, timeout=20000):
-    """studio3d loads Three.js lazily; wait until it settled on an engine (three / basic / error)."""
+    """Wait for a component that loads Three.js lazily to settle on an engine or fallback."""
     try:
-        page.wait_for_function("(s)=>{const e=document.querySelector(s);return e&&['three','basic','error','none','text'].includes(e.dataset.engine)}", arg=sel, timeout=timeout)
+        page.wait_for_function("(s)=>{const e=document.querySelector(s);return e&&['three','basic','flat','error','none','text'].includes(e.dataset.engine)}", arg=sel, timeout=timeout)
     except Exception:
         pass
     return page.locator(sel).get_attribute('data-engine')
@@ -530,6 +530,7 @@ def test_lifecycle(browser):
         ('counter', {'trigger': 'mount', 'duration': 3000}, 'counter/running'),
         ('studio3d', {'engine': 'basic'}, 'studio3d/basic'),
         ('studio3d', {'finalRender': True, 'samples': 8, 'shape': 'bottle', 'material': 'glass', 'quality': 'high'}, 'studio3d/final+glass'),
+        ('device3d', {'screen': SCREEN_PNG, 'autoRotate': False, 'quality': 'low'}, 'device3d/screen'),
         ('webgl', {'engine': 'auto'}, 'webgl/auto(studio3d)'),
     ]
     for key, params, label in variants:
@@ -550,6 +551,10 @@ def test_lifecycle(browser):
         if key == 'studio3d':
             wait_engine(page, '#host-studio3d')
             page.locator('#host-studio3d').hover()
+        if key == 'device3d':
+            engine = wait_engine(page, '#host-device3d')
+            if engine == 'three' and label == 'device3d/screen':
+                page.evaluate("async url => { await __handle.setScreen(url); await __handle.renderStill(); }", SCREEN_PNG)
         if label == 'webgl/auto(studio3d)':
             wait_engine(page, '#host-webgl [data-fe=studio3d]')
         during = page.evaluate('__fe.snap()')
@@ -1146,6 +1151,148 @@ def test_editor(browser, shots):
     assert_geometry(page, 'catalog editor RTL 1440')
     check('editor: no console errors/warnings, no failed requests', not errors, str(errors[:5]))
     ctx.close()
+
+
+# ---------------------------------------------------------------- v0.24 device3d (Three.js) tests
+def test_device3d(browser):
+    errors = []
+    ctx, page = new_page(browser, 1440, 1000, errors)
+    try:
+        open_page(page, 'index.html')
+        tile = page.locator('[data-slot=device3d]').bounding_box()
+        check('device3d: the lab gives the phone a tile tall enough to see it', tile['height'] >= 400, str(tile))
+        page.evaluate("window.studioLab.handles.forEach(h => h.destroy())")
+        has_gl = page.evaluate("!!document.createElement('canvas').getContext('webgl2')")
+        host = mount_h(page, 'device3d', {'screen': SCREEN_PNG, 'quality': 'low', 'autoRotate': False, 'transparent': True, 'camera': 'front'})
+        eng = wait_engine(page, '#host-device3d')
+        expected_engine = 'three' if has_gl else 'flat'
+        engine_ok = check('device3d: uses the engine expected for WebGL2 availability', eng == expected_engine, f'WebGL2={has_gl}, engine={eng}')
+        split = 'data:image/png;base64,' + base64.b64encode(make_png_split(390, 844, .5, (160, 40, 20), (20, 40, 160), axis='y')).decode('ascii')
+        if has_gl and engine_ok:
+            check('device3d: the screen param reaches the component', host.get_attribute('data-screen') == SCREEN_PNG)
+            check('device3d: no turntable when asked still (or reduced)', host.get_attribute('data-turntable') == '0')
+            wait_state(page, '#host-device3d', ['static'])
+            check('device3d: still stage stops scheduling frames', host.get_attribute('data-fe-state') == 'static')
+            out = page.evaluate("""async ([url, split]) => {
+              const h = window.__handle, c = h.el.querySelector('canvas');
+              const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
+              const ctx = copy.getContext('2d', { willReadFrequently: true });
+              const pixels = () => {
+                ctx.clearRect(0, 0, copy.width, copy.height); ctx.drawImage(c, 0, 0);
+                const at = (x, y) => [...ctx.getImageData(x, y, 1, 1).data];
+                return { corner: at(0, 0), top: at(c.width / 2, c.height * .35), bottom: at(c.width / 2, c.height * .65) };
+              };
+              await h.setScreen(url);
+              const stepped = await h.renderStill(), first = pixels(), textures = h.info().textures;
+              const swapped = await h.setScreen(split);
+              await h.renderStill(); const second = pixels(), after = h.info().textures, front = c.toDataURL();
+              const col = ctx.getImageData(c.width / 2, 0, 1, c.height).data;
+              let tall = 0; for (let i = 3; i < col.length; i += 4) if (col[i] > 128) tall++;
+              await h.setScreen(url, { from: split, fade: 0.5 });
+              await h.renderStill(); const mixed = pixels();
+              await h.setScreen(split);
+              h.setPose({ yaw: 0.5 });
+              await h.renderStill();
+              const yawed = front !== c.toDataURL();
+              h.setPose({ yaw: Math.PI });
+              await h.renderStill();
+              return { stepped, swapped, first, second, mixed, yawed, back: pixels(), tall: tall / c.height, textures, after };
+            }""", [SCREEN_PNG, split])
+            check('device3d: renderStill() renders on demand', out['stepped'] is True and out['first']['top'][2] > out['first']['top'][0] + 40, str(out))
+            check('device3d: transparent stage draws the screen but no background', out['first']['corner'][3] == 0 and out['first']['top'][3] == 255, str(out['first']))
+            check('device3d: setScreen() shows both halves of the photograph without allocating another texture', out['swapped'] and out['textures'] == out['after'] and out['second']['top'][0] > out['second']['top'][2] + 40 and out['second']['bottom'][2] > out['second']['bottom'][0] + 40, str(out))
+            check('device3d: setPose() is part of the handle and changes the rendered yaw', out['yawed'])
+            close = lambda px, rgb, tol=6: all(abs(a - b) <= tol for a, b in zip(px[:3], rgb))
+            check('device3d: the screen keeps the colours of its image', close(out['first']['top'], (40, 90, 160)) and close(out['second']['top'], (160, 40, 20)), str(out))
+            check('device3d: the phone fills most of the height of its view', 0.65 < out['tall'] < 0.95, str(out['tall']))
+            check('device3d: setScreen() can mix in an earlier image for a cross-fade', close(out['mixed']['top'], (100, 65, 90), 8), str(out['mixed']))
+            check('device3d: seen from behind, the body hides the screen', out['back']['top'][3] == 255 and abs(out['back']['top'][0] - out['back']['top'][2]) < 40, str(out['back']))
+            unmount_h(page)
+            gpu = page.evaluate("""async url => {
+              const { createStage } = await import('/src/render/stage.js');
+              const P = WebGL2RenderingContext.prototype, create = P.createTexture, del = P.deleteTexture;
+              const live = new Set();
+              P.createTexture = function () { const t = create.call(this); live.add(t); return t; };
+              P.deleteTexture = function (t) { live.delete(t); del.call(this, t); };
+              try {
+                const stage = createStage(document.body, { alpha: true }), base = new Set(live);
+                stage.setBackground('#ffffff');
+                stage.setEffects({ ao: true, bloom: true, dof: true, vignette: true, contact: true });
+                stage.resize(160, 200); stage.setTier('high'); stage.setMaterial('obsidian', '');
+                stage.setLighting('gallery'); stage.setShape('phone'); stage.setCamera('front', false);
+                await stage.setScreenImage(url); stage.frame(16);
+                const gl = stage.renderer.getContext(), corner = new Uint8Array(4);
+                gl.readPixels(0, gl.drawingBufferHeight - 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, corner);
+                const lit = !!stage.scene.environment, peak = live.size - base.size;
+                stage.dispose();
+                return { lit, alpha: corner[3], peak, textures: [...live].filter(t => !base.has(t)).length };
+              } finally {
+                P.createTexture = create; P.deleteTexture = del;
+              }
+            }""", SCREEN_PNG)
+            check('device3d: high tier keeps transparency and environment lighting with effects on', gpu['alpha'] == 0 and gpu['lit'], str(gpu))
+            check('device3d: stage releases its GL textures on dispose', gpu['peak'] > 0 and gpu['textures'] == 0, str(gpu))
+            set_reduced(page, False)
+            host = mount_h(page, 'device3d', {'quality': 'low', 'autoRotate': True})
+            eng = wait_engine(page, '#host-device3d')
+            turntable = host.get_attribute('data-turntable')
+            same = page.evaluate("""async () => {
+              const h = window.__handle, c = h.el.querySelector('canvas');
+              h.setPose({ yaw: 0.2 });
+              const a = await h.renderStill(), one = c.toDataURL(), b = await h.renderStill();
+              return a && b && one === c.toDataURL();
+            }""")
+            check('device3d: renderStill() advances nothing while the sway is on', eng == 'three' and float(turntable or 0) > 0 and same is True)
+            wait_state(page, '#host-device3d', ['running'])
+            toggle = host.locator('.fe-device3d__toggle')
+            toggle.focus(); page.keyboard.press('Enter')
+            wait_state(page, '#host-device3d', ['static'], 8000)
+            check('device3d: its button pauses the sway, from the keyboard too', host.get_attribute('data-turntable') == '0' and host.get_attribute('data-fe-state') == 'static' and toggle.get_attribute('aria-pressed') == 'false', str(host.get_attribute('data-fe-state')))
+            toggle.click()
+            wait_state(page, '#host-device3d', ['running'])
+            resumed = host.get_attribute('data-fe-state')
+            set_reduced(page, True)
+            wait_state(page, '#host-device3d', ['static'], 8000)
+            check('device3d: the button resumes the sway, and reduced motion stops it', resumed == 'running' and host.get_attribute('data-turntable') == '0' and host.get_attribute('data-fe-state') == 'static')
+            set_reduced(page, False)
+            wheel = page.evaluate("""() => {
+              const c = window.__handle.el.querySelector('canvas'); c.blur();
+              const d0 = window.__handle.info().distance;
+              const plain = new WheelEvent('wheel', { deltaY: -200, bubbles: true, cancelable: true }); c.dispatchEvent(plain);
+              const d1 = window.__handle.info().distance;
+              const zoom = new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, bubbles: true, cancelable: true }); c.dispatchEvent(zoom);
+              return { plain: plain.defaultPrevented, moved: d1 !== d0, zoom: zoom.defaultPrevented, touch: getComputedStyle(c).touchAction };
+            }""")
+            check('device3d: a plain wheel and a vertical swipe scroll the page; Ctrl + wheel zooms', wheel == {'plain': False, 'moved': False, 'zoom': True, 'touch': 'pan-y'}, str(wheel))
+        elif not has_gl and engine_ok:
+            img = host.locator('.fe-device3d__flat img')
+            check('device3d: without WebGL2 the flat phone uses the screen data URL', img.count() == 1 and img.get_attribute('src') == SCREEN_PNG)
+        unmount_h(page)
+        host2 = mount_h(page, 'device3d', {'engine': 'flat', 'screen': SCREEN_PNG})
+        img = host2.locator('.fe-device3d__flat img')
+        check('device3d: flat fallback shows the screen image in a CSS phone', host2.get_attribute('data-engine') == 'flat' and img.count() == 1 and img.evaluate('(img) => img.naturalWidth') == 390)
+        outer, inner = host2.bounding_box(), host2.locator('.fe-device3d__body').bounding_box()
+        check('device3d: the flat phone keeps a phone\'s shape inside its box', inner['height'] > outer['height'] * 0.6 and inner['height'] <= outer['height'] and abs(inner['width'] / inner['height'] - 0.48) < 0.03, f'{outer} {inner}')
+        swapped = page.evaluate("url => window.__handle.setScreen(url)", split)
+        after_swap = img.get_attribute('src')
+        # Valid base64, invalid PNG: exercise the load failure without an expected HTTP/console error.
+        broken = page.evaluate("window.__handle.setScreen('data:image/png;base64,bm90IGEgcG5n')")
+        check('device3d: flat setScreen() swaps loaded images and keeps them on failure', swapped is True and after_swap == split and broken is False and img.get_attribute('src') == after_swap)
+        unmount_h(page)
+        host3 = mount_h(page, 'device3d', {'engine': 'flat'})
+        check('device3d: with no image given, the screen shows the drawn sample layout', host3.locator('.fe-device3d__flat img').evaluate('(img) => img.decode().then(() => img.naturalHeight > img.naturalWidth)'))
+        unmount_h(page)
+        if not has_gl:
+            # Three and the lab's WebGL demo report the expected absence of a context.
+            expected = (
+                'console.error: THREE.WebGLRenderer: A WebGL context could not be created.',
+                'console.error: THREE.WebGLRenderer: THREE.WebGLRenderer: Error creating WebGL context.',
+                'console.warning: form/webgl: webgl unavailable (No WebGL)',
+            )
+            errors = [e for e in errors if not e.startswith(expected)]
+        check('device3d: no unexpected console errors or warnings', not errors, str(errors[:4]))
+    finally:
+        ctx.close()
 
 
 # ---------------------------------------------------------------- v0.4 studio3d (Three.js) tests
@@ -2929,6 +3076,9 @@ def make_png(w, h, rgb=(40, 120, 200)):
     raw = b''.join(b'\x00' + bytes(rgb) * w for _ in range(h))
     chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b'')
+
+
+SCREEN_PNG = 'data:image/png;base64,' + base64.b64encode(make_png(390, 844, (40, 90, 160))).decode('ascii')
 
 
 def make_png_split(w, h, edge, first, rest, axis='x'):
@@ -5815,7 +5965,7 @@ def main():
             if run('lab'): test_lab(browser, w, h, shots)
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
-                 ('studio3d', lambda: test_studio3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
+                 ('studio3d', lambda: test_studio3d(browser)), ('device3d', lambda: test_device3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
                  ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):

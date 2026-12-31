@@ -18,6 +18,7 @@ import { CopyShader } from '../../vendor/three/addons/shaders/CopyShader.js';
 import { HorizontalBlurShader } from '../../vendor/three/addons/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from '../../vendor/three/addons/shaders/VerticalBlurShader.js';
 import { webmFile } from './webm.js';
+import { buildPhone, PHONE, ScreenPass } from './phone.js';
 
 export const REVISION = THREE.REVISION;
 
@@ -100,7 +101,7 @@ function roundedRing(r0, r1, y0, y1, f) {
 }
 function lathe(points, seg) { const g = new THREE.LatheGeometry(points.map((p) => (p.isVector2 ? p : new THREE.Vector2(p[0], p[1]))), seg); return g; }
 
-export const SHAPES = ['cylinder', 'bottle', 'vase', 'capsule', 'torus', 'knot', 'sphere'];
+export const SHAPES = ['cylinder', 'bottle', 'vase', 'capsule', 'torus', 'knot', 'sphere', 'phone'];
 /** Returns { group, parts: [{mesh, role:'body'|'trim'|'liquid'}] } with the base at y = 0. */
 function buildProduct(shape, seg) {
   const n = Math.max(64, Math.round(seg * 0.6));
@@ -296,14 +297,15 @@ function createContactShadow(renderer, size = 4.2, res = 512, height = 1.1) {
     group,
     render(scene, hide) {
       const bg = scene.background, env = scene.environment; scene.background = null;
-      hide.forEach((o) => { o.userData._v = o.visible; o.visible = false; }); plane.visible = false;
+      const hidden = hide.filter(Boolean); // a transparent stage has no cove to hide
+      hidden.forEach((o) => { o.userData._v = o.visible; o.visible = false; }); plane.visible = false;
       scene.overrideMaterial = depth;
       const cc = renderer.getClearAlpha(); renderer.setClearAlpha(0);
       renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam);
       scene.overrideMaterial = null; renderer.setClearAlpha(cc);
       blur(2.2); blur(0.9);
       renderer.setRenderTarget(null);
-      hide.forEach((o) => { o.visible = o.userData._v; }); plane.visible = true; scene.background = bg; scene.environment = env;
+      hidden.forEach((o) => { o.visible = o.userData._v; }); plane.visible = true; scene.background = bg; scene.environment = env;
     },
     dispose() { rt.dispose(); rtBlur.dispose(); planeGeo.dispose(); plane.material.dispose(); depth.dispose(); hBlur.dispose(); vBlur.dispose(); },
   };
@@ -338,6 +340,14 @@ const CAM = {
   high: { dir: [0.45, 0.72, 0.53], scale: 1.05, ty: -0.1 },
   close: { dir: [0.5, 0.25, 0.83], scale: 0.62, ty: 0.25 },
 };
+// The same presets for the phone (D-068), nearer its front so the screen stays readable.
+const PHONE_CAM = {
+  threequarter: { dir: [0.36, 0.1, 0.93], scale: 1, ty: 0 },
+  front: { dir: [0, 0.04, 1], scale: 1, ty: 0 },
+  hero: { dir: [0.5, 0.03, 0.87], scale: 1, ty: 0 },
+  high: { dir: [0.3, 0.5, 0.81], scale: 1, ty: 0 },
+  close: { dir: [0.36, 0.12, 0.92], scale: 0.6, ty: 0.3 },
+};
 
 /**
  * Create a studio stage inside `container`.
@@ -347,7 +357,8 @@ export function createStage(container, opts) {
   opts = opts || {};
   const canvas = document.createElement('canvas');
   canvas.className = 'fe-studio3d__view';
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: !!opts.alpha, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+  if (opts.alpha) renderer.setClearColor(0x000000, 0);
   container.append(canvas);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -376,8 +387,10 @@ export function createStage(container, opts) {
     if (accum) accum.reset();
   }
   const owned = new Set(); // materials created here (disposed on change)
+  let screen = null; // the phone's screen (phone.js)
 
   function setBackground(hex) {
+    if (opts.alpha) return; // no background and no cove; the environment still lights the scene
     const c = new THREE.Color(hex);
     scene.background = c;
     if (cove) { cove.material.color.copy(c); } else { cove = makeCove(c); scene.add(cove); }
@@ -386,9 +399,13 @@ export function createStage(container, opts) {
     owned.forEach((m) => m.dispose()); owned.clear();
     const body = makeMaterial(state.material, state.color, tex); owned.add(body);
     const trimName = 'steel';
-    let trim = null, brass = null, liquid = null, rubber = null;
+    let trim = null, brass = null, liquid = null, rubber = null, frame = null;
     for (const p of parts) {
-      if (p.role === 'body') p.mesh.material = body;
+      if (p.own) continue; // the phone's glass and lenses keep their own materials
+      if (p.role === 'frame') {
+        if (!frame) { frame = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(state.color || '#b9bcc0'), metalness: 1, roughness: 0.26, envMapIntensity: 1.25 }); owned.add(frame); }
+        p.mesh.material = frame;
+      } else if (p.role === 'body') p.mesh.material = body;
       else if (p.role === 'glass') p.mesh.material = body;
       else if (p.role === 'liquid') {
         if (!liquid) { liquid = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transmission: 1, roughness: 0.05, ior: 1.34, thickness: 0.8, attenuationColor: new THREE.Color('#f2a43a'), attenuationDistance: 2.4 }); owned.add(liquid); }
@@ -401,6 +418,15 @@ export function createStage(container, opts) {
     state.contactDirty = true;
   }
   function frameObject() {
+    if (state.shape === 'phone') {
+      // A phone is tall and flat: seen from the front it fills `phoneFill` of the view's height or width, where
+      // fitting a sphere around it would leave it small.
+      const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), tanH = tanV * camera.aspect, fill = opts.phoneFill || 0.8;
+      state.fit = Math.max(PHONE.h / 2 / tanV, PHONE.w / 2 / tanH) / fill + PHONE.d / 2;
+      state.center = new THREE.Vector3(0, PHONE.h / 2, 0);
+      controls.minDistance = state.fit * 0.35; controls.maxDistance = state.fit * 2.6;
+      return;
+    }
     const box = new THREE.Box3().setFromObject(product);
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     const vfov = THREE.MathUtils.degToRad(camera.fov), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
@@ -409,7 +435,7 @@ export function createStage(container, opts) {
     controls.minDistance = state.fit * 0.35; controls.maxDistance = state.fit * 2.6;
   }
   function cameraTarget(name) {
-    const c = CAM[name] || CAM.threequarter;
+    const set = state.shape === 'phone' ? PHONE_CAM : CAM, c = set[name] || set.threequarter;
     const target = state.center.clone(); target.y += c.ty * (state.fit / 2.6);
     const dir = new THREE.Vector3(...c.dir).normalize();
     const span = state.fit * c.scale / state.zoom;
@@ -453,18 +479,60 @@ export function createStage(container, opts) {
     controls.target.copy(target); state.tween = null; controls.update();
     state.dirty = true;
   }
+  function clearParts() {
+    parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); });
+    parts = [];
+    if (screen) { screen.dispose(); screen = null; }
+  }
   function setShape(shape) {
     state.shape = shape;
-    parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); });
+    clearParts();
     if (model) { disposeTree(model); product.remove(model); model = null; }
-    const built = buildProduct(shape, TIERS[tier].seg);
+    const had = !!passes.screen;
+    const built = shape === 'phone' ? buildPhone(Math.min(8, renderer.capabilities.getMaxAnisotropy())) : buildProduct(shape, TIERS[tier].seg);
     parts = built.parts; parts.forEach((p) => product.add(p.mesh));
+    screen = built.screen || null;
+    if (screen) screen.light((LIGHT[state.lighting] || LIGHT.softbox).key.color);
+    if (composer && (had || screen)) buildComposer();
     applyMaterials(); frameObject(); // frame the assembled product so exploding never re-zooms
     const ex = state.explode || 0; state.explode = -1; setExplode(ex);
     state.contactDirty = true; invalidateScene();
   }
+  // A picture loads once while it is among the last few asked for, concurrent requests included.
+  const screenImages = new Map();
+  let screenRequest = 0;
+  function loadPicture(url) {
+    let ready = screenImages.get(url);
+    if (ready) { screenImages.delete(url); screenImages.set(url, ready); return ready; }
+    ready = new Promise((ok, fail) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = () => { screenImages.delete(url); fail(new Error(`The screen's image did not load: ${url}`)); };
+      img.src = url;
+    });
+    screenImages.set(url, ready);
+    if (screenImages.size > 6) screenImages.delete(screenImages.keys().next().value);
+    return ready;
+  }
+  /** Show `url` on the phone's screen. `from` and `fade` (0..1) keep that much of an earlier picture mixed in. */
+  function setScreenImage(url, { from = '', fade = 0 } = {}) {
+    const target = screen;
+    if (!target) return Promise.resolve(false);
+    const request = ++screenRequest;
+    return Promise.all([loadPicture(url), from && fade > 0 ? loadPicture(from) : null]).then(([img, earlier]) => {
+      if (request !== screenRequest || target !== screen) return false;
+      target.show(img, earlier, fade);
+      state.dirty = true;
+      return true;
+    });
+  }
+  /** The phone's yaw (radians) — set outright, for a tool that drives it frame by frame. */
+  function setDeviceAngle(yaw) {
+    product.rotation.y = Number(yaw) || 0;
+    state.contactDirty = true; invalidateScene();
+  }
   function setModel(gltfScene, name) {
-    parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); }); parts = [];
+    clearParts();
     if (model) { disposeTree(model); product.remove(model); }
     model = gltfScene; state.shape = 'model'; state.modelName = name;
     const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3());
@@ -507,6 +575,7 @@ export function createStage(container, opts) {
     }
     envTex = envTarget.texture;
     scene.environment = envTex; scene.environmentIntensity = def.env;
+    if (screen) screen.light(def.key.color);
     keyBase.set(...def.key.pos); key.position.copy(keyBase); key.intensity = def.key.i; key.color.set(def.key.color);
     state.contactDirty = true;
     invalidateScene();
@@ -514,7 +583,9 @@ export function createStage(container, opts) {
   function buildComposer() {
     if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
     const T = TIERS[tier];
-    const rt = new THREE.WebGLRenderTarget(Math.max(1, state.w * state.dpr), Math.max(1, state.h * state.dpr), { type: THREE.HalfFloatType, samples: T.msaa });
+    // The phone's thin metal edges get multisampling from the medium tier up: FXAA would blur its screen's text.
+    const msaa = screen && T.aa === 'fxaa' ? 4 : T.msaa;
+    const rt = new THREE.WebGLRenderTarget(Math.max(1, state.w * state.dpr), Math.max(1, state.h * state.dpr), { type: THREE.HalfFloatType, samples: msaa });
     composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(state.dpr); composer.setSize(state.w, state.h);
     accum = new AccumulatePass(scene, camera); accum.active = state.finalOn;
@@ -523,12 +594,26 @@ export function createStage(container, opts) {
     passes = { accum };
     gtao = null; bokeh = null;
     if (T.ao && state.aoOn) { gtao = new GTAOPass(scene, camera, state.w, state.h); gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.6, thickness: 1.2, scale: 1, samples: 16 }); gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 }); gtao.blendIntensity = 0.8; composer.addPass(gtao); passes.ao = gtao; }
-    if (T.dof && state.dofOn) { bokeh = new BokehPass(scene, camera, { focus: state.fit, aperture: 0.0018, maxblur: 0.006 }); composer.addPass(bokeh); passes.dof = bokeh; }
-    if (T.bloom && state.bloomOn) { composer.addPass(passes.sanitize = new ShaderPass(SANITIZE)); const b = new UnrealBloomPass(new THREE.Vector2(state.w, state.h), 0.07, 0.25, 1.2); composer.addPass(b); passes.bloom = b; }
+    if (T.dof && state.dofOn) {
+      bokeh = new BokehPass(scene, camera, { focus: state.fit, aperture: 0.0018, maxblur: 0.006 });
+      // The stock Bokeh shader overwrites the averaged alpha with 1.
+      if (opts.alpha) bokeh.materialBokeh.fragmentShader = bokeh.materialBokeh.fragmentShader.replace('gl_FragColor.a = 1.0;', '');
+      composer.addPass(bokeh); passes.dof = bokeh;
+    }
+    if (T.bloom && state.bloomOn) {
+      composer.addPass(passes.sanitize = new ShaderPass(SANITIZE));
+      const b = new UnrealBloomPass(new THREE.Vector2(state.w, state.h), 0.07, 0.25, 1.2);
+      if (opts.alpha) Object.assign(b.blendMaterial, {
+        blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+        blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+      });
+      composer.addPass(b); passes.bloom = b;
+    }
     composer.addPass(passes.output = new OutputPass());
+    if (screen) composer.addPass(passes.screen = new ScreenPass(screen, camera));
     if (state.vignetteOn) { const v = new ShaderPass(SOFT_VIGNETTE); v.uniforms.strength.value = 0.32; composer.addPass(v); passes.vignette = v; }
     if (T.aa === 'smaa') composer.addPass(passes.aa = new SMAAPass());
-    else if (T.aa === 'fxaa') composer.addPass(passes.aa = new FXAAPass());
+    else if (T.aa === 'fxaa' && !screen) composer.addPass(passes.aa = new FXAAPass());
     renderer.transmissionResolutionScale = T.transmission;
   }
   const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
@@ -543,11 +628,13 @@ export function createStage(container, opts) {
   function setTier(name) {
     tier = name;
     const T = TIERS[tier];
-    renderer.shadowMap.enabled = T.shadow > 0;
-    key.castShadow = T.shadow > 0;
+    // A phone over a transparent ground has no floor to cast on.
+    const shadows = T.shadow > 0 && !(opts.alpha && opts.phone);
+    renderer.shadowMap.enabled = shadows;
+    key.castShadow = shadows;
     if (T.shadow) { key.shadow.mapSize.set(T.shadow, T.shadow); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; } }
     resize(state.w, state.h, true);
-    if (state.shape && state.shape !== 'model') setShape(state.shape);
+    if (state.shape && state.shape !== 'model' && state.shape !== 'phone') setShape(state.shape);
   }
   // Keep the orbit direction and the user's zoom (distance / fit) when the aspect ratio changes the fit.
   function refitCamera(ratio) {
@@ -619,6 +706,14 @@ export function createStage(container, opts) {
     composer.render(dt / 1000);
     lastFrameMs = performance.now() - t0;
     return moved || (state.finalOn && accum.count < state.samples);
+  }
+  /** Draw the current state once — no controls, no tween, no turntable, no clock. Deterministic for capture. */
+  function renderOnce() {
+    if (state.contactOn && state.contactDirty) { contact.render(scene, [cove, key]); state.contactDirty = false; }
+    contact.group.visible = state.contactOn;
+    if (bokeh) { bokeh.uniforms.focus.value = camera.position.distanceTo(controls.target); }
+    composer.render(0);
+    return true;
   }
   // yieldBetween: give the main thread back between accumulation samples (only safe on a stage
   // without its own render loop, e.g. story3d's offscreen still renderer) so a slow GPU does not
@@ -745,7 +840,7 @@ export function createStage(container, opts) {
     if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
     contact.dispose();
     owned.forEach((m) => m.dispose()); owned.clear();
-    parts.forEach((p) => p.mesh.geometry.dispose());
+    clearParts(); screenImages.clear();
     if (model) disposeTree(model);
     if (cove) { cove.geometry.dispose(); cove.material.dispose(); }
     texCache.forEach((t) => t.dispose()); texCache.clear();
@@ -762,7 +857,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, snapshot, dispose, setExplode, setOrbit,
+    setBackground, setShape, setScreenImage, setDeviceAngle, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     recordTurntable, get recording() { return !!state.recording; },

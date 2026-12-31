@@ -4,13 +4,16 @@
 //   node make.mjs [site.zip | site folder] [options]      (node make.mjs --help)
 //   node make.mjs [site] --studio                         the videos in Remotion's Studio, to watch and render there
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { statSync } from 'node:fs';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HELP, parseCli } from './lib/args.mjs';
 import { findBrowser } from './lib/browser.mjs';
-import { DEVICES, firstScreen, launch, openPage, shootTour } from './lib/capture.mjs';
+import { captureDecision } from './lib/cache.mjs';
+import { DEVICES, firstScreen, launch, openPage, shootDevice, shootTour } from './lib/capture.mjs';
+import { DEVICE, deviceScreens, deviceYaw } from './lib/device.mjs';
 import { chooseStops, hookLines, shownUrl, TIMING, tourPlan, tourWords } from './lib/plan.mjs';
 import { previewPage } from './lib/preview.mjs';
 import { coverFrame, previewFrames, videoList } from './lib/props.mjs';
@@ -24,10 +27,28 @@ import { FORMATS } from './src/formats.js';
 import { FPS } from './src/timeline.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
+const REPO = join(ROOT, '../..');
 const VERSION = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')).version;
-// Photographs kept from an earlier run are used again only if the code that made them is the same.
+async function treeFiles(dir, prefix = '') {
+  const files = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = `${prefix}${entry.name}`;
+    if (entry.isDirectory()) files.push(...await treeFiles(join(dir, entry.name), `${path}/`));
+    else if (entry.isFile()) files.push(path);
+  }
+  return files;
+}
+
+// Hash the capture tools and device page, plus all of the repo's src/ and vendored vendor/three/.
+// Device photographs render with those trees, so any change there must remake kept photographs.
 const CODE = createHash('sha256');
-for (const f of ['lib/capture.mjs', 'lib/plan.mjs', 'src/timeline.js']) CODE.update(await readFile(join(ROOT, f)));
+for (const f of ['lib/browser.mjs', 'lib/capture.mjs', 'lib/device.mjs', 'lib/plan.mjs', 'src/geometry.js', 'src/timeline.js']) CODE.update(await readFile(join(ROOT, f)));
+CODE.update(await readFile(join(REPO, 'device.html')));
+for (const tree of ['src', 'vendor/three']) {
+  for (const path of (await treeFiles(join(REPO, tree))).sort()) {
+    CODE.update(`${tree}/${path}\0`).update(await readFile(join(REPO, tree, path)));
+  }
+}
 const CODE_HASH = CODE.digest('hex').slice(0, 16);
 
 /** How long since `t0`, for the person waiting. */
@@ -55,6 +76,25 @@ function refuseSample(parts) {
     'Replace it in the composer and export the site again. To see what the videos will look like first, run again',
     'with --sample: every frame then says "Sample content", and those videos are not for publishing.',
   ].join('\n'));
+}
+
+/** Photograph only the 3D phone, using the phone tour's existing screens and holds. */
+async function photographDevice(browser, { server, capDir, say }, meta) {
+  const phone = meta.tours.phone;
+  const yaw = deviceYaw({ frames: phone.files, holds: phone.plan.holds }, DEVICE, meta.info.look.dir === 'rtl');
+  const screens = deviceScreens(phone.files.map((f) => `${server.url}${phone.dir}${f}`), phone.plan.cuts);
+  say(`Photographing the 3D phone: ${yaw.length} frames`);
+  const t0 = Date.now();
+  const r = await shootDevice(browser, `${server.url}device.html`, yaw, screens, join(capDir, 'device'), { onFrame: meter(say, 'phone') });
+  say(`  photographed in ${took(t0)}`);
+  meta.problems = [...meta.problems.filter((p) => !p.startsWith('device: ')), ...r.problems.map((p) => `device: ${p}`)];
+  meta.tours.device = { dir: 'capture/device/', files: r.files, plan: phone.plan };
+}
+
+async function keepPhotographs(capDir, meta) {
+  meta.made = new Date().toISOString();
+  await writeFile(join(capDir, 'meta.json'), JSON.stringify(meta));
+  return meta;
 }
 
 /** Photograph the site: on the phone its tour or its first screen, and on the computer its tour, as `need` says. */
@@ -96,8 +136,10 @@ async function photograph({ o, need, server, capDir, browserPath, key, say }) {
     }
     // The site's fonts are read from where this tool serves the site, whatever port it has next time.
     info.fonts = info.fonts.map((f) => ({ ...f, path: decodeURIComponent(new URL(f.url).pathname.slice(1)) }));
-    const meta = { key, phone: need.phone, desktop: need.desktop, made: new Date().toISOString(), info, stops, tours, problems };
-    await writeFile(join(capDir, 'meta.json'), JSON.stringify(meta));
+    const meta = { key, phone: need.phone, desktop: need.desktop, info, stops, tours, problems };
+    await keepPhotographs(capDir, meta);
+    // The site's photographs are kept first, so a failure with the 3D phone does not cost them.
+    if (need.device) { await photographDevice(browser, { server, capDir, say }, meta); await keepPhotographs(capDir, meta); }
     return meta;
   } finally {
     await browser.close();
@@ -116,20 +158,29 @@ async function prepare(o, say) {
   say(`Browser: ${browser.path} (${browser.from})`);
   const capDir = join(site.work, 'capture');
   const key = JSON.stringify({ v: VERSION, code: CODE_HASH, hash: site.hash, stops: o.stops, max: o.maxStops, seconds: o.seconds });
-  // What the styles need photographed: on the phone, the tour (2) or only the first screen (1); and the computer.
-  const need = { phone: o.styles.some((s) => s === 'combined' || s === 'phone') ? 2 : o.styles.includes('kinetic') ? 1 : 0, desktop: o.styles.includes('camera') };
+  // What the styles need photographed: the phone tour (2) or first screen (1), the computer and the 3D phone.
+  const need = { phone: o.styles.some((s) => s === 'combined' || s === 'phone' || s === 'device') ? 2 : o.styles.includes('kinetic') ? 1 : 0, desktop: o.styles.includes('camera'), device: o.styles.includes('device') };
   let meta = null;
   if (!o.fresh) {
     try { meta = JSON.parse(await readFile(join(capDir, 'meta.json'), 'utf8')); } catch { meta = null; }
-    // Photographs of this same export, made the same way, that hold what these styles need (perhaps more).
-    if (meta && !(meta.key === key && meta.phone >= need.phone && (meta.desktop || !need.desktop))) meta = null;
   }
-  const server = await serve({ '/site/': site.dir, '/capture/': capDir });
+  const capture = captureDecision(meta, key, need, (dev, file) => {
+    if (basename(file) !== file) return false;
+    try { return statSync(join(capDir, dev, file)).isFile(); } catch { return false; }
+  });
+  const server = await serve({ '/site/': site.dir, '/capture/': capDir, '/src/': join(REPO, 'src'), '/vendor/': join(REPO, 'vendor'), '/device.html': join(REPO, 'device.html') });
   try {
-    if (meta) {
+    if (capture === 'all') meta = await photograph({ o, need, server, capDir, browserPath: browser.path, key, say });
+    else {
       say('Using the photographs made earlier of this same export (--fresh makes them again).');
       if (meta.info.sample.length && !o.sample) throw refuseSample(meta.info.sample);
-    } else meta = await photograph({ o, need, server, capDir, browserPath: browser.path, key, say });
+      if (capture === 'device') {
+        if (meta.tours.device) { delete meta.tours.device; await writeFile(join(capDir, 'meta.json'), JSON.stringify(meta)); }
+        const b = await launch(browser.path);
+        try { await photographDevice(b, { server, capDir, say }, meta); } finally { await b.close(); }
+        await keepPhotographs(capDir, meta);
+      }
+    }
     for (const p of meta.problems.slice(0, 6)) say(`  Note, the site in the browser: ${p}`);
     const sample = meta.info.sample.length > 0, url = shownUrl(site.site.url);
     const hooks = hookLines({ look: meta.info.look, sections: meta.info.device.sections, title: meta.info.title }, o.hooks);

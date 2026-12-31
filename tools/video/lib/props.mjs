@@ -15,13 +15,15 @@ export function promoProps({ style, format, info, tours, hook, sample, assets, u
   if (!FORMATS[format]) throw new Error(`Unknown format: ${format}`);
   const lang = info.look.lang === 'he' ? 'he' : 'en';
   const device = style === 'camera' ? 'desktop' : 'phone', tour = tours[device], phone = tours.phone;
-  const withHook = style === 'kinetic' || style === 'combined';
+  const withHook = style === 'kinetic' || style === 'combined' || style === 'device';
   return {
     style, format, dir: info.look.dir === 'rtl' ? 'rtl' : 'ltr', lang,
     look: { ...info.look, fonts: info.fonts.map((f) => ({ family: f.family, weight: f.weight, style: f.style, url: assets + f.path })) },
     title: info.title, text: UI[lang], sample: !!sample, assets,
-    hook: withHook ? { text: hook, card: phone.dir + phone.files[0] } : null,
-    tour: style === 'kinetic' ? null : { device, dir: tour.dir, frames: tour.files, cuts: tour.plan.cuts, holds: tour.plan.holds, words: tour.words, address: url },
+    hook: withHook ? { text: hook, card: (style === 'device' ? tours.device : phone).dir + (style === 'device' ? tours.device : phone).files[0] } : null,
+    tour: style === 'kinetic' ? null : style === 'device'
+      ? { device: 'device', dir: tours.device.dir, frames: tours.device.files, cuts: tours.device.plan.cuts, holds: tours.device.plan.holds, words: tour.words, address: url }
+      : { device, dir: tour.dir, frames: tour.files, cuts: tour.plan.cuts, holds: tour.plan.holds, words: tour.words, address: url },
     end: { ...info.end, url },
   };
 }
@@ -35,7 +37,7 @@ export function promoProps({ style, format, info, tours, hook, sample, assets, u
  * @returns {{id:string, name:string, style:string, format:string, props:Object}[]}
  */
 export function videoList({ site, styles, formats, hooks, ...rest }) {
-  return styles.flatMap((style) => formats.flatMap((format) => (style === 'combined' || style === 'kinetic' ? hooks : [null]).map((hook, h) => {
+  return styles.flatMap((style) => formats.flatMap((format) => (style === 'combined' || style === 'kinetic' || style === 'device' ? hooks : [null]).map((hook, h) => {
     const id = `${style}-${format}${h ? `-hook${h + 1}` : ''}`, name = `${site}-${id}`;
     return { id, name, style, format, props: { ...promoProps({ ...rest, style, format, hook }), id, outName: `${site}/${name}` } };
   })));

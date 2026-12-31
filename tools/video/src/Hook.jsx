@@ -5,6 +5,7 @@
 import React from 'react';
 import { Easing, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { Caption, captionLayout } from './Caption.jsx';
+import { DeviceShot } from './Device.jsx';
 import { PHONE } from './geometry.js';
 import { fitText } from './parts.jsx';
 import { WORD_START, WORD_STEP } from './timeline.js';
@@ -32,6 +33,16 @@ export const Hook = ({ props, g, scene, toPhone, handoff = null }) => {
   const m = toPhone ? interpolate(frame, [n - 20, n], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) }) : 0;
   const rect = { x: lerp(start.x, end.x, m), y: lerp(start.y, end.y, m), w: lerp(start.w, end.w, m), h: lerp(start.h, end.h, m) };
   const fadeOut = toPhone ? 1 : 1 - leave;
+  let deviceCard = null;
+  if (props.tour?.device === 'device') {
+    // The 3D phone itself arrives where the card would, below the line, and moves to where the tour starts. On
+    // the last frame it is exactly as Device.jsx draws it first.
+    const settle = interpolate(frame, [n - 20, n - 1], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) });
+    const arrive = lerp(cardIn, 1, settle), to = g.phone.body;
+    const body = { x: lerp(start.x, to.x, settle), y: lerp(start.y, to.y, settle), w: lerp(start.w, to.w, settle), h: lerp(start.h, to.h, settle) };
+    deviceCard = <DeviceShot src={props.assets + props.hook.card} body={body} style={{ opacity: Math.min(1, arrive * 1.5),
+      transform: settle === 1 ? 'translateY(0px) scale(1.0000)' : `perspective(2000px) translateY(${Math.round((1 - arrive) * 420)}px) rotateX(${((1 - arrive) * 22).toFixed(2)}deg) rotate(${((1 - settle) * (props.dir === 'rtl' ? 2.5 : -2.5)).toFixed(2)}deg)` }} />;
+  }
   // Handing over: the line shrinks to the caption's size and place while it fades, and the caption fades in.
   let words = { opacity: 1 - leave, transform: 'none' }, caption = null;
   if (handoff) {
@@ -62,11 +73,11 @@ export const Hook = ({ props, g, scene, toPhone, handoff = null }) => {
         ))}
       </div>
       {caption}
-      <div style={{ position: 'absolute', left: Math.round(rect.x), top: Math.round(rect.y), width: Math.round(rect.w), height: Math.round(rect.h), borderRadius: Math.round(rect.w * 0.12), overflow: 'hidden',
+      {deviceCard ?? <div style={{ position: 'absolute', left: Math.round(rect.x), top: Math.round(rect.y), width: Math.round(rect.w), height: Math.round(rect.h), borderRadius: Math.round(rect.w * 0.12), overflow: 'hidden',
         opacity: Math.min(1, cardIn * 1.5) * fadeOut, boxShadow: `0 ${Math.round(rect.w * 0.08)}px ${Math.round(rect.w * 0.2)}px rgba(0,0,0,.5)`,
         transform: `perspective(2000px) translateY(${Math.round((1 - cardIn) * 420)}px) rotateX(${((1 - cardIn) * 22).toFixed(2)}deg) rotate(${((1 - m) * (props.dir === 'rtl' ? 2.5 : -2.5)).toFixed(2)}deg)` }}>
         <Img src={props.assets + props.hook.card} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top', display: 'block' }} />
-      </div>
+      </div>}
     </>
   );
 };

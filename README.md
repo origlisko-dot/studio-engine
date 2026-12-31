@@ -1,6 +1,6 @@
-# FORM / Studio Engine v0.23
+# FORM / Studio Engine v0.24
 
-A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The thirteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d` and the scroll story `form/story3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
+A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The fourteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d`, the scroll story `form/story3d` and the phone `form/device3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
 ## הפעלה ראשונה (ללא ידע בתכנות)
 מאז גרסה 0.2 הקוד מחולק למודולים (`src/`), ודפדפנים **לא טוענים מודולים בפתיחת קובץ ישירות** (`file://`). לכן צריך שרת מקומי קטן. הוא מגיע עם Python (ב-Mac וב-Linux בדרך כלל כבר מותקן; ב-Windows יש להתקין מ-python.org). לא צריך להתקין שום דבר נוסף:
@@ -35,11 +35,13 @@ git push -u origin main
 אין לשתף API keys או סיסמאות. אפשר להריץ את המעבדה על המחשב ללא עלות. המאגר הפרטי נוצר ב-GitHub; לא בוצע פרסום מסחרי.
 
 ## Project contents
-- `index.html`: the interaction lab (twelve live components, global controls, LTR/RTL and theme toggles).
+- `index.html`: the interaction lab (thirteen live components, global controls, LTR/RTL and theme toggles).
 - `composer.html`: page composer: pick and reorder sections, edit English/Hebrew copy and params, live desktop/mobile preview, **Export site** downloads a standalone static folder as a zip (nothing is uploaded).
 - `client.html` and `src/client.js`: the client page, where a client reviews the site and writes notes that go back to the composer as a link (D-065).
+- `device.html`: the page the video tool opens to photograph `form/device3d` on a transparent ground (D-068).
 - `src/core/timeline.js`: keyframes, easing library (including spring), time- and scroll-linked playback.
 - `src/components/story3d.js`: scroll-driven 3D chapters (camera path, lighting, material, exploded parts, text) on the studio3d renderer.
+- `src/components/device3d.js` + `src/render/phone.js`: the phone on the same stage, with an image on the screen and a flat CSS phone when WebGL 2 is unavailable.
 - `tools/perf/measure.py`: synthetic performance measurements (see `docs/performance.md`).
 - `catalog.html`: component catalog: params, usage, live params editor, live demo, Copy ID, Destroy/Mount and Reset per component.
 - `src/core.js`: shared runtime (param validation, cleanup scope, global motion preference, visibility-gated render loop).
@@ -51,6 +53,7 @@ git push -u origin main
 - `vendor/three/`: Three.js r187 module build and the addons it uses, with LICENSE and README (imports rewritten to relative paths).
 - `tools/blender/build_product.py`: headless Blender/Cycles script; it builds the demo product, renders stills and a turntable, and exports `assets/models/gas-cylinder.glb`.
 - `tools/video/`: promo videos of an exported site, made on this computer with Remotion (D-066). A Node project of its own; the site and the composer do not depend on it.
+- `tools/video/lib/device.mjs` and `tools/video/src/Device.jsx`: the phone's angle and screen on each frame, and the composition that puts its photographs over the video's backdrop (`device`, D-068).
 - `src/components/*.js`: the eleven no-dependency ES modules (`webgl`, `magnet`, `morph`, `material`, `type`, `scroll`, `field`, `spotlight`, `compare`, `marquee`, `counter`), each exporting `meta` (documented params) and `mount(el, params) -> { destroy() }`.
 - `src/registry.js`: the component list used by the lab, the catalog and the tests.
 - `src/i18n.js`, `src/controls.js`, `src/lab.js`, `src/catalog.js`: page code (English/Hebrew strings, palette/speed/reduced-motion/direction controls).
@@ -95,10 +98,13 @@ npx playwright-core install chromium-headless-shell
 node make.mjs path/to/studio-site.zip --studio      # in Remotion's Studio, to watch and render (Windows: double-click studio.cmd)
 node make.mjs path/to/studio-site.zip --preview     # a quick look: a few frames of each video, as pictures
 node make.mjs path/to/studio-site.zip               # the videos, in all five formats
+node make.mjs path/to/studio-site.zip --style device # the opening, the site in the 3D phone, and the closing card
 ```
-It was tested with Node 26 only. `tools/video/README.md` explains the styles, formats and options, the Studio (with a how-to in Hebrew), and the licences (Remotion's Free License covers companies of up to 3 people; no licence key is set, so its renderer sends nothing).
+`--style` takes `combined`, `phone`, `camera`, `kinetic`, `device` or `all`. The command defaults to `combined`; the Studio shows all five styles. `tools/video/README.md` explains the formats and options, the Studio (with a how-to in Hebrew), and the licences (Remotion's Free License covers companies of up to 3 people; no licence key is set, so its renderer sends nothing).
 
 ## Status / limitations
+v0.24 adds the 3D phone (D-068). In the lab and catalog it is `form/device3d`, a phone on the studio's stage with a screen that shows an image. In the `device` video the screen shows the site's phone tour, using the photographs the tool already made. The flat `phone` style stays. The phone is not yet a section in the composer.
+
 v0.23.1 follows the owner's choices for the promo videos (D-067). Only `tools/video/` changes; the composer and the sites it exports do not.
 - **In Remotion's Studio:** double-click `tools/video/studio.cmd`, or run `node make.mjs <site> --studio`. The Studio opens in the browser with every video of the site, by style and format. There you watch each one and render it on this computer, with the tool's own settings and file names. `tools/video/README.md` has a how-to in Hebrew.
 - **Kept to this computer:** Remotion's Studio listens on the whole network; here it answers this computer only. Web pages cannot send it a licence key, and the tool stops if the Studio has updated Remotion.

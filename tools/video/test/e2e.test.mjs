@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { get } from 'node:http';
 import { connect } from 'node:net';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -88,8 +88,11 @@ before(async () => {
   }
   const say = (m) => said.push(m);
   try { await makeVideos({ ...parseCli([zip, '--style', 'combined']), out: join(tmp, 'refused') }, say); } catch (e) { refused = e; }
-  const args = [zip, '--style', 'combined,camera,kinetic', '--formats', '9x16,16x9', '--sample', '--seconds', '1.2', '--max-stops', '3', '--scale', String(SCALE)];
+  const args = [zip, '--style', 'combined,camera,kinetic,device', '--formats', '9x16,16x9', '--sample', '--seconds', '1.2', '--max-stops', '3', '--scale', String(SCALE)];
   summary = await makeVideos({ ...parseCli(args), out: join(tmp, 'out') }, say);
+  const capDir = join(ROOT, '.work', NAME, 'capture');
+  await cp(join(capDir, 'device'), join(tmp, 'device-frames'), { recursive: true });
+  await cp(join(capDir, 'phone', '00000.jpg'), join(tmp, 'first-screen.jpg'));
   said.push('--- preview');
   preview = await makeVideos({ ...parseCli([...args, '--preview']), out: join(tmp, 'preview') }, say);
 });
@@ -106,7 +109,7 @@ test('a site with sample copy is refused without --sample, and says what to do',
 });
 
 test('every style and format asked for was made, with a cover, and the summary says what each is', { skip }, async () => {
-  assert.equal(summary.videos.length, 6);
+  assert.equal(summary.videos.length, 8);
   assert.equal(summary.sample, true);
   assert.deepEqual(summary.stops.map((s) => s.type), ['hero3d', 'story', 'cta']);
   assert.deepEqual(summary.problems, [], 'the site logged no error and asked nothing of another host');
@@ -135,11 +138,60 @@ test('the "Sample content" label is on the first, middle and last frame of each 
   }
 });
 
+test('the device style: the phone\'s frames are transparent PNGs and its video is made like the others', { skip }, async () => {
+  const v = summary.videos.filter((x) => x.style === 'device');
+  assert.equal(v.length, 2);
+  for (const d of v) assertVideo(await probe(join(tmp, 'out', d.file)), { w: d.width, h: d.height, frames: d.frames }, d.file);
+  // The site is photographed once; the 3D phone's frames are made from those photographs.
+  const at = said.indexOf('--- preview');
+  assert.ok(at >= 0, 'the preview logs have a marker');
+  const captureLog = said.slice(0, at);
+  assert.equal(captureLog.filter((m) => /Photographing the 3D phone/.test(m)).length, 1, 'the phone was photographed once');
+  assert.equal(captureLog.filter((m) => /Using the photographs made earlier|Photographing the tour on the phone/.test(m)).length, 1, 'the site phone tour was photographed or reused once');
+  const frames = await readdir(join(tmp, 'device-frames')).catch(() => []);
+  assert.ok(frames.length >= 2, 'the device frames were kept for the check');
+  const png = await readFile(join(tmp, 'device-frames', frames[0]));
+  assert.equal(png.readUInt32BE(12) & 0xffffffff, 0x49484452, 'a PNG (IHDR)'); // 'IHDR'
+  assert.equal(png.readUInt8(25), 6, 'colour type 6: RGBA, transparent');
+  // The same frame has a transparent corner and an opaque screen at its centre.
+  const decode = async (file) => (await remotion(['ffmpeg', '-v', 'error', '-i', file, '-frames:v', '1',
+    '-f', 'image2pipe', '-c:v', 'rawvideo', '-pix_fmt', 'rgba', '-'])).stdout;
+  const raw = await decode(join(tmp, 'device-frames', frames[0]));
+  const W = png.readUInt32BE(16), H = png.readUInt32BE(20);
+  assert.equal(raw.length, W * H * 4, 'decoded to RGBA');
+  assert.equal(raw[3], 0, 'the top-left pixel is transparent');
+  assert.equal(raw[(H / 2) * W * 4 + (W / 2) * 4 + 3], 255, 'the centre pixel is opaque');
+  // The phone fills most of the photograph's height, and touches none of its edges.
+  let top = H, bottom = 0, left = W, right = 0;
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+    if (raw[(y * W + x) * 4 + 3] < 128) continue;
+    top = Math.min(top, y); bottom = Math.max(bottom, y); left = Math.min(left, x); right = Math.max(right, x);
+  }
+  assert.ok((bottom - top) / H > 0.8, `the phone fills ${Math.round((100 * (bottom - top)) / H)}% of the height`);
+  assert.ok(top > 4 && left > 4 && bottom < H - 6 && right < W - 6, `the phone is whole: ${[left, top, right, bottom]}`);
+  // Its screen shows the site's first photograph in the site's own colours: the mean colour of the middle of
+  // each is close.
+  const mean = (px, w, h, [x0, y0, x1, y1]) => {
+    const sum = [0, 0, 0]; let n = 0;
+    for (let y = Math.round(y0 * h); y < y1 * h; y += 3) for (let x = Math.round(x0 * w); x < x1 * w; x += 3) {
+      for (let c = 0; c < 3; c++) sum[c] += px[(y * w + x) * 4 + c];
+      n++;
+    }
+    return sum.map((v) => v / n);
+  };
+  const site = await decode(join(tmp, 'first-screen.jpg')), sw = 780, sh = site.length / 4 / sw;
+  const bw = right - left, bh = bottom - top, inset = [0.2, 0.15, 0.8, 0.85];
+  const want = mean(site, sw, sh, inset);
+  const got = mean(raw, W, H, [(left + inset[0] * bw) / W, (top + inset[1] * bh) / H, (left + inset[2] * bw) / W, (top + inset[3] * bh) / H]);
+  assert.ok(got.every((v, c) => Math.abs(v - want[c]) < 15), `the screen's mean colour ${got.map(Math.round)} is near the site's ${want.map(Math.round)}`);
+});
+
 test('a quick look (--preview) uses the photographs already made, and shows a few frames of each video', { skip }, async () => {
   const at = said.indexOf('--- preview');
   assert.ok(said.slice(at).some((m) => /Using the photographs made earlier/.test(m)), 'no second photographing');
+  assert.equal(said.slice(at).filter((m) => /Photographing the tour|Photographing the 3D phone/.test(m)).length, 0, 'the preview photographs neither the site nor the phone again');
   assert.equal(preview.preview, true);
-  assert.equal(preview.videos.length, 6);
+  assert.equal(preview.videos.length, 8);
   const html = await readFile(join(tmp, 'preview', 'preview.html'), 'utf8');
   for (const v of preview.videos) {
     // the cover and the closing card, and with a tour its stops too

@@ -107,7 +107,7 @@ test('the command line: defaults, lists, "all", and clear refusals', () => {
   // All five formats unless asked otherwise: the owner's choice of 21 Dec 2026.
   assert.deepEqual([o.input, o.styles, o.formats, o.stops, o.maxStops, o.seconds, o.hooks, o.sample, o.scale, o.studio],
     ['site.zip', ['combined'], ['9x16', 'status', '4x5', '1x1', '16x9'], [], 5, 2, 1, false, 1, false]);
-  assert.deepEqual(parseCli(['s', '--style', 'all', '--formats', '1x1,16x9,1x1']).styles, ['combined', 'phone', 'camera', 'kinetic']);
+  assert.deepEqual(parseCli(['s', '--style', 'all', '--formats', '1x1,16x9,1x1']).styles, ['combined', 'phone', 'camera', 'kinetic', 'device']);
   assert.deepEqual(parseCli(['s', '--formats', '1x1,16x9,1x1']).formats, ['1x1', '16x9']);
   assert.deepEqual(parseCli(['s', '--stops', 'hero3d, cta']).stops, ['hero3d', 'cta']);
   assert.throws(() => parseCli(['s', '--style', 'spin']), /--style: "spin" is not one of/);
@@ -120,7 +120,7 @@ test('the command line: defaults, lists, "all", and clear refusals', () => {
 
 test('the command line for the Studio: every style in every format, and nothing that only rendering here uses', () => {
   const s = parseCli(['site.zip', '--studio']);
-  assert.deepEqual([s.studio, s.open, s.styles, s.formats.length], [true, true, ['combined', 'phone', 'camera', 'kinetic'], 5]);
+  assert.deepEqual([s.studio, s.open, s.styles, s.formats.length], [true, true, ['combined', 'phone', 'camera', 'kinetic', 'device'], 5]);
   assert.deepEqual(parseCli(['--studio', '--style', 'kinetic', '--formats', '9x16']).styles, ['kinetic']);
   assert.equal(parseCli(['--studio', '--no-open']).open, false);
   assert.throws(() => parseCli(['--studio', '--preview']), /do not go together/);
@@ -170,6 +170,42 @@ test('the local server: only its folders, only GET and HEAD, types and no cachin
     const port = new URL(srv.url).port;
     const status = await new Promise((ok, fail) => get({ host: '127.0.0.1', port, path: '/site/a.json', headers: { host: `example.com:${port}` } }, (r) => { r.resume(); ok(r.statusCode); }).on('error', fail));
     assert.equal(status, 421);
+  } finally {
+    await srv.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the local server: a file mount serves only its exact path, with the file type', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'form-video-'));
+  const file = join(dir, 'phone.html');
+  await writeFile(file, '<!doctype html>');
+  const srv = await serve({ '/device.html': file });
+  try {
+    const ok = await fetch(`${srv.url}device.html?zoom=1.15`);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.equal(await ok.text(), '<!doctype html>');
+    for (const path of ['device.html.bak', 'device.html/phone.html', 'device.html/..%2fphone.html']) {
+      assert.equal((await fetch(srv.url + path)).status, 404, path);
+    }
+  } finally {
+    await srv.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the local server: exact files and the most specific directory win on overlapping paths', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'form-video-'));
+  const nested = join(dir, 'nested');
+  await mkdir(nested);
+  await writeFile(join(dir, 'device.html'), 'from the general directory');
+  await writeFile(join(dir, 'phone.html'), 'from the file mount');
+  await writeFile(join(nested, 'index.html'), 'from the specific directory');
+  const srv = await serve({ '/site': dir, '/site/device.html': join(dir, 'phone.html'), '/site/device.html/': nested });
+  try {
+    assert.equal(await (await fetch(`${srv.url}site/device.html`)).text(), 'from the file mount');
+    assert.equal(await (await fetch(`${srv.url}site/device.html/`)).text(), 'from the specific directory');
   } finally {
     await srv.close();
     await rm(dir, { recursive: true, force: true });
