@@ -263,6 +263,15 @@ Handle extras: `info()`, `setScreen(url, { from, fade })` (waits for the image a
 - **Fallback:** reduced motion or Save-Data → the chapter frames as pictures; a film that does not load, or no 2D canvas (`createFilmPlayer` throws) → the chapters as text.
 - **Tests:** the `film` step, and the static check that every frame each `film.json` lists is there with its shape's size and transparency.
 
+## Film studio (v0.26, D-070)
+- **Page:** `films.html` (`?for=<section>&chapters=<n>` from a 3D story), `src/filmstudio.js`, `src/styles/filmstudio.css`.
+- **`src/filmstudio/plan.js`:** choices, ready moves (`MOVES`), `QUALITIES`, `shotAt()`, `chapterFrames()`, `timeAt()`. **`bake.js`:** `checkGlb()`, `openStage()` → `{setLook, size, show, bake, dispose}`. **`strings.js`:** English and Hebrew.
+- **`src/composer/films.js`:** IndexedDB `studio-films`; `saveFilm`, `getFilm`, `listFilms`, `deleteFilm`, `importFilm`, `filmEntries`, `serveFilms`, `onFilmsChange`.
+- **Ids:** `film-[a-z0-9]{8,16}` in a story's `params.film`; `filmOf()` maps it to `assets/films/<id>/`. `provideFilms()` in `src/render/film.js` lets the composer play kept films.
+- **Stage:** `capture({samples, type, quality})` and `dressModel(on)`.
+- **Fallback:** without WebGL 2 the studio says so and still lists kept films.
+- **Tests:** the `filmstudio` step.
+
 ## Promo videos (`tools/video/`, D-066; the Studio, D-067; the 3D phone, D-068)
 A Node tool beside the site; nothing in the composer or the exported pages uses it. `tools/video/README.md` has the commands, and a how-to in Hebrew.
 - **`make.mjs`:** `makeVideos(options, say)` runs every step and returns the summary it writes to `video.json`; `openStudio(options, say)` opens the same videos in Remotion's Studio and resolves when it is closed. Both start with `prepare()`: the site, its photographs (made or kept) and the local server. Options (`lib/args.mjs`, `parseCli()`): the export (ZIP or folder; with none, the newest `studio-site*.zip` in Downloads), `studio`, `open`, `styles` (combined, phone, camera, kinetic, device; the Studio's default is all), `formats` (9x16, status, 4x5, 1x1, 16x9; all by default), `stops`, `maxStops` (1-8), `seconds` (1.2-6), `hooks` (1-3), `sample`, `preview`, `out`, `browser`, `scale` (0.25-1), `concurrency`, `fresh`. A wrong value is refused with what is allowed, and so are options the Studio does not use (`--preview`, `--out`, `--scale`, `--concurrency`).

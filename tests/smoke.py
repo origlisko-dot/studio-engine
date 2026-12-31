@@ -6140,7 +6140,7 @@ def test_film_studio(browser):
     page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (s.type !== 'story') studioComposer.remove(s.uid); })()")
     page.evaluate(f"studioComposer.select('{uid}')")
     chapters = 4
-    page.evaluate("(() => { const c = studioComposer.site.sections[0].copy; c.en.chapters = c.en.chapters.slice(0, 4); if (c.he && c.he.chapters) c.he.chapters = c.he.chapters.slice(0, 4); })()")
+    page.evaluate("(() => { const c = studioComposer.site.sections[0].copy; c.en.chapters = ['One', 'Two', 'Three', 'Four'].map((title) => ({ title, body: 'Sample copy.' })); })()")
     page.locator('[data-film-make]').click()
     page.wait_for_url('**/films.html?**'); page.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=60000)
     st = page.evaluate("({ n: filmStudio.state.shots.length, ctx: document.getElementById('fs-for').textContent, none: !!document.getElementById('fs-none'), q: document.getElementById('fs-quality').value })")

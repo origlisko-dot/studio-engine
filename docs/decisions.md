@@ -1008,3 +1008,29 @@ On 31 Dec 2026 the owner chose the second half of D-068: a section for the compo
 - **The new-site dialog** still offers the 3D view or a photo as the opening.
 
 **Not done, and not tested:** real phones and tablets, Safari and Firefox, a screen reader, and how long a tall pinned section feels to visitors.
+
+## D-070 - A film studio in the browser (v0.26)
+On 20 Dec 2026 the owner named what comes after the promo videos: a 3D studio inside FORM that makes a scroll film of each client's product in the browser, since a Blender film takes hours (D-060). On 31 Dec 2026 the owner approved this first version. [Design](superpowers/specs/2026-12-31-film-studio-design.md).
+
+**The studio** (`films.html`, in English and Hebrew, linked from every page's menu and from each 3D story in the composer):
+- **The product:** a GLB of up to 60 MB, chosen or dropped, or one of the seven ready shapes. A model keeps its own materials or takes one of twelve, with a colour; then one of the seven light rigs. Glass is left out, because glass shows what is behind it and a film has nothing there.
+- **A model is checked before it is read.** One that names a file or an address outside itself is refused, so opening it fetches nothing. Compressed models (Draco, Meshopt, KTX2) are refused with the reason.
+- **The camera:** five ready moves (down from above and closer, a full turn, a sweep, rising from below, and taking apart for the two shapes that have parts), over 2 to 8 chapters. For each chapter, sliders set the angle, height, distance and aim; dragging the view turns the camera too. Angles are followed as written, so 0° to 360° is a whole turn. The camera eases into each chapter.
+- **The preview** plays or scrubs the move, in the computer's shape or the phone's.
+- **Rendering:** both shapes, one frame after another, on a transparent ground with a soft contact shadow, as WebP (PNG where the browser cannot write WebP). Draft is 48 frames at 960 × 540 and 432 × 768; Standard 90 frames at 1280 × 720 and 720 × 1280 with ambient occlusion and 4 samples; Fine 120 frames at 1600 × 900 with 12 samples. Progress and the time left are shown. Stop keeps nothing. Without a graphics card the studio starts on Draft and says why.
+- **The library** lists the films in this browser with their size and whether the site uses them. Each can be watched, downloaded as a ZIP or deleted.
+
+**In the composer.** "Make a film in the film studio" under a 3D story's choice opens the studio with that story's number of chapters. "Use it in the 3D story" comes back and puts the film there, as one Undo step. Every kept film is also listed under "What the scroll moves". The story plays it with the same player as the Blender film.
+
+**Where films live.** In IndexedDB in this browser, under an id `film-…`. A site holds only that id, and the id alone makes the folder name, so a link still cannot point a page elsewhere.
+- A project file carries the films its site uses. Opening it, or an exported site, brings them back after checking that every frame is there and of the right type, within limits (240 frames, 2048 px, 120 MB). A different film under the same id is never replaced.
+- The export ships `film.json` and the frames. The model is never stored or shipped, and visitors load no 3D code for that story.
+- A film that is not in this browser, as with a share link, is named in the editor and fails a quality check. An export then uses the live 3D view.
+
+**Considered and left out:**
+- **Making a model from photos.** That needs a reconstruction service.
+- **Keeping the model and the settings to edit a film later,** and **resuming a stopped render.** A change is a new render.
+- **Path tracing in the browser:** a new dependency, and far slower.
+- **A light or material per chapter,** and **taking a client's model apart.**
+
+**Not done, and not tested:** how long Standard and Fine take on a real graphics card; Safari and Firefox; real phones. The look is the browser renderer's, less like a photograph than Cycles. Whoever makes a film answers for the rights to the model.
