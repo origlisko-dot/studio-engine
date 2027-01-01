@@ -13,12 +13,16 @@ import { HELP, parseCli } from './lib/args.mjs';
 import { findBrowser } from './lib/browser.mjs';
 import { captureDecision } from './lib/cache.mjs';
 import { DEVICES, firstScreen, launch, openPage, shootDevice, shootTour } from './lib/capture.mjs';
-import { DEVICE, deviceScreens, deviceYaw } from './lib/device.mjs';
+import { DEVICE, deviceScreens, deviceYaw, LAPTOP, laptopOpening } from './lib/device.mjs';
+import { LAPTOP_SHOT } from './src/geometry.js';
 import { chooseStops, hookLines, shownUrl, TIMING, tourPlan, tourWords } from './lib/plan.mjs';
 import { previewPage } from './lib/preview.mjs';
+import { findProduct, measureBounds, productMarks } from './lib/product.mjs';
+import { frameName } from '../../src/render/film.js';
 import { coverFrame, previewFrames, videoList } from './lib/props.mjs';
 import { checkRemotion } from './lib/remotion.mjs';
-import { bundleVideos, composition, openRenderer, renderCover, renderVideo } from './lib/render.mjs';
+import { bundleVideos, composition, openRenderer, renderCover, renderGif, renderVideo, renderWebp } from './lib/render.mjs';
+import { ANIM, animScale } from './lib/anim.mjs';
 import { sampleParts } from './lib/sample.mjs';
 import { serve } from './lib/serve.mjs';
 import { newestExport, openSite } from './lib/site.mjs';
@@ -78,6 +82,23 @@ function refuseSample(parts) {
   ].join('\n'));
 }
 
+const NO_PRODUCT = ['This site has no product film. In the composer, give a 3D scroll story a film under "What the scroll moves"',
+  '(or make one in the film studio), and export the site again.'].join('\n');
+
+/** The part of its frames the product uses, per shape, measured once and kept beside the photographs. */
+async function productBounds({ product, server, capDir, browserPath }) {
+  const file = join(capDir, 'product.json'), { film } = product, picks = productMarks(film, product.chapters), key = `${product.dir}:${picks}`;
+  try { const kept = JSON.parse(await readFile(file, 'utf8')); if (kept.key === key) return kept.bounds; } catch { /* not measured yet */ }
+  const browser = await launch(browserPath), bounds = {};
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${server.url}site/${product.dir}film.json`);
+    for (const set of Object.keys(film.sets)) bounds[set] = await page.evaluate(measureBounds, picks.map((f) => `${server.url}site/${product.dir}${frameName(film, set, f)}`));
+  } finally { await browser.close(); }
+  await writeFile(file, JSON.stringify({ key, bounds }));
+  return bounds;
+}
+
 /** Photograph only the 3D phone, using the phone tour's existing screens and holds. */
 async function photographDevice(browser, { server, capDir, say }, meta) {
   const phone = meta.tours.phone;
@@ -90,6 +111,23 @@ async function photographDevice(browser, { server, capDir, say }, meta) {
   meta.problems = [...meta.problems.filter((p) => !p.startsWith('device: ')), ...r.problems.map((p) => `device: ${p}`)];
   meta.tours.device = { dir: 'capture/device/', files: r.files, plan: phone.plan };
 }
+
+/** Photograph only the 3D laptop (D-074): its lid opening, then the computer tour on its screen. */
+async function photographLaptop(browser, { server, capDir, say }, meta) {
+  const desk = meta.tours.desktop;
+  const yaw = deviceYaw({ frames: desk.files, holds: desk.plan.holds }, LAPTOP, meta.info.look.dir === 'rtl');
+  const screens = deviceScreens(desk.files.map((f) => `${server.url}${desk.dir}${f}`), desk.plan.cuts);
+  const opening = laptopOpening(yaw[0]);
+  const all = [...opening.map((o) => ({ screen: screens[0].screen, lid: o.lid })), ...screens.map((s) => ({ ...s, lid: 1 }))];
+  say(`Photographing the 3D laptop: ${all.length} frames`);
+  const t0 = Date.now();
+  const r = await shootDevice(browser, `${server.url}device.html`, [...opening.map((o) => o.yaw), ...yaw], all, join(capDir, 'laptop'),
+    { onFrame: meter(say, 'laptop'), shot: LAPTOP_SHOT, query: `&device=laptop&sway=${LAPTOP_SHOT.turn}` });
+  say(`  photographed in ${took(t0)}`);
+  meta.problems = [...meta.problems.filter((p) => !p.startsWith('laptop: ')), ...r.problems.map((p) => `laptop: ${p}`)];
+  meta.tours.laptop = { dir: 'capture/laptop/', opening: r.files.slice(0, opening.length), files: r.files.slice(opening.length), plan: desk.plan };
+}
+const MODELS = { device: photographDevice, laptop: photographLaptop };
 
 async function keepPhotographs(capDir, meta) {
   meta.made = new Date().toISOString();
@@ -139,7 +177,7 @@ async function photograph({ o, need, server, capDir, browserPath, key, say }) {
     const meta = { key, phone: need.phone, desktop: need.desktop, info, stops, tours, problems };
     await keepPhotographs(capDir, meta);
     // The site's photographs are kept first, so a failure with the 3D phone does not cost them.
-    if (need.device) { await photographDevice(browser, { server, capDir, say }, meta); await keepPhotographs(capDir, meta); }
+    for (const [m, shoot] of Object.entries(MODELS)) if (need[m]) { await shoot(browser, { server, capDir, say }, meta); await keepPhotographs(capDir, meta); }
     return meta;
   } finally {
     await browser.close();
@@ -158,16 +196,26 @@ async function prepare(o, say) {
   say(`Browser: ${browser.path} (${browser.from})`);
   const capDir = join(site.work, 'capture');
   const key = JSON.stringify({ v: VERSION, code: CODE_HASH, hash: site.hash, stops: o.stops, max: o.maxStops, seconds: o.seconds });
+  // The product's film (D-071): needed by the product style and --with-product; "all" leaves that style out without one.
+  let product = null;
+  if (o.styles.includes('product') || o.withProduct) {
+    product = await findProduct(site.site, site.dir);
+    if (!product) {
+      if (o.withProduct || !o.allStyles) throw new Error(NO_PRODUCT);
+      o = { ...o, styles: o.styles.filter((s) => s !== 'product') };
+    }
+  }
   // What the styles need photographed: the phone tour (2) or first screen (1), the computer and the 3D phone.
-  const need = { phone: o.styles.some((s) => s === 'combined' || s === 'phone' || s === 'device') ? 2 : o.styles.includes('kinetic') ? 1 : 0, desktop: o.styles.includes('camera'), device: o.styles.includes('device') };
+  const need = { phone: o.styles.some((s) => s === 'combined' || s === 'phone' || s === 'device') ? 2 : o.styles.includes('kinetic') || o.styles.includes('product') ? 1 : 0, desktop: o.styles.includes('camera') || o.styles.includes('laptop'), device: o.styles.includes('device'), laptop: o.styles.includes('laptop') };
   let meta = null;
   if (!o.fresh) {
     try { meta = JSON.parse(await readFile(join(capDir, 'meta.json'), 'utf8')); } catch { meta = null; }
   }
-  const capture = captureDecision(meta, key, need, (dev, file) => {
+  const hasFile = (dev, file) => {
     if (basename(file) !== file) return false;
     try { return statSync(join(capDir, dev, file)).isFile(); } catch { return false; }
-  });
+  };
+  const capture = captureDecision(meta, key, need, hasFile);
   const server = await serve({ '/site/': site.dir, '/capture/': capDir, '/src/': join(REPO, 'src'), '/vendor/': join(REPO, 'vendor'), '/device.html': join(REPO, 'device.html') });
   try {
     if (capture === 'all') meta = await photograph({ o, need, server, capDir, browserPath: browser.path, key, say });
@@ -175,16 +223,38 @@ async function prepare(o, say) {
       say('Using the photographs made earlier of this same export (--fresh makes them again).');
       if (meta.info.sample.length && !o.sample) throw refuseSample(meta.info.sample);
       if (capture === 'device') {
-        if (meta.tours.device) { delete meta.tours.device; await writeFile(join(capDir, 'meta.json'), JSON.stringify(meta)); }
+        const missing = Object.keys(MODELS).filter((m) => need[m] && captureDecision(meta, key, { ...need, device: false, laptop: false, [m]: true }, hasFile) === 'device');
+        for (const m of missing) delete meta.tours[m];
+        await writeFile(join(capDir, 'meta.json'), JSON.stringify(meta));
         const b = await launch(browser.path);
-        try { await photographDevice(b, { server, capDir, say }, meta); } finally { await b.close(); }
-        await keepPhotographs(capDir, meta);
+        try { for (const m of missing) { await MODELS[m](b, { server, capDir, say }, meta); await keepPhotographs(capDir, meta); } } finally { await b.close(); }
       }
     }
     for (const p of meta.problems.slice(0, 6)) say(`  Note, the site in the browser: ${p}`);
-    const sample = meta.info.sample.length > 0, url = shownUrl(site.site.url);
+    let productSample = false;
+    if (product) {
+      const lang = meta.info.look.lang;
+      if (lang && lang !== site.site.lang) product = (await findProduct(site.site, site.dir, lang)) || product;
+      // The chapters' words are below the first screen, so the page's own check may not have read them.
+      const parts = sampleParts([{ name: 'the product film\'s chapters', text: [product.label, ...product.chapters.flatMap((c) => [c.title, c.body])].join(' ') }]);
+      if (parts.length && !o.sample) {
+        if (o.withProduct || !o.allStyles) throw refuseSample(parts);
+        say('Leaving out the product style: its chapters still have sample copy (--sample includes it).');
+        o = { ...o, styles: o.styles.filter((s) => s !== 'product') }; product = null;
+      } else {
+        productSample = parts.length > 0;
+        say(`Product film: ${product.film.frames} frames, ${product.chapters.length || product.film.chapters.length} chapters`);
+        product = { ...product, bounds: await productBounds({ product, server, capDir, browserPath: browser.path }) };
+      }
+    }
+    const sample = meta.info.sample.length > 0 || productSample, url = shownUrl(site.site.url);
     const hooks = hookLines({ look: meta.info.look, sections: meta.info.device.sections, title: meta.info.title }, o.hooks);
-    const videos = videoList({ site: site.name, styles: o.styles, formats: o.formats, hooks, info: meta.info, tours: meta.tours, sample, assets: server.url, url });
+    const common = { site: site.name, formats: o.formats, hooks, info: meta.info, tours: meta.tours, sample, assets: server.url, url };
+    const videos = o.styles.flatMap((style) => {
+      const withIt = !!product && (style === 'product' || !!o.withProduct);
+      // Without a product scene, a video is marked as sample only for what it shows.
+      return videoList({ ...common, styles: [style], product: withIt ? product : null, sample: withIt ? sample : meta.info.sample.length > 0 });
+    });
     return { site, browser, meta, server, sample, url, videos };
   } catch (e) {
     await server.close();
@@ -215,6 +285,8 @@ export async function makeVideos(o, say = (...a) => console.log(...a)) {
     await mkdir(outDir, { recursive: true });
     const made = [];
     const renderer = await openRenderer(browser.path);
+    const outputs = o.outputs || ['mp4'];
+    let encoder = null, encoderPage = null;
     try {
       for (const { name: base, style, format, props } of videos) {
         const comp = await composition(serveUrl, props, browser.path, renderer);
@@ -233,14 +305,37 @@ export async function makeVideos(o, say = (...a) => console.log(...a)) {
           made.push({ name: base, ...video });
           continue;
         }
-        say(`Rendering ${base}.mp4: ${seconds.toFixed(1)} s, ${video.width} x ${video.height}`);
-        const out = join(outDir, `${base}.mp4`), cover = join(outDir, `${base}.png`), t0 = Date.now();
-        await renderVideo({ serveUrl, comp, props, out, browserExecutable: browser.path, renderer, concurrency: o.concurrency, scale: o.scale, onProgress: ((m) => (p) => m(p, 1))(meter(say, 'frames')) });
+        const cover = join(outDir, `${base}.png`);
+        const job = { serveUrl, comp, props, browserExecutable: browser.path, renderer, concurrency: o.concurrency };
+        const progress = () => ((m) => (p) => m(Math.min(1, p), 1))(meter(say, 'frames'));
+        const files = [];
+        for (const kind of outputs) {
+          const file = `${base}.${kind}`, out = join(outDir, file), t0 = Date.now();
+          if (kind === 'mp4') {
+            say(`Rendering ${file}: ${seconds.toFixed(1)} s, ${video.width} x ${video.height}`);
+            await renderVideo({ ...job, out, scale: o.scale, onProgress: progress() });
+            files.push({ kind, file, width: video.width, height: video.height, fps: FPS, bytes: (await stat(out)).size });
+          } else {
+            const scale = animScale(kind, comp.width, comp.height, o.scale), width = Math.round(comp.width * scale), height = Math.round(comp.height * scale);
+            say(`Rendering ${file}: ${seconds.toFixed(1)} s, ${width} x ${height}`);
+            if (kind === 'gif') await renderGif({ ...job, out, scale, onProgress: progress() });
+            else {
+              if (!encoder) { encoder = await launch(browser.path); encoderPage = await encoder.newPage(); }
+              await renderWebp({ ...job, out, scale, page: encoderPage, onProgress: progress() });
+            }
+            const bytes = (await stat(out)).size;
+            files.push({ kind, file, width, height, fps: FPS / ANIM.every, bytes });
+            if (bytes > ANIM.warnBytes[kind]) say(`  Note: ${file} is ${(bytes / 2 ** 20).toFixed(1)} MB, heavy for a message. Fewer stops (--max-stops) or a shorter rest (--seconds) make it lighter.`);
+          }
+          say(`  rendered in ${took(t0)}`);
+        }
         await renderCover({ serveUrl, comp, props, out: cover, frame: coverFrame(props), browserExecutable: browser.path, renderer, scale: o.scale });
-        say(`  rendered in ${took(t0)}`);
-        made.push({ name: base, file: `${base}.mp4`, cover: `${base}.png`, ...video, bytes: (await stat(out)).size });
+        const [main] = files;
+        made.push({ name: base, file: main.file, cover: `${base}.png`, ...video, width: main.width, height: main.height, fps: main.fps, bytes: main.bytes,
+          ...(outputs.some((k) => k !== 'mp4') ? { files } : {}) });
       }
     } finally {
+      if (encoder) await encoder.close();
       await renderer.close({ silent: true }).catch(() => {});
     }
     const info = meta.info;
@@ -254,7 +349,7 @@ export async function makeVideos(o, say = (...a) => console.log(...a)) {
       say('Nothing was rendered as video: run again without --preview to make them.');
     } else {
       say(`\nDone: ${made.length} video${made.length === 1 ? '' : 's'} in ${outDir}`);
-      for (const v of made) say(`  ${v.file}  ${v.seconds} s, ${v.width} x ${v.height}, ${(v.bytes / 2 ** 20).toFixed(1)} MB`);
+      for (const v of made) for (const f of v.files || [v]) say(`  ${f.file}  ${v.seconds} s, ${f.width} x ${f.height}, ${(f.bytes / 2 ** 20).toFixed(1)} MB`);
     }
     remind(say, sample);
     return summary;

@@ -22,7 +22,7 @@ const run = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = join(HERE, '..'), REPO = join(ROOT, '..', '..');
 const skip = process.env.FORM_VIDEO_E2E !== '1' && 'set FORM_VIDEO_E2E=1 to run (several minutes, after npm ci)';
 const SCALE = 0.25, NAME = 'form-video-e2e';
-let tmp = '', zip = '', summary = null, preview = null, refused = null;
+let tmp = '', zip = '', small = '', summary = null, preview = null, refused = null;
 const said = [];
 
 /** ffprobe or ffmpeg from Remotion's compositor, through Remotion's command line. */
@@ -82,6 +82,17 @@ before(async () => {
     await page.waitForFunction("document.querySelector('#cx-site')?.getAttribute('dir') === 'rtl'", null, { timeout: 30000 });
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 300000 }), page.locator('#cx-export').click()]);
     await dl.saveAs(zip);
+    // A smaller site with a product film, for the styles of v0.27.
+    await page.evaluate(() => {
+      for (const s of [...studioComposer.site.sections]) if (!['header', 'story', 'cta', 'footer'].includes(s.type)) studioComposer.remove(s.uid);
+      const story = studioComposer.site.sections.find((s) => s.type === 'story');
+      story.params = { ...story.params, film: 'cylinder' };
+      story.copy.he = { ...story.copy.he, chapters: ['ראשון', 'שני', 'שלישי'].map((title) => ({ title, body: 'טקסט לדוגמה' })) };
+      studioComposer.rebuildPreview();
+    });
+    small = join(tmp, `${NAME}-small.zip`);
+    const [dl2] = await Promise.all([page.waitForEvent('download', { timeout: 300000 }), page.locator('#cx-export').click()]);
+    await dl2.saveAs(small);
   } finally {
     await browser.close();
     await srv.close();
@@ -99,7 +110,7 @@ before(async () => {
 
 after(async () => {
   if (tmp) await rm(tmp, { recursive: true, force: true });
-  if (!skip) for (const d of [join(ROOT, '.work', NAME), join(ROOT, 'out', NAME)]) await rm(d, { recursive: true, force: true });
+  if (!skip) for (const d of [join(ROOT, '.work', NAME), join(ROOT, '.work', `${NAME}-small`), join(ROOT, 'out', NAME)]) await rm(d, { recursive: true, force: true });
 });
 
 test('a site with sample copy is refused without --sample, and says what to do', { skip }, () => {
@@ -282,4 +293,57 @@ test('Remotion\'s Studio: this computer only, the videos by style, and its Rende
   assert.match((await readFile(file)).subarray(0, 200000).toString('latin1'), /crf=18\.0/, 'encoded at CRF 18');
   for (const t of [0.05, frames / 60]) assert.ok(await labelShare(file, '9x16', 1, t) > 0.3, `the sample label at ${t} s`);
   assert.match(await readFile(join(ROOT, 'out', NAME, 'post.txt'), 'utf8'), /לדוגמה/);
+});
+
+test('v0.27: the product film and the 3D laptop, as GIF and animated WebP', { skip, timeout: 20 * 60000 }, async () => {
+  const { makeVideos } = await import('../make.mjs');
+  const { chromium } = await import('playwright-core');
+  const { findBrowser, BROWSER_ARGS } = await import('../lib/browser.mjs');
+  await assert.rejects(makeVideos({ ...parseCli([zip, '--style', 'product', '--sample']), out: join(tmp, 'none') }, () => {}), /no product film/);
+  const out = join(tmp, 'small'), log = [];
+  const args = [small, '--style', 'product,laptop', '--formats', '4x5', '--sample', '--seconds', '1.2', '--max-stops', '1', '--scale', String(SCALE), '--output', 'gif,webp'];
+  const made = await makeVideos({ ...parseCli(args), out }, (m) => log.push(m));
+  assert.deepEqual(made.problems, []);
+  assert.ok(log.some((m) => /Product film: \d+ frames, 3 chapters/.test(m)), log.join('\n'));
+  assert.deepEqual(made.videos.map((v) => v.style), ['product', 'laptop']);
+  const browser = await chromium.launch({ executablePath: findBrowser().path, args: BROWSER_ARGS });
+  const srv = await serve({ '/': out });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${srv.url}video.json`);
+    for (const v of made.videos) {
+      assert.deepEqual(v.files.map((f) => [f.kind, f.fps, f.width, f.height]), [['gif', 15, 270, 338], ['webp', 15, 270, 338]]);
+      for (const f of v.files) {
+        // The browser decodes each: its length, that it loops, and that its middle is not blank.
+        const r = await page.evaluate(async ([file, kind]) => {
+          const dec = new ImageDecoder({ data: await (await fetch(file)).arrayBuffer(), type: `image/${kind}` });
+          await dec.tracks.ready; await dec.completed;
+          const t = dec.tracks.selectedTrack; let us = 0, spread = 0, size = [];
+          for (let i = 0; i < t.frameCount; i++) {
+            const { image } = await dec.decode({ frameIndex: i });
+            us += image.duration;
+            if (i === Math.floor(t.frameCount * 0.6)) {
+              size = [image.displayWidth, image.displayHeight];
+              const g = new OffscreenCanvas(...size).getContext('2d'); g.drawImage(image, 0, 0);
+              const d = g.getImageData(0, 0, ...size).data; let lo = 255, hi = 0;
+              for (let k = 0; k < d.length; k += 16) { lo = Math.min(lo, d[k + 1]); hi = Math.max(hi, d[k + 1]); }
+              spread = hi - lo;
+            }
+            image.close();
+          }
+          return { seconds: us / 1e6, loops: t.repetitionCount === Infinity, spread, size };
+        }, [f.file, f.kind]);
+        assert.ok(Math.abs(r.seconds - v.seconds) < 0.2, `${f.file}: ${r.seconds} s of ${v.seconds}`);
+        assert.ok(r.loops && r.spread > 80, `${f.file}: ${JSON.stringify(r)}`);
+        assert.ok(Math.abs(r.size[0] - f.width) <= 1 && Math.abs(r.size[1] - f.height) <= 1, `${f.file}: ${r.size}`);
+      }
+    }
+  } finally { await browser.close(); await srv.close(); }
+  const meta = JSON.parse(await readFile(join(ROOT, '.work', `${NAME}-small`, 'capture', 'meta.json'), 'utf8'));
+  assert.equal(meta.tours.laptop.opening.length, 36);
+  assert.equal(meta.tours.laptop.files.length, meta.tours.desktop.files.length);
+  // A second run photographs nothing again.
+  const again = [];
+  await makeVideos({ ...parseCli([...args, '--preview', '--with-product']), out: join(tmp, 'small2') }, (m) => again.push(m));
+  assert.ok(again.some((m) => /Using the photographs made earlier/.test(m)) && !again.some((m) => /Photographing/.test(m)), again.join('\n'));
 });

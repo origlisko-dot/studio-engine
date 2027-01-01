@@ -3,7 +3,7 @@
 // Explorer, Finder and unzip open:
 //   form-project.json   {format: 'form-project', version: 1, app, saved, site, images[]}
 //   assets/…            the photos, named as in an exported site (imageref.js): <id>.<ext> and <id>-800.<ext>
-//   assets/films/film-…/  the films made in the film studio that the site uses (D-070)
+//   assets/films/film-…/  the films made in the film studio that the site uses (D-070), with their settings and model (D-073)
 //   README.txt          what the file is and how to open it, in English and Hebrew
 // Opening also takes an exported site (its site.json and assets/) or a site.json on its own. The site inside
 // is checked as a share link is (validateSite) and each photo as images.js checks one. Nothing in the file is
@@ -79,7 +79,7 @@ export async function buildProject(site, { version = '', date = new Date() } = {
   let films = 0, filmsMissing = 0;
   for (const id of ownFilmsIn(allSections(site))) {
     const rec = await getFilm(id);
-    if (rec) { files.push(...await filmEntries(rec)); films++; } else filmsMissing++;
+    if (rec) { files.push(...await filmEntries(rec, { withSource: true })); films++; } else filmsMissing++;
   }
   const manifest = { format: 'form-project', version: 1, app: version, saved: date.toISOString(), site, images };
   const data = zipFiles([{ name: PROJECT_JSON, data: JSON.stringify(manifest, null, 2) }, ...files, { name: 'README.txt', data: readme(site, images.length, version, date) }], date);

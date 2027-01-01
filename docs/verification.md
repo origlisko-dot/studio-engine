@@ -1,5 +1,27 @@
 # Verification
 
+## v0.27 (branch `cursor/v0.27-four-features-1607`): D-071 to D-074
+
+Run on 1 Jan 2027 on Linux, Chrome 157 via `CHROMIUM_PATH` with SwiftShader, Node 22.
+
+| Run | Result |
+|---|---|
+| `python3 tests/smoke.py`, the whole suite | **922/922**, in 1177 s, while other renders shared the machine. New: `filmedit` (light per chapter and its blend in rendered frames, editing, replacing and saving a copy, continuing after a reload from the kept frames, discarding, films without settings, an open composer refreshing) and `laptop` (framing, screen colours, the lid, reduced motion, the flat fallback, the composer section, export, Hebrew at 390 px) |
+| `node --test "test/*.test.mjs"` in `tools/video` | **93/93** |
+| `FORM_VIDEO_E2E=1 node --test --test-name-pattern=v0.27 test/e2e.test.mjs` | Passed. A site without a film is refused; `product` and `laptop` were made as GIF and WebP and decoded in the browser for length, looping, size and content; a second run with `--with-product` photographed nothing. The earlier end-to-end tests ran in that command's setup only; CI runs them |
+| `--style product --output gif,webp`, 17.8 s | 1x1: GIF 400 × 400, 1.7 MB; WebP 600 × 600, 0.8 MB. 9x16: GIF 400 × 711, 2.3 MB; WebP 600 × 1067, 1.1 MB |
+| `--style laptop`, three stops, software GL | 357 photographs of the laptop in 3 min 45 s. 16x9, 16.9 s: GIF 711 × 400, 5.2 MB; WebP at 960 × 540, 2.2 MB |
+| Looked at | `product` in 9x16, 16x9 and 1x1; `laptop` in four formats and its opening; the studio in Hebrew on desktop and at 390 px; the laptop section below and beside its text, on a phone and flat |
+
+### Found and fixed
+- Framing the product on all chapters at once left it small; each chapter now has its own framing.
+- The drifting backdrop made GIFs heavy; moving pictures hold it still.
+- Continuing a render with fewer chapters than the page showed threw an error.
+
+### Not verified (v0.27)
+- The files in real messaging apps; real graphics cards and phones; Safari and Firefox; a full disk; English videos of the new styles were checked by unit tests of their layout only.
+
+
 ## v0.26 (branch `cursor/film-studio-v0.26-1607`): the film studio (D-070)
 
 Run on 31 Dec 2026 on Linux, Chrome 157 via `CHROMIUM_PATH` with SwiftShader.

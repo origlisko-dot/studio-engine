@@ -18,9 +18,9 @@ export function useFonts(fonts) {
   }, [handle]);
 }
 
-/** The site's background with two soft lights in its accent colour, drifting slowly. */
-export const Backdrop = ({ look, W, H }) => {
-  const frame = useCurrentFrame(), t = frame / 30;
+/** The site's background with two soft lights in its accent colour, drifting slowly (`still`: held, D-072). */
+export const Backdrop = ({ look, W, H, still = false }) => {
+  const frame = useCurrentFrame(), t = still ? 0 : frame / 30;
   const big = Math.max(W, H);
   return (
     <AbsoluteFill style={{ background: look.bg, overflow: 'hidden' }}>

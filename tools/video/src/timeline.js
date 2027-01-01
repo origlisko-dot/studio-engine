@@ -2,7 +2,11 @@
 // the tool reports and what the video shows agree. Every length is in frames at FPS.
 
 export const FPS = 30;
-export const STYLES = ['combined', 'phone', 'camera', 'kinetic', 'device'];
+export const STYLES = ['combined', 'phone', 'camera', 'kinetic', 'device', 'laptop', 'product'];
+/** Styles that open with a line of the site. */
+export const WITH_HOOK = ['combined', 'kinetic', 'device', 'laptop', 'product'];
+/** Styles whose tour is on a 3D device (D-068, D-074). */
+export const ON_DEVICE = ['device', 'laptop'];
 export const END = 96; // the closing card
 export const CROSSFADE = 10; // where the tour jumps between parts of the page far apart
 export const EXIT = 14; // the phone or the page leaves while the closing card arrives
@@ -17,6 +21,7 @@ export const hookFrames = (text) => Math.min(132, Math.max(90, 46 + wordsOf(text
 export function scenes(props) {
   const list = [];
   if (props.hook) list.push({ kind: 'hook', frames: hookFrames(props.hook.text) });
+  if (props.product) list.push({ kind: 'product', frames: Math.max(1, props.product.map.length) });
   if (props.tour) list.push({ kind: 'tour', frames: Math.max(1, props.tour.frames.length) });
   list.push({ kind: 'end', frames: END });
   let from = 0;

@@ -183,10 +183,10 @@ export async function shootTour(session, plan, dir, { onFrame = () => {} } = {})
  * which mounts form/device3d and draws on demand: no clock, nothing animates by itself). A frame the same as
  * the one before is not written again.
  */
-export async function shootDevice(browser, pageUrl, yaw, screens, dir, { onFrame = () => {} } = {}) {
+export async function shootDevice(browser, pageUrl, yaw, screens, dir, { onFrame = () => {}, shot: size = DEVICE_SHOT, query = '' } = {}) {
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
-  const ctx = await browser.newContext({ viewport: { width: DEVICE_SHOT.w, height: DEVICE_SHOT.h }, deviceScaleFactor: 1, serviceWorkers: 'block' });
+  const ctx = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 1, serviceWorkers: 'block' });
   const problems = [], origin = new URL(pageUrl).origin;
   try {
     await ctx.route('**/*', (route) => {
@@ -198,7 +198,7 @@ export async function shootDevice(browser, pageUrl, yaw, screens, dir, { onFrame
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
     page.on('requestfailed', (r) => { const f = (r.failure() || {}).errorText || ''; if (!f.includes('ERR_ABORTED')) problems.push(`request failed: ${r.url()} (${f})`); });
     page.on('response', (r) => { if (r.status() >= 400) problems.push(`HTTP ${r.status()}: ${r.url()}`); });
-    await page.goto(`${pageUrl}?fill=${DEVICE_SHOT.fill}`, { waitUntil: 'load', timeout: 120000 });
+    await page.goto(`${pageUrl}?fill=${size.fill}${query}`, { waitUntil: 'load', timeout: 120000 });
     await page.waitForFunction("document.documentElement.dataset.ready === 'true' && window.__formDevice", null, { timeout: 120000 });
     const files = [];
     let last = null, lastName = '';

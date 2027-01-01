@@ -2,13 +2,13 @@
 // are real images in a flat phone first; the 3D phone (form/device3d) takes its place once it has drawn, and
 // the flat phone comes back if it fails. Visitors change screens with numbered buttons, and, where the section
 // asks for it and motion is welcome, by scrolling: the phone then stays in view while each stretch of the
-// scroll shows the next screen.
+// scroll shows the next screen. The 3D laptop section (v0.27, D-074) is this same section with another device.
 import { createScope, h, motion } from '../core.js';
 import { scrollParent } from '../core/timeline.js';
 
 const UI = {
-  en: { screens: 'Screens', screen: 'Screen {n} of {total}', view3d: 'View in 3D', phone: 'Phone' },
-  he: { screens: 'מסכים', screen: 'מסך {n} מתוך {total}', view3d: 'תצוגה בתלת-ממד', phone: 'טלפון' },
+  en: { screens: 'Screens', screen: 'Screen {n} of {total}', view3d: 'View in 3D', phone: 'Phone', laptop: 'Laptop' },
+  he: { screens: 'מסכים', screen: 'מסך {n} מתוך {total}', view3d: 'תצוגה בתלת-ממד', phone: 'טלפון', laptop: 'מחשב נייד' },
 };
 const STEP = 0.6; // of the viewport's height: the scroll each further screen takes
 const FADE_MS = 450;
@@ -27,13 +27,14 @@ export const screenAt = (progress, n) => Math.max(0, Math.min(n - 1, Math.floor(
  */
 export function phoneSection(el, o) {
   const { choices, screens, opts } = o, ui = UI[o.lang === 'he' ? 'he' : 'en'], n = screens.length;
+  const kind = o.device === 'laptop' ? 'laptop' : 'phone';
   const scope = createScope();
   const name = (i) => fill(ui.screen, { n: i + 1, total: n });
-  const describe = (i) => screens[i].alt || (n > 1 ? name(i) : o.heading() || ui.phone);
+  const describe = (i) => screens[i].alt || (n > 1 ? name(i) : o.heading() || ui[kind]);
   if (o.hero) el.dataset.hero = '';
 
   const text = h('div', { class: 'cx-phone__text' }, ...o.words());
-  const grid = h('div', { class: 'cx-phone', 'data-side': choices.side }, text);
+  const grid = h('div', { class: 'cx-phone', 'data-side': choices.side, 'data-device': kind === 'laptop' ? kind : false }, text);
   const api = { el: grid, mount: null, canMount: false, attach() {}, failed() {}, patch() {}, destroy: () => scope.dispose() };
 
   // Without scripts every screenshot is there to read, one beside the other.
@@ -195,7 +196,7 @@ export function phoneSection(el, o) {
     if (hd) hd.destroy();
   }
   api.mount = mount; api.canMount = !!mount;
-  api.first = () => loaded.then(() => ({ screen: urls[cur] || '', label: n ? describe(cur) : o.heading() || ui.phone, ok: !n || !!urls[cur] }));
+  api.first = () => loaded.then(() => ({ screen: urls[cur] || '', label: n ? describe(cur) : o.heading() || ui[kind], ok: !n || !!urls[cur] }));
   api.attach = (hd) => {
     handle = hd; paint();
     const check = () => {
@@ -236,7 +237,7 @@ export function phoneSection(el, o) {
       if (caps[i]) caps[i].textContent = s.caption;
     });
     anyCap();
-    if (n) paint(); else if (handle) handle.setLabel(o.heading() || ui.phone);
+    if (n) paint(); else if (handle) handle.setLabel(o.heading() || ui[kind]);
     if (nav) layout();
   };
   if (n) paint();

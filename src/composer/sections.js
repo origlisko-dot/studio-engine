@@ -64,14 +64,21 @@ export const PHONE_CHOICES = [
   { name: 'lighting', group: 'look', label: ['Lighting', 'תאורה'], values: { softbox: ['Softbox', 'סופטבוקס'], gallery: ['Gallery', 'גלריה'], threepoint: ['Three-point', 'שלוש נקודות'], rim: ['Rim light', 'אור קצה'], noir: ['Noir', 'נואר'], sunset: ['Sunset', 'שקיעה'], room: ['Room', 'חדר'] } },
   { name: 'camera', group: 'look', label: ['Camera angle', 'זווית מצלמה'], values: { threequarter: ['Slightly from the side', 'מעט מהצד'], front: ['Front', 'חזית'], hero: ['Further from the side', 'יותר מהצד'], high: ['From above', 'מלמעלה'] } },
 ];
+// v0.27 (D-074): the 3D laptop section has the same choices, and can also stand large below its text.
+export const LAPTOP_CHOICES = PHONE_CHOICES.map((ch) => (ch.name !== 'side' ? ch : { ...ch, label: ['Where the laptop stands', 'איפה המחשב'],
+  values: { below: ['Below the text, large', 'מתחת לטקסט, בגדול'], ...ch.values } }));
 export const PHONE_STEEL = '#b9bcc0';
-/** A phone section's choices, checked: an unknown value is the default. */
-export function phoneChoices(p) {
+/** Whether a section type shows screenshots on a 3D device: the phone or the laptop. */
+export const isDeviceType = (type) => type === 'phone' || type === 'laptop';
+export const deviceChoices = (type) => (type === 'laptop' ? LAPTOP_CHOICES : PHONE_CHOICES);
+/** A phone or laptop section's choices, checked: an unknown value is the default. */
+export function phoneChoices(p, type = 'phone') {
   const o = p && typeof p === 'object' ? p : {};
   const out = {};
-  for (const ch of PHONE_CHOICES) out[ch.name] = typeof o[ch.name] === 'string' && Object.prototype.hasOwnProperty.call(ch.values, o[ch.name]) ? o[ch.name] : Object.keys(ch.values)[0];
+  for (const ch of deviceChoices(type)) out[ch.name] = typeof o[ch.name] === 'string' && Object.prototype.hasOwnProperty.call(ch.values, o[ch.name]) ? o[ch.name] : Object.keys(ch.values)[0];
   out.color = typeof o.color === 'string' && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '';
   out.autoRotate = o.autoRotate !== false;
+  if (type === 'laptop') out.open = o.open !== false;
   return out;
 }
 /** A phone section's screenshots as written, at most PHONE_MAX: [{image, alt, caption}]. The image is not checked here. */
@@ -184,6 +191,26 @@ export const SECTION_TYPES = {
         transparent: true, contactShadow: false, enableZoom: false, fill: 0.9, engine: 'three',
         label: (phoneScreens(c).find((s) => s.image) || {}).alt || (typeof c.heading === 'string' && c.heading) || (lang === 'he' ? 'טלפון' : 'Phone'),
         ...(lang === 'he' ? { ui: PHONE_UI_HE } : {}) };
+    },
+  },
+  // v0.27 (D-074): the same section with a 3D laptop for screenshots taken on a computer.
+  laptop: {
+    type: 'laptop', label: '3D laptop', labelHe: 'מחשב נייד בתלת-ממד', component: 'device3d',
+    copy: [
+      { name: 'eyebrow', kind: 'text', label: 'Eyebrow (optional)' },
+      { name: 'heading', kind: 'text', label: 'Heading' },
+      { name: 'body', kind: 'textarea', label: 'Text (optional)' },
+      { name: 'screens', kind: 'json', label: 'Screenshots' },
+      { name: 'button', kind: 'text', label: 'Button (optional)' },
+      { name: 'href', kind: 'text', label: 'Button link (a page such as contact.html, tel:…, https://…)' },
+    ],
+    copyParams: ['label', 'ui', 'screen'],
+    toParams: (c, p, lang) => {
+      const o = phoneChoices(p, 'laptop'), left = (o.side === 'start') !== (lang === 'he');
+      return { device: 'laptop', open: o.open, color: o.color, lighting: o.lighting, camera: o.camera, autoRotate: o.autoRotate, mirror: left, rotateSpeed: 0.00008, sway: 8,
+        transparent: true, contactShadow: false, enableZoom: false, fill: 0.96, engine: 'three',
+        label: (phoneScreens(c).find((s) => s.image) || {}).alt || (typeof c.heading === 'string' && c.heading) || (lang === 'he' ? 'מחשב נייד' : 'Laptop'),
+        ...(lang === 'he' ? { ui: { ...PHONE_UI_HE, loading: 'טוען את המחשב בתלת-ממד…' } } : {}) };
     },
   },
   statement: {
@@ -358,9 +385,11 @@ const LISTS = {
     item: [sub('image', 'image', 'Screenshot', 'צילום מסך'), sub('alt', 'text', 'What the screen shows (required)', 'מה רואים במסך (חובה)'), sub('caption', 'text', 'Caption (optional)', 'כיתוב (רשות)')] },
   'access.adjustments': { label: 'Adjustments made (keep only what is true for this site)', labelHe: 'התאמות שבוצעו (השאירו רק מה שנכון לאתר הזה)', max: 30, itemKind: 'text', multiline: true, itemLabel: 'Sentence', itemLabelHe: 'משפט' },
 };
+LISTS['laptop.screens'] = { ...LISTS['phone.screens'], label: 'Screenshots (up to 5; 1440 × 900 fits exactly)', labelHe: 'צילומי מסך (עד 5; יחס של 1440 × 900 מתאים בדיוק)',
+  item: LISTS['phone.screens'].item.map((x) => ({ ...x })) };
 for (const def of Object.values(SECTION_TYPES)) {
   for (const f of def.copy) {
-    const he = FIELD_HE[`${def.type}.${f.name}`] || FIELD_HE[f.name];
+    const he = FIELD_HE[`${def.type === 'laptop' ? 'phone' : def.type}.${f.name}`] || FIELD_HE[f.name];
     if (he && !f.labelHe) f.labelHe = he;
     const list = LISTS[`${def.type}.${f.name}`];
     if (list) Object.assign(f, { kind: 'list' }, list);
@@ -370,7 +399,7 @@ for (const def of Object.values(SECTION_TYPES)) {
 /** The page openings: each gives its page the h1, so a page that has one shows no page heading (D-040, D-051). */
 export const HERO_TYPES = ['hero3d', 'heroimage'];
 /** Whether a section is its page's opening: one of HERO_TYPES, or a 3D phone used as one (D-069). */
-export const isHero = (sec) => !!sec && (HERO_TYPES.includes(sec.type) || (sec.type === 'phone' && phoneChoices(sec.params).role === 'hero'));
-export const SECTION_ORDER = ['header', 'hero3d', 'heroimage', 'statement', 'text', 'image', 'gallery', 'story', 'configurator', 'phone', 'features', 'specs', 'quote', 'faq', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
+export const isHero = (sec) => !!sec && (HERO_TYPES.includes(sec.type) || (isDeviceType(sec.type) && phoneChoices(sec.params, sec.type).role === 'hero'));
+export const SECTION_ORDER = ['header', 'hero3d', 'heroimage', 'statement', 'text', 'image', 'gallery', 'story', 'configurator', 'phone', 'laptop', 'features', 'specs', 'quote', 'faq', 'compare', 'counter', 'marquee', 'cta', 'contact', 'form', 'access', 'footer'];
 // Every page shares the home page's header and footer, so other pages cannot add their own (D-040).
 export const PAGE_SECTION_ORDER = SECTION_ORDER.filter((t) => t !== 'header' && t !== 'footer');

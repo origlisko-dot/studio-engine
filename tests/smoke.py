@@ -1,4 +1,4 @@
-"""Studio Engine v0.26 browser tests.
+"""Studio Engine v0.27 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -531,6 +531,7 @@ def test_lifecycle(browser):
         ('studio3d', {'engine': 'basic'}, 'studio3d/basic'),
         ('studio3d', {'finalRender': True, 'samples': 8, 'shape': 'bottle', 'material': 'glass', 'quality': 'high'}, 'studio3d/final+glass'),
         ('device3d', {'screen': SCREEN_PNG, 'autoRotate': False, 'quality': 'low'}, 'device3d/screen'),
+        ('device3d', {'device': 'laptop', 'quality': 'low'}, 'device3d/laptop'),
         ('webgl', {'engine': 'auto'}, 'webgl/auto(studio3d)'),
     ]
     for key, params, label in variants:
@@ -6200,15 +6201,15 @@ def test_film_studio(browser):
     page.locator('#fs-set-wide').click()
     check('film studio: the preview switches to the phone\'s tall shape', tb['height'] > tb['width'] * 1.6, str(tb))
 
-    # Stop keeps nothing; a whole render keeps both shapes.
+    # Stop keeps no film (its frames wait to be continued, D-073); a whole render keeps both shapes.
     count = "(async () => (await (await import('/src/composer/films.js')).listFilms()).length)()"
     page.evaluate("filmStudio.quality = { wide: [160, 90], tall: [90, 160], frames: 200, tier: 'low', samples: 1 }")
     page.locator('#fs-start').click()
     wait_js(page, "document.getElementById('fs-bar').value > 0", 30000)
     locked = page.evaluate("document.activeElement.id === 'fs-stop' && document.getElementById('fs-move').matches(':disabled')")
     page.locator('#fs-stop').click()
-    stopped = wait_js(page, "document.getElementById('status').textContent === 'Stopped. Nothing was kept.'", 20000)
-    check('film studio: while rendering the settings are locked; Stop keeps nothing', locked and stopped and page.evaluate(count) == 0)
+    stopped = wait_js(page, "document.getElementById('status').textContent.startsWith('Stopped.')", 20000)
+    check('film studio: while rendering the settings are locked; Stop keeps no film', locked and stopped and page.evaluate(count) == 0)
     page.evaluate("filmStudio.quality = { wide: [160, 90], tall: [90, 160], frames: 9, tier: 'low', samples: 2 }")
     page.locator('#fs-start').click()
     made = wait_js(page, "!!document.getElementById('fs-made') && document.querySelectorAll('.fs-film').length === 1", 90000)
@@ -6258,17 +6259,21 @@ def test_film_studio(browser):
       await F.deleteFilm(fid);
       const gone = await E.collectSite(site, { lang: 'en' }), out = JSON.parse(gone.find((f) => f.name === 'site.json').data);
       const back = await P.importProject(await P.readProject(file));
-      const restored = [back.films, back.filmsLost, back.site.sections[0].params.film === fid, Object.keys((await F.getFilm(fid)).frames).length];
+      const again2 = await F.getFilm(fid);
+      const restored = [back.films, back.filmsLost, back.site.sections[0].params.film === fid, Object.keys(again2.frames).length];
+      const source = [again2.recipe && again2.recipe.model, again2.recipe && again2.recipe.shots.length, again2.model && again2.model.size > 100];
       // Another film under the same id is never replaced.
       const r = await F.getFilm(fid); await F.saveFilm({ id: fid, name: 'Other', manifest: r.manifest, frames: { ...r.frames, 'wide/0003.webp': r.frames['tall/0003.webp'] } });
       const other = await P.importProject(await P.readProject(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], 'e.zip')));
       const moved = other.site.sections[0].params.film;
       const clash = [moved !== fid && /^film-/.test(moved), (await F.getFilm(fid)).name];
+      source.push('recipe' in (await F.getFilm(moved)));
       let bad = 0; for (const read of [() => null, (n) => (n === 'film.json' ? new TextEncoder().encode(JSON.stringify(r.manifest)) : new Uint8Array(40))]) { try { await F.importFilm('film-aaaaaaaaaa', read); } catch { bad++; } }
       await F.deleteFilm(moved); await F.deleteFilm(fid);
       await P.importProject(await P.readProject(file));
-      return { built: built.films, same, gone: ['film' in out.sections[0].params, gone.some((f) => f.name.includes(fid))], restored, clash, bad }; })([%s, %s])""" % (json.dumps(fid), json.dumps(base64.b64encode(zbytes).decode())))
+      return { built: built.films, source, same, gone: ['film' in out.sections[0].params, gone.some((f) => f.name.includes(fid))], restored, clash, bad }; })([%s, %s])""" % (json.dumps(fid), json.dumps(base64.b64encode(zbytes).decode())))
     check('film studio: a project file carries the film and brings it back; opening it twice keeps one copy', trip['built'] == 1 and trip['same'] == [True, 1] and trip['restored'] == [1, 0, True, 18], str(trip))
+    check('film studio: a project file carries the settings and the model a film was made from; an exported site does not', trip['source'] == ['Red cube.glb', 3, True, False], str(trip['source']))
     check('film studio: a film from an exported site comes back too, under a new id when another film has its id; broken films are refused', trip['clash'] == [True, 'Other'] and trip['bad'] == 2, str(trip))
     check('film studio: a film that is not in this browser is left out of the export, and the story keeps its live view', trip['gone'] == [False, False], str(trip))
     page.evaluate("(() => { studioComposer.site.sections[0].params.film = 'film-zzzzzzzzzz'; studioComposer.rebuildPreview(); studioComposer.select(studioComposer.site.sections[0].uid); })()")
@@ -6315,6 +6320,277 @@ def test_film_studio(browser):
     sctx.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_film_edit(browser):
+    """v0.27: light per chapter, continuing a stopped render, and editing a kept film (D-073)."""
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    answers = []
+    page.on('dialog', lambda d: (answers.append(d.message), d.accept()))
+    open_page(page, 'films.html?chapters=2')
+    Q = "filmStudio.quality = { wide: [160, 90], tall: [90, 160], frames: 9, tier: 'low', samples: 2 }"
+    page.evaluate(Q)
+    films = "(async () => (await (await import('/src/composer/films.js')).listFilms()).map((r) => ({ id: r.id, name: r.name, made: r.made, recipe: r.recipe, model: r.model ? r.model.size : 0 })))()"
+    draft = "(async () => { const d = await (await import('/src/filmstudio/draft.js')).readDraft(); return d ? d.frames.size : 0; })()"
+
+    plan = page.evaluate("""(async () => { const P = await import('/src/filmstudio/plan.js');
+      const s = [P.cleanShot({ az: 0 }), P.cleanShot({ az: 90, light: 'sunset', gain: 1.6 })];
+      const r = { v: 1, shape: 'vase', model: '', material: 'clay', color: '#112233', lighting: 'rim', move: 'turn', quality: 'draft', shots: s };
+      const odd = P.cleanRecipe({ ...r, shape: 'x', material: '', color: 'red', lighting: 'x', move: 'toString', quality: '__proto__', shots: [{ light: 'x', gain: 99 }, null] });
+      return { a: P.lightAt(s, 0, 'rim'), m: P.lightAt(s, 0.5, 'rim'), b: P.lightAt(s, 1, 'rim'), same: P.lightAt([s[0], s[0]], 0.5, 'rim').x,
+        kept: P.keepLight(P.moveShots('turn', 3), s).map((x) => x.light), round: JSON.stringify(P.cleanRecipe(JSON.parse(JSON.stringify(P.cleanRecipe(r))))) === JSON.stringify(r),
+        odd: [odd.shape, odd.material, odd.color, odd.lighting, odd.move, odd.quality, odd.shots[0].light, odd.shots[0].gain],
+        none: [P.cleanRecipe(null), P.cleanRecipe({ ...r, v: 2 }), P.cleanRecipe({ ...r, shots: [s[0]] })],
+        key: [P.recipeKey(r, P.QUALITIES.draft) === P.recipeKey({ ...r, move: 'custom' }, P.QUALITIES.draft), P.recipeKey(r, P.QUALITIES.draft) === P.recipeKey(r, P.QUALITIES.fine)] }; })()""")
+    check('film light: each chapter rests in its own light and the light changes halfway between them',
+          plan['a'] == {'a': 'rim', 'b': 'rim', 'x': 0, 'gain': 1} and plan['m']['a'] == 'rim' and plan['m']['b'] == 'sunset' and plan['m']['x'] == 0.5 and abs(plan['m']['gain'] - 1.3) < 1e-9
+          and plan['b']['a'] == 'sunset' and plan['b']['x'] == 0 and plan['same'] == 0 and plan['kept'][0] == '' and plan['kept'][2] == 'sunset', str(plan))
+    check('film edit: kept settings come back whole, and odd values in them are replaced', plan['round'] and plan['odd'] == ['cylinder', 'carpaint', '', 'softbox', 'custom', 'standard', '', 1.8] and plan['none'] == [None] * 3 and plan['key'] == [True, False], str(plan))
+
+    # The same camera in both chapters, so only the light differs.
+    page.locator('#fs-source').select_option('sphere'); page.locator('#fs-material').select_option('ceramic')
+    page.evaluate("filmStudio.state.shots = filmStudio.state.shots.map((s) => ({ ...s, az: 20, el: 10, dist: 1, ty: 0, explode: 0 }))")
+    page.locator('.fs-tab').nth(1).click()
+    page.locator('#fs-chlight').select_option('sunset')
+    page.locator('#fs-gain').focus()
+    for _ in range(6): page.keyboard.press('ArrowLeft')
+    ui = page.evaluate("[filmStudio.state.shots.map((s) => [s.light, s.gain]), document.getElementById('fs-move').value, [...document.querySelectorAll('.fs-tab')].map((b) => b.getAttribute('aria-label'))]")
+    page.locator('#fs-move').select_option('turn')
+    kept = page.evaluate("filmStudio.state.shots[1].light")
+    page.evaluate("filmStudio.state.shots = filmStudio.state.shots.map((s) => ({ ...s, az: 20, el: 10, dist: 1, ty: 0, explode: 0 }))")
+    check('film light: a chapter takes its own light and brightness, is marked, and keeps them when the camera move changes',
+          ui[0][0] == ['', 1] and ui[0][1][0] == 'sunset' and abs(ui[0][1][1] - 0.7) < 1e-6 and ui[1] == 'descend' and ui[2] == ['Chapter 1', 'Chapter 2, with its own light'] and kept == 'sunset', f'{ui} {kept}')
+    page.locator('#fs-name').fill('Lit')
+    page.locator('#fs-start').click()
+    wait_js(page, "!!document.getElementById('fs-made')", 90000)
+    look = page.evaluate("""(async () => { const [r] = await (await import('/src/composer/films.js')).listFilms();
+      const mean = async (n) => { const b = await createImageBitmap(r.frames[n]), c = new OffscreenCanvas(b.width, b.height), g = c.getContext('2d'); g.drawImage(b, 0, 0);
+        const d = g.getImageData(0, 0, b.width, b.height).data, s = [0, 0, 0]; let k = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 250) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; k++; } return s.map((v) => v / k); };
+      return [await mean('wide/0000.webp'), await mean('wide/0004.webp'), await mean('wide/0008.webp')]; })()""")
+    lum = [sum(c) / 3 for c in look]; warm = [c[0] - c[2] for c in look]
+    check('film light: the rendered frames go from the first light through a mix of both to the second', lum[0] > lum[1] + 3 > lum[2] + 6 and warm[0] < warm[1] < warm[2], f'{lum} {warm}')
+    first = page.evaluate(films)[0]
+    check('film edit: a film is kept with its settings, and a finished render leaves nothing unfinished', first['recipe']['shape'] == 'sphere' and first['recipe']['shots'][1]['light'] == 'sunset' and page.evaluate(draft) == 0, str(first))
+
+    # Edit, with a model, and stop halfway.
+    page.locator('[data-act=edit]').click()
+    opened = wait_js(page, "document.activeElement.id === 'fs-edit-h'", 10000)
+    st = page.evaluate("[document.getElementById('fs-name').value, document.getElementById('fs-start').textContent, document.getElementById('fs-save').value]")
+    check('film edit: Edit opens a kept film, to replace it unless asked otherwise', opened and st == ['Lit', 'Render and replace the film', 'replace'], str(st))
+    glb = make_cube_glb()
+    page.locator('#fs-file').set_input_files(files=[{'name': 'cube.glb', 'mimeType': 'model/gltf-binary', 'buffer': glb}])
+    wait_js(page, "document.getElementById('fs-source').value === 'model'", 20000)
+    page.locator('#fs-name').fill('Lit again')
+    Q2 = "filmStudio.quality = { wide: [160, 90], tall: [90, 160], frames: 24, tier: 'low', samples: 1 }"
+    page.evaluate(Q2)
+    page.locator('#fs-start').click()
+    wait_js(page, "document.getElementById('fs-bar').value >= 3", 30000)
+    page.locator('#fs-stop').click()
+    stopped = wait_js(page, "document.activeElement.id === 'fs-resume'", 20000)
+    n = page.evaluate(draft)
+    label = page.locator('#fs-start').inner_text()
+    page.locator('#fs-light').select_option('noir'); other = page.locator('#fs-start').inner_text()
+    check('film resume: a stopped render keeps its frames; the same settings continue it and others start over', stopped and n >= 3 and label == 'Continue rendering' and other == 'Render and replace the film', f'{stopped} {n} {label} {other}')
+    # Mark the first kept frame, to see that continuing reuses it.
+    page.evaluate("""(async () => { const D = await import('/src/filmstudio/draft.js'), d = await D.readDraft();
+      const c = new OffscreenCanvas(160, 90), g = c.getContext('2d'); g.fillStyle = '#00ff00'; g.fillRect(0, 0, 160, 90);
+      await D.keepFrame(d.token, 0, await c.convertToBlob({ type: 'image/webp' })); await D.keepFrame('another', 1, new Blob(['x'])); })()""")
+    open_page(page, 'films.html')
+    page.evaluate(Q2)
+    banner = page.locator('#fs-draft').inner_text()
+    page.evaluate("new MutationObserver(() => { const b = document.getElementById('fs-bar'); if (b && b.value && !window.firstSeen) window.firstSeen = b.value; }).observe(document.body, { childList: true, subtree: true, attributes: true })")
+    page.locator('#fs-resume').click()
+    wait_js(page, "!!document.getElementById('fs-made')", 120000)
+    after = page.evaluate(films)
+    green = page.evaluate("""(async () => { const [r] = await (await import('/src/composer/films.js')).listFilms(); const b = await createImageBitmap(r.frames['wide/0000.webp']), c = new OffscreenCanvas(160, 90), g = c.getContext('2d'); g.drawImage(b, 0, 0); return [g.getImageData(2, 2, 1, 1).data[1], Object.keys(r.frames).length, window.firstSeen]; })()""")
+    check('film resume: after the page is opened again the render continues from its kept frames, with its model and settings',
+          f'frame {n} of 48' in banner and 'Lit again' in banner and green[0] > 200 and green[1] == 48 and green[2] >= n and page.evaluate(draft) == 0, f'{banner} {green}')
+    check('film edit: rendering replaces the film under its own id', len(after) == 1 and after[0]['id'] == first['id'] and after[0]['name'] == 'Lit again' and after[0]['model'] == len(glb) and after[0]['made'] > first['made'], str(after))
+
+    # From the composer: the link opens the film, a copy is saved beside it, and an open composer hears of a replacement.
+    open_page(page, 'composer.html')
+    uid = page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (s.type !== 'story') studioComposer.remove(s.uid); return studioComposer.site.sections[0].uid; })()")
+    page.evaluate(f"studioComposer.select('{uid}')")
+    page.locator('#cx-editor [data-film]').select_option(first['id'])
+    page.locator('[data-film-edit]').click()
+    page.wait_for_url('**/films.html?**'); page.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=60000)
+    st = page.evaluate("[filmStudio.state.editing && filmStudio.state.editing.id, document.getElementById('fs-source').value, document.getElementById('fs-name').value]")
+    page.evaluate(Q)
+    page.locator('#fs-save').select_option('new'); page.locator('#fs-name').fill('Copy')
+    page.locator('#fs-start').click()
+    wait_js(page, "!!document.getElementById('fs-made') && document.querySelectorAll('.fs-film').length === 2", 90000)
+    both = page.evaluate(films)
+    check('film edit: the composer opens its story\'s film for editing, and "Save as a new film" leaves the original', st == [first['id'], 'model', 'Lit again'] and [b['name'] for b in both] == ['Copy', 'Lit again'] and both[1]['made'] == after[0]['made'], f'{st} {both}')
+    page.locator('#fs-leave').click()
+    check('film edit: leaving the edit goes back to making a new film', page.evaluate("[!document.getElementById('fs-editing'), !document.getElementById('fs-save'), document.activeElement.id]") == [True, True, 'fs-source'])
+
+    # Starting over with other settings asks first; Discard drops the frames.
+    page.evaluate(Q2)
+    page.locator('#fs-start').click(); wait_js(page, "document.getElementById('fs-bar').value >= 2", 30000)
+    page.locator('#fs-stop').click(); wait_js(page, "!!document.getElementById('fs-resume')", 20000)
+    page.locator('#fs-light').select_option('room'); answers.clear()
+    page.locator('#fs-start').click(); wait_js(page, "document.getElementById('fs-bar').value >= 1", 30000)
+    page.locator('#fs-stop').click(); wait_js(page, "!!document.getElementById('fs-discard')", 20000)
+    page.locator('#fs-discard').click()
+    dropped = wait_js(page, "!document.getElementById('fs-draft')", 8000)
+    check('film resume: starting over asks first, and Discard drops the kept frames', len(answers) == 1 and 'starts over' in answers[0] and dropped and page.evaluate(draft) == 0, str(answers))
+
+    page.evaluate("""(async () => { const F = await import('/src/composer/films.js'), [r] = await F.listFilms(); await F.saveFilm({ id: 'film-oldoldold', name: 'Old', manifest: r.manifest, frames: r.frames }); })()""")
+    old = wait_js(page, "!!document.querySelector('[data-film-id=film-oldoldold] [data-fixed]') && !document.querySelector('[data-film-id=film-oldoldold] [data-act=edit]')", 8000)
+    open_page(page, 'films.html?edit=film-oldoldold')
+    check('film edit: a film kept without its settings says it cannot be edited', old and 'could not be opened' in page.locator('#fs-error').inner_text())
+
+    open_page(page, 'composer.html')
+    page.evaluate(f"studioComposer.select('{uid}')")
+    wait_js(page, "!!document.querySelector('#cx-site .fe-story3d[data-engine=film]')", 30000)
+    page.evaluate("document.querySelector('#cx-site .fe-story3d').dataset.old = '1'")
+    tab = ctx.new_page(); open_page(tab, 'films.html')
+    tab.evaluate(f"""(async () => {{ const F = await import('/src/composer/films.js'), r = await F.getFilm('{first['id']}'); await F.saveFilm({{ ...r, name: 'Third' }}); }})()""")
+    fresh = wait_js(page, "(s => !!s && !s.dataset.old)(document.querySelector('#cx-site .fe-story3d'))", 15000)
+    check('film edit: an open composer shows a film again when it is replaced in another tab', fresh)
+    tab.close()
+    errors[:] = [e for e in errors if not (e.startswith('requestfailed:') and e.endswith('(net::ERR_ABORTED)'))]
+    check('film edit: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
+
+def test_laptop(browser):
+    """v0.27: the 3D laptop, as a device of form/device3d and as a composer section (D-074)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    open_page(page, 'index.html')
+    page.locator('#device-swap').click()
+    swapped = page.evaluate("[document.querySelector('[data-slot=device3d]').dataset.device, document.getElementById('device-swap').getAttribute('aria-pressed')]")
+    page.locator('#device-swap').click()
+    check('laptop: the lab\'s device tile switches to the laptop and back', swapped == ['laptop', 'true'] and page.evaluate("document.querySelector('[data-slot=device3d]').dataset.device") == 'phone', str(swapped))
+    page.evaluate("window.studioLab.handles.forEach(h => h.destroy())")
+    red = 'data:image/png;base64,' + base64.b64encode(make_png(640, 400, (200, 30, 30))).decode('ascii')
+    base = {'device': 'laptop', 'screen': red, 'quality': 'low', 'autoRotate': False, 'transparent': True, 'camera': 'front', 'fill': 0.9}
+    host = mount_h(page, 'device3d', {**base, 'open': False})
+    wait_engine(page, '#host-device3d', 60000)
+    out = page.evaluate("""async (url) => {
+      const h = window.__handle, c = h.el.querySelector('canvas'), copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
+      const g = copy.getContext('2d', { willReadFrequently: true });
+      const look = async (pose) => { h.setPose(pose); await h.renderStill(); g.clearRect(0, 0, c.width, c.height); g.drawImage(c, 0, 0);
+        const d = g.getImageData(0, 0, c.width, c.height).data; let reds = 0, x0 = 1e9, x1 = 0, y0 = 1e9, y1 = 0, px = null;
+        for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) { const i = (y * c.width + x) * 4; if (d[i + 3] < 128) continue;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); if (d[i] > 150 && d[i + 1] < 90) { reds++; if (!px || (x > c.width / 2 - 2 && x < c.width / 2 + 2 && y > c.height * .35)) px = [d[i], d[i + 1], d[i + 2]]; } }
+        return { reds, px, w: (x1 - x0) / c.width, h: (y1 - y0) / c.height, whole: x0 > 2 && y0 > 2 && x1 < c.width - 4 && y1 < c.height - 4 }; };
+      await h.setScreen(url);
+      return { open: await look({ yaw: 0, lid: 1 }), turned: await look({ yaw: 0.35, lid: 1 }), half: await look({ yaw: 0, lid: 0.5 }), shut: await look({ yaw: 0, lid: 0 }), back: await look({ yaw: Math.PI, lid: 1 }), tris: h.info().triangles };
+    }""", red)
+    o = out['open']
+    check('laptop: open, it fills its view whole and its screen keeps the colours of its image', o['whole'] and out['turned']['whole'] and max(o['w'], o['h']) > 0.7 and o['reds'] > 2000 and abs(o['px'][0] - 200) <= 8 and abs(o['px'][1] - 30) <= 14, str(out))
+    check('laptop: closing the lid shows less of the screen and then none; from behind none shows', 0 < out['half']['reds'] < o['reds'] and out['shut']['reds'] == 0 and out['shut']['h'] < o['h'] * 0.6 and out['back']['reds'] == 0, str(out))
+    check('laptop: the model stays under 40,000 triangles', 1000 < out['tris'] < 40000, str(out['tris']))
+    unmount_h(page)
+    page.evaluate("new MutationObserver((ms) => { window.lids = (window.lids || []).concat(ms.map((m) => m.target.dataset.lid)); }).observe(document.body, { subtree: true, attributeFilter: ['data-lid'] })")
+    host = mount_h(page, 'device3d', base)
+    wait_engine(page, '#host-device3d', 60000)
+    early = page.evaluate("(window.lids || [])[0] || ''")
+    opened = wait_js(page, "document.getElementById('host-device3d').dataset.lid === 'open'", 15000)
+    wait_state(page, '#host-device3d', ['static'], 8000)
+    rest = host.get_attribute('data-fe-state')
+    unmount_h(page); set_reduced(page, True)
+    host = mount_h(page, 'device3d', base); wait_engine(page, '#host-device3d', 60000)
+    still = host.get_attribute('data-lid')
+    unmount_h(page); set_reduced(page, False)
+    check('laptop: the lid opens once by itself and the view comes to rest; under reduced motion it is open at once', early not in ('', 'open') and opened and rest == 'static' and still == 'open', f'{early} {opened} {rest} {still}')
+    host = mount_h(page, 'device3d', {'device': 'laptop', 'engine': 'flat'})
+    inner = host.locator('.fe-device3d__body').bounding_box()
+    wide = host.locator('.fe-device3d__flat img').evaluate('(img) => img.decode().then(() => img.naturalWidth / img.naturalHeight)')
+    check('laptop: without 3D a flat laptop of a laptop\'s shape shows the wide sample layout', abs(inner['width'] / inner['height'] - 1.6) < 0.05 and abs(wide - 1.6) < 0.01, f'{inner} {wide}')
+    unmount_h(page)
+
+    # The composer section.
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (!['header', 'footer', 'cta'].includes(s.type)) studioComposer.remove(s.uid); })()")
+    G = "document.querySelector('.cx-phone')"
+    LIVE = "(document.querySelector('.cx-phone__view') || {dataset: {}}).dataset.view === '3d'"
+    OPEN = f"{LIVE} && document.querySelector('.cx-phone__mount').dataset.lid === 'open'"
+    at = lambda i: f"{G}.dataset.screen === '{i}'"
+    RUN = """(k) => { const g = document.querySelector('.cx-phone'), t = g.querySelector('.cx-phone__track'), s = g.querySelector('.cx-phone__stage');
+      const sc = document.getElementById('cx-preview'), y0 = sc ? sc.getBoundingClientRect().top : 0, top = parseFloat(g.style.getPropertyValue('--cx-phone-top')) || 0;
+      (sc || window).scrollBy({ top: t.getBoundingClientRect().top - y0 - top + k * (t.offsetHeight - s.offsetHeight), behavior: 'instant' }); }"""
+    BOX = """(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), t = r('.cx-phone__text'), v = r('.cx-phone__view'), sc = document.getElementById('cx-preview');
+      const b = sc ? sc.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+      return { below: v.top >= t.bottom - 1, before: v.right <= t.left + 1, after: v.left >= t.right - 1, ratio: v.width / v.height, seen: v.top >= b.top - 1 && v.bottom <= b.bottom + 1 }; })()"""
+    audit = "(async () => Object.fromEntries((await studioComposer.audit({ quiet: true })).items.map((i) => [i.id, [i.status, (i.found || []).map((f) => f.text).join('|'), i.detail]])))()"
+    seen = lambda pg: pg.evaluate(STRIP_RGB, [png_b64(pg.locator('.cx-phone__view')), .45, .55, .35, .45])
+
+    page.locator('#cx-add-type').select_option('laptop'); page.locator('#cx-add').click()
+    wait_js(page, LIVE, 60000)
+    first = page.evaluate("""(() => { const s = studioComposer.site.sections.find((x) => x.type === 'laptop');
+      return { role: s.params.role, h1: [...document.querySelectorAll('#cx-site h1')].map((n) => n.textContent), device: document.querySelector('.cx-phone__mount').dataset.device,
+        keys: [...document.querySelectorAll('#cx-editor [data-phone-key]')].map((n) => n.dataset.phoneKey), head: document.querySelector('[data-phone=place] h3').textContent }; })()""")
+    check('laptop section: added to a home page without an opening it opens the page, with its own settings', first['role'] == 'hero' and first['h1'] == ['Sample heading for your software'] and first['device'] == 'laptop'
+          and first['keys'] == ['role', 'side', 'advance', 'color', 'lighting', 'camera', 'autoRotate', 'open'] and first['head'] == 'The laptop on the page', str(first))
+    for i, rgb in enumerate([(200, 40, 40), (40, 160, 60)]):
+        it = f'[data-list=screens] [data-item="{i}"]'
+        page.locator(f'{it} input[type=file]').set_input_files(files=[{'name': f's{i}.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 750, rgb)}])
+        page.wait_for_function(f"!!document.querySelector('{it} .cx-imgfield__thumb:not([hidden])')", timeout=30000)
+    a1 = page.evaluate(audit)
+    check('laptop section: the quality check names its screens without a description and counts it as a 3D view', a1['images'][1] == '3D laptop: screen 1|3D laptop: screen 2' and '1 3D section(s)' in str(a1['webgl'][2]) and 'engine-laptop' in a1, str([a1['images'], a1['webgl']]))
+    for i, alt in enumerate(['Red dashboard', 'Green report']):
+        page.locator(f'[data-list=screens] [data-item="{i}"] [data-item-field=alt]').fill(alt)
+    wait_js(page, f"{G}.dataset.mode === 'scroll'", 8000)
+    page.evaluate(RUN, 0.2); live = wait_js(page, OPEN, 60000); page.wait_for_timeout(800)
+    b0, px0 = page.evaluate(BOX), seen(page)
+    page.evaluate(RUN, 0.8); moved = wait_js(page, at(1), 8000); page.wait_for_timeout(1500)
+    b1, px1 = page.evaluate(BOX), seen(page)
+    check('laptop section: below its text by default, in a wide view; the scroll changes its screen and holds it in view', live and b0['below'] and abs(b0['ratio'] - 1.5) < 0.02 and moved and b1['seen'] and px0[0] > px0[1] + 80 and px1[1] > px1[0] + 60, f'{live} {b0} {b1} {px0} {px1}')
+    page.locator('[data-phone-key=side]').select_option('start'); wait_js(page, f"{G}.dataset.side === 'start'", 5000)
+    s0 = page.evaluate(BOX)
+    page.locator('[data-phone-key=side]').select_option('end'); wait_js(page, f"{G}.dataset.side === 'end'", 5000)
+    s1 = page.evaluate(BOX)
+    page.locator('[data-phone-key=open]').uncheck()
+    wait_js(page, LIVE, 60000)
+    check('laptop section: it can stand before or after the text, and appear already open', s0['before'] and s1['after'] and page.evaluate("document.querySelector('.cx-phone__mount').dataset.lid") == 'open', f'{s0} {s1}')
+    page.locator('[data-phone-key=open]').check(); page.locator('[data-phone-key=side]').select_option('below')
+    wait_js(page, f"{G}.dataset.side === 'below'", 5000)
+
+    with page.expect_download(timeout=90000) as dl_info:
+        page.locator('#cx-export').click()
+    tmp = Path(tempfile.mkdtemp(prefix='studio-laptop-'))
+    with zipfile.ZipFile(io.BytesIO(Path(dl_info.value.path()).read_bytes())) as zf:
+        zf.extractall(tmp)
+    site_root = tmp / 'studio-site'
+    raw_html = (site_root / 'index.html').read_text(encoding='utf-8')
+    check('laptop section export: ships the model and lists both screenshots for readers without scripts', (site_root / 'src/render/laptop.js').exists() and 'data-device="laptop"' in raw_html and raw_html.count('<div class="cx-phone__flat"><img') == 2)
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(site_root), **k)
+        def log_message(self, *a): pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    def go(p):
+        p.goto(url); p.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=30000)
+    serrors = []
+    c1, p1 = new_page(browser, 390, 844, serrors); go(p1)
+    p1.locator('.cx-lang').click(); p1.wait_for_function("document.documentElement.dir === 'rtl'", timeout=10000)
+    p1.evaluate(RUN, 0.2)
+    live = wait_js(p1, OPEN, 60000)
+    p1.evaluate(RUN, 0.8); m1 = wait_js(p1, at(1), 8000)
+    full = p1.evaluate("[document.querySelector('.cx-phone__mount').dataset.screen, document.documentElement.scrollWidth > innerWidth + 1]")
+    check('laptop section exported (390 x 844, Hebrew): the lid opens, the scroll changes the screen, the full-size image is used, nothing overflows', live and m1 and full[0].startswith('assets/img-') and '-800.' not in full[0] and not full[1], f'{live} {m1} {full}')
+    c1.close()
+    c2, p2 = new_page(browser, 1280, 800, serrors, reduced_motion='reduce'); go(p2)
+    p2.locator('.cx-phone__dot').nth(1).click(); p2.wait_for_timeout(300)
+    fb = p2.locator('.cx-phone__flat').bounding_box(); px = seen(p2)
+    p2.locator('.cx-phone__go').click()
+    later = wait_js(p2, LIVE, 60000)
+    check('laptop section exported, reduced motion: a flat laptop first; "View in 3D" shows the 3D laptop already open', abs(fb['width'] / fb['height'] - 1.6) < 0.05 and px[1] > px[0] + 60 and later and p2.evaluate("document.querySelector('.cx-phone__mount').dataset.lid") == 'open', f'{fb} {px} {later}')
+    c2.close()
+    errors[:] = [e for e in errors if not (e.startswith('requestfailed:') and e.endswith('(net::ERR_ABORTED)'))]
+    serrors[:] = [e for e in serrors if not (e.startswith('requestfailed:') and e.endswith('(net::ERR_ABORTED)'))]
+    check('laptop: no console errors', not errors and not serrors, str((errors + serrors)[:4]))
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    ctx.close()
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -6336,7 +6612,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('device3d', lambda: test_device3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('laptop', lambda: test_laptop(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

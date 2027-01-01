@@ -6,12 +6,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { DEVICE, deviceScreens, deviceYaw } from '../lib/device.mjs';
+import { DEVICE, deviceScreens, deviceYaw, LAPTOP, laptopOpening } from '../lib/device.mjs';
 import { parseCli } from '../lib/args.mjs';
 import { captureDecision } from '../lib/cache.mjs';
-import { promoProps, videoList } from '../lib/props.mjs';
+import { coverFrame, promoProps, videoList } from '../lib/props.mjs';
 import { FORMAT_NAMES } from '../src/formats.js';
-import { DEVICE_SHOT, deviceRect, geometry } from '../src/geometry.js';
+import { DEVICE_SHOT, deviceRect, geometry, LAPTOP_SHOT, laptopBody, laptopRect } from '../src/geometry.js';
 import { CROSSFADE, scenes, STYLES } from '../src/timeline.js';
 
 const tour = (holds, n = holds.at(-1).to) => ({ frames: Array.from({ length: n }, (_, k) => k), holds });
@@ -162,4 +162,48 @@ test('videoList makes a device video per format, named like the others', () => {
   assert.equal(videos[0].props.outName, 'demo/demo-device-9x16');
   const two = videoList({ site: 'demo', styles: ['device'], formats: ['9x16'], hooks: ['Hello', 'Again'], info, tours, sample: false, assets: 'http://x/', url: '' });
   assert.deepEqual(two.map((v) => [v.id, v.props.hook.text]), [['device-9x16', 'Hello'], ['device-9x16-hook2', 'Again']]);
+});
+
+// The 3D laptop (D-074).
+const withLaptop = {
+  desktop: { dir: 'capture/desktop/', files: ['00000.jpg', '00001.jpg'], plan: { cuts: [], holds: [{ from: 0, to: 2 }] }, words: [{ stop: 0, count: 1, from: 0, to: 2, text: 'Wide' }] },
+  laptop: { dir: 'capture/laptop/', opening: ['00000.png'], files: ['00001.png', '00002.png'], plan: { cuts: [], holds: [{ from: 0, to: 2 }] } },
+};
+
+test('the laptop\'s lid opens steadily and ends where the tour begins', () => {
+  for (const first of [rad(-11), rad(11)]) {
+    const o = laptopOpening(first);
+    assert.equal(o.length, LAPTOP.opening);
+    near(o[0].lid, LAPTOP.shut, 'nearly shut');
+    assert.ok(o.every((f, k) => !k || (f.lid > o[k - 1].lid && Math.abs(f.yaw - first) < Math.abs(o[k - 1].yaw - first))));
+    assert.ok(o.at(-1).lid > 0.99 && o.at(-1).lid < 1 && Math.abs(o.at(-1).yaw - first) < rad(0.1));
+  }
+});
+
+test('the laptop turns no further than its photographs leave room for', () => {
+  const most = Math.max(...deviceYaw(plan, LAPTOP).map(Math.abs), ...laptopOpening(rad(LAPTOP.rest)).map((f) => Math.abs(f.yaw)));
+  assert.ok(most <= rad(LAPTOP_SHOT.turn), `${most / rad(1)}°`);
+});
+
+test('in every format the whole laptop is in the frame, clear of the words', () => {
+  for (const f of FORMAT_NAMES) for (const dir of ['ltr', 'rtl']) for (const sample of [false, true]) {
+    const g = geometry(f, dir, { sample }), b = laptopBody(g), r = laptopRect(b), w = g.words;
+    assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= g.W && b.y + b.h <= g.H, `${f}: inside`);
+    assert.ok(b.y >= w.y + w.h || b.x >= w.x + w.w - 60 || b.x + b.w <= w.x + 60, `${f} ${dir}: clear of the words`);
+    assert.ok(Math.abs(r.width / r.height - LAPTOP_SHOT.w / LAPTOP_SHOT.h) < 0.005);
+  }
+});
+
+test('the laptop style shows the computer tour on the laptop, with no phone photographs needed', () => {
+  assert.deepEqual(parseCli(['x.zip', '--style', 'laptop']).styles, ['laptop']);
+  const p = promoProps({ style: 'laptop', format: '16x9', info, tours: withLaptop, hook: 'Hello', sample: false, assets: 'http://x/', url: '' });
+  assert.deepEqual([p.tour.device, p.tour.dir, p.tour.opening, p.tour.words, p.hook.card], ['laptop', 'capture/laptop/', ['00000.png'], withLaptop.desktop.words, 'capture/laptop/00001.png']);
+  assert.equal(coverFrame(p), scenes(p).scenes[0].frames - 22);
+});
+
+test('the cache makes only the laptop again when its photographs are missing', () => {
+  const need = { phone: 0, desktop: true, device: false, laptop: true }, meta = { key: 'k', phone: 0, desktop: true, tours: { ...withLaptop } };
+  assert.equal(captureDecision(meta, 'k', need, () => true), 'reuse');
+  assert.equal(captureDecision(meta, 'k', need, (d, f) => !(d === 'laptop' && f === '00000.png')), 'device');
+  assert.equal(captureDecision({ ...meta, tours: { desktop: withLaptop.desktop } }, 'k', need, () => true), 'device');
 });

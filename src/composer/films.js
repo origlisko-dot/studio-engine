@@ -1,11 +1,13 @@
 // Films made in the film studio (v0.26, D-070), kept in IndexedDB in this browser, like the composer's photos.
-// A record is {id, name, made, bytes, manifest, frames: {name: Blob}}; `manifest` is the film.json an export
+// A record is {id, name, made, bytes, manifest, frames: {name: Blob}, recipe?, model?}; `recipe` and `model`
+// (a GLB Blob) are what it was made from, for editing it (D-073), and never go into an export; `manifest` is the film.json an export
 // writes and each frame is named as there ("wide/0007.webp"). Nothing is uploaded. Composer and studio only.
 import { checkFilm, filmFiles, provideFilms } from '../render/film.js';
 import { FILM_ID_RE, filmOf } from './sections.js';
+import { cleanRecipe } from '../filmstudio/plan.js';
 
 const DB = 'studio-films', STORE = 'films', CHANNEL = 'studio-films';
-export const LIMITS = { frames: 240, side: 2048, frameBytes: 4 * 1024 * 1024, bytes: 120 * 1024 * 1024, manifest: 64 * 1024 };
+export const LIMITS = { frames: 240, side: 2048, frameBytes: 4 * 1024 * 1024, bytes: 120 * 1024 * 1024, manifest: 64 * 1024, model: 60 * 1024 * 1024 };
 const TYPES = { webp: 'image/webp', png: 'image/png' };
 const fail = (code, cause) => Object.assign(new Error(`films: ${code}`), { code, cause });
 
@@ -56,8 +58,15 @@ export function cleanManifest(m) {
     chapters: film.chapters.map((frame) => ({ frame })), sets };
 }
 
-/** Keep a finished film. `frames`: {name: Blob} for every frame its manifest lists. Returns its id. */
-export async function saveFilm({ id = newFilmId(), name, manifest, frames }) {
+/** What a film was made from, as a record keeps it: {} when there is nothing usable. */
+function source(recipe, model) {
+  const r = cleanRecipe(recipe);
+  if (!r || (r.model && !(model instanceof Blob && model.size > 20 && model.size <= LIMITS.model))) return {};
+  return r.model ? { recipe: r, model } : { recipe: r };
+}
+
+/** Keep a finished film. `frames`: {name: Blob} for every frame its manifest lists. An `id` already kept is replaced. Returns its id. */
+export async function saveFilm({ id = newFilmId(), name, manifest, frames, recipe, model }) {
   const m = cleanManifest({ ...manifest, name });
   const names = filmFiles(checkFilm(m));
   let bytes = 0;
@@ -67,8 +76,8 @@ export async function saveFilm({ id = newFilmId(), name, manifest, frames }) {
     kept[n] = frames[n]; bytes += frames[n].size;
   }
   for (const s of Object.values(m.sets)) s.bytes = names.filter((n) => n.startsWith(s.path)).reduce((a, n) => a + kept[n].size, 0);
-  try { await run('readwrite', (s) => s.put({ id, name: m.name, made: Date.now(), bytes, manifest: m, frames: kept })); } catch (e) { throw fail('store', e); }
-  told();
+  try { await run('readwrite', (s) => s.put({ id, name: m.name, made: Date.now(), bytes, manifest: m, frames: kept, ...source(recipe, model) })); } catch (e) { throw fail('store', e); }
+  told(id);
   return id;
 }
 export async function getFilm(id) {
@@ -110,12 +119,29 @@ export function serveFilms() {
   });
 }
 
-/** A kept film's files, as an export or a project file holds them: [{name, data:Uint8Array}]. */
-export async function filmEntries(rec) {
+/**
+ * A kept film's files, as an export or a project file holds them: [{name, data:Uint8Array}]. `withSource`, for
+ * project files only, adds what the film was made from.
+ */
+export async function filmEntries(rec, { withSource = false } = {}) {
   const dir = filmOf(rec.id).src;
   const out = [{ name: `${dir}film.json`, data: new TextEncoder().encode(JSON.stringify(rec.manifest, null, 1)) }];
   for (const n of filmFiles(checkFilm(rec.manifest))) out.push({ name: dir + n, data: new Uint8Array(await rec.frames[n].arrayBuffer()) });
+  const src = withSource ? source(rec.recipe, rec.model) : {};
+  if (src.recipe) out.push({ name: `${dir}studio.json`, data: new TextEncoder().encode(JSON.stringify(src.recipe, null, 1)) });
+  if (src.model) out.push({ name: `${dir}model.glb`, data: new Uint8Array(await src.model.arrayBuffer()) });
   return out;
+}
+/** The source files of a film in a project file. A missing or broken one only means the film cannot be edited. */
+async function readSource(read) {
+  try {
+    const raw = await read('studio.json', LIMITS.manifest);
+    const recipe = raw && cleanRecipe(JSON.parse(new TextDecoder().decode(raw)));
+    if (!recipe) return {};
+    const glb = recipe.model ? await read('model.glb', LIMITS.model) : null;
+    if (glb && String.fromCharCode(...glb.subarray(0, 4)) !== 'glTF') return {};
+    return source(recipe, glb ? new Blob([glb], { type: 'model/gltf-binary' }) : null);
+  } catch { return {}; }
 }
 
 function sniff(b) {
@@ -158,6 +184,9 @@ export async function importFilm(id, read) {
       if (equal && !(have.frames[n] && await same(have.frames[n], b))) equal = false;
     }
   }
-  if (equal) return id;
-  return saveFilm({ id: have || !FILM_ID_RE.test(String(id)) ? newFilmId() : id, name: m.name, manifest: m, frames });
+  if (equal) {
+    if (!have.recipe) { const src = await readSource(read); if (src.recipe) await run('readwrite', (s) => s.put({ ...have, ...src })).then(() => told(), () => {}); }
+    return id;
+  }
+  return saveFilm({ id: have || !FILM_ID_RE.test(String(id)) ? newFilmId() : id, name: m.name, manifest: m, frames, ...(await readSource(read)) });
 }
