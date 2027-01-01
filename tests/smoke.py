@@ -6591,6 +6591,94 @@ def test_laptop(browser):
     ctx.close()
 
 
+CLIP_SEED = """(async () => { const F = await import('/src/composer/films.js'), P = await import('/src/filmstudio/plan.js');
+  const frames = {}, n = 9;
+  for (const [set, w, h] of [['wide', 160, 90], ['tall', 90, 160]]) for (let f = 0; f < n; f++) {
+    const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.fillStyle = `rgb(${200 - f * 20},40,${40 + f * 20})`;
+    g.fillRect(w * 0.3 + f, h * 0.3, w * 0.3, h * 0.4); frames[`${set}/000${f}.webp`] = await c.convertToBlob({ type: 'image/webp', quality: 0.9 }); }
+  return F.saveFilm({ name: 'Clip/test', manifest: { format: 'studio-film', version: 1, frames: n, ext: 'webp', digits: 4, chapters: [{ frame: 0 }, { frame: 8 }], sets: { wide: { size: [160, 90], path: 'wide/' }, tall: { size: [90, 160], path: 'tall/' } } },
+    frames, recipe: { v: 1, shape: 'vase', model: '', material: 'clay', color: '', lighting: 'rim', move: 'sweep', quality: 'draft', shots: P.moveShots('sweep', 2) } }); })()"""
+CLIP_READ = """async ([b64, type]) => { const buf = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const px = (src, w, h) => { const g = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); return [[2, 2], [w >> 1, h >> 1]].map(([x, y]) => [...g.getImageData(x, y, 1, 1).data]); };
+  if (type.startsWith('video')) { const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(new Blob([buf], { type }));
+    await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('video')); });
+    await new Promise((ok) => { v.onseeked = ok; v.currentTime = 0.05; });
+    return { w: v.videoWidth, h: v.videoHeight, s: v.duration, px: px(v, v.videoWidth, v.videoHeight) }; }
+  const d = new ImageDecoder({ data: buf, type }); await d.tracks.ready; await d.completed; const t = d.tracks.selectedTrack; let us = 0, first;
+  for (let i = 0; i < t.frameCount; i++) { const { image } = await d.decode({ frameIndex: i }); us += image.duration; if (!i) first = { w: image.displayWidth, h: image.displayHeight, px: px(image, image.displayWidth, image.displayHeight) }; image.close(); }
+  return { ...first, s: us / 1e6, n: t.frameCount, loops: t.repetitionCount === Infinity }; }"""
+
+
+def test_film_clip(browser):
+    """v0.28: a kept film downloaded as a video, a GIF or an animated WebP (D-075)."""
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    open_page(page, 'films.html')
+    page.evaluate(CLIP_SEED)
+    pure = page.evaluate("""(async () => { const C = await import('/src/filmstudio/clip.js'), P = await import('/src/filmstudio/plan.js');
+      const r = (m) => ({ lighting: 'rim', shots: P.moveShots(m, 3) });
+      const near = C.clipFrame([{ x0: 0.4, y0: 0.25, x1: 0.6, y1: 0.75 }], 160, 90, 100, 100), cut = C.clipFrame([{ x0: 0.4, y0: 0.3, x1: 0.6, y1: 1 }], 160, 90, 100, 100);
+      return { sizes: ['square', 'wide', 'tall'].map((s) => C.clipSize('video', s)), bounce: C.clipPath(11, 4, 'bounce'), once: C.clipPath(11, 17, 'once').slice(-4), loop: C.clipPath(11, 4, 'once', true),
+        self: [C.loopsItself(r('turn')), C.loopsItself(r('sweep')), C.loopsItself(null)], near: [Math.round(near.x + near.w / 2), Math.round(near.h / 2)], cut: Math.round(cut.y + cut.h) }; })()""")
+    check('film clip: sizes, paths there and back, a full turn that loops by itself, and framing', pure == {'sizes': [[720, 720], [1280, 720], [720, 1280]], 'bounce': [0, 5, 10, 5], 'once': [13 / 15 * 10, 14 / 15 * 10, 10, 10], 'loop': [0, 2.5, 5, 7.5], 'self': [True, False, False], 'near': [50, 82], 'cut': 100}, str(pure))
+
+    # The GIF writer against the browser's own decoder: noise fills the code table, and equal frames merge.
+    gif = page.evaluate("""(async () => { const E = await import('/src/filmstudio/encode.js'), w = 120, h = 100; let s = 7; const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) >> 8) & 255;
+      const a = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < a.length; i += 4) { const v = rnd() & 0xe0; a[i] = v; a[i + 1] = rnd() & 0xc0; a[i + 2] = 255 - v; a[i + 3] = 255; }
+      const b = a.slice(); for (let i = 0; i < 400; i += 4) { b[i] = 224; b[i + 1] = 192; b[i + 2] = 31; }
+      const pb = E.paletteBuilder(); pb.add(a); const g = E.gifWriter(w, h, pb.palette(255)); g.add(a, 10); g.add(a, 10); g.add(b, 10);
+      const d = new ImageDecoder({ data: g.done(), type: 'image/gif' }); await d.tracks.ready; await d.completed;
+      const read = async (i) => { const { image } = await d.decode({ frameIndex: i }); const c = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }); c.drawImage(image, 0, 0); return [image.duration / 1000, c.getImageData(0, 0, w, h).data]; };
+      const worst = (x, y) => { let m = 0; for (let i = 0; i < x.length; i++) m = Math.max(m, Math.abs(x[i] - y[i])); return m; };
+      const [t0, p0] = await read(0), [, p1] = await read(1);
+      return [d.tracks.selectedTrack.frameCount, t0, worst(a, p0), worst(b, p1)]; })()""")
+    check('film clip: the GIF writer\'s frames decode to the pixels given, and equal frames become one', gif[:2] == [2, 200] and gif[2] <= 8 and gif[3] <= 8, str(gif))
+
+    page.locator('[data-act=clip]').click()
+    wait_js(page, "!!document.querySelector('.fs-clip__view canvas')", 10000)
+    st = page.evaluate("[document.activeElement.id, document.getElementById('fs-clip-loop').value, [...document.getElementById('fs-clip-kind').options].map((o) => o.value), document.querySelector('[data-act=clip]').getAttribute('aria-expanded')]")
+    check('film clip: the panel opens with focus in it and offers the file types', st[0] == 'fs-clip-kind' and st[1] == 'bounce' and 'gif' in st[2] and 'webp' in st[2] and st[3] == 'true', str(st))
+    page.evaluate("filmStudio.clip = { side: 120, seconds: 1 }")
+    def make(kind, shape, ground):
+        page.locator('#fs-clip-kind').select_option(kind); page.locator('#fs-clip-shape').select_option(shape); page.locator('#fs-clip-ground').select_option(ground)
+        page.locator('#fs-clip-make').click()
+        page.wait_for_selector('#fs-clip-get', timeout=60000)
+        with page.expect_download(timeout=20000) as dl:
+            page.locator('#fs-clip-get').click()
+        name = dl.value.suggested_filename; data = Path(dl.value.path()).read_bytes()
+        mime = {'gif': 'image/gif', 'webp': 'image/webp', 'mp4': 'video/mp4', 'webm': 'video/webm'}[name.rsplit('.', 1)[1]]
+        return name, page.evaluate(CLIP_READ, [base64.b64encode(data).decode(), mime])
+    name, r = make('gif', 'square', 'light')
+    check('film clip: a square GIF of the right length, looping, the product on a light ground', name == 'Clip test.gif' and (r['w'], r['h']) == (120, 120) and abs(r['s'] - 1) < 0.02 and r['loops'] and r['px'][0][0] > 220 and r['px'][1][0] > r['px'][1][1] + 80, f'{name} {r}')
+    name, r = make('webp', 'tall', 'clear')
+    check('film clip: a tall animated WebP with a transparent ground', name.endswith('.webp') and r['h'] > r['w'] * 1.7 and abs(r['s'] - 1) < 0.02 and r['loops'] and r['px'][0][3] == 0 and r['px'][1][3] > 250, f'{name} {r}')
+    if 'video' in st[2]:
+        page.locator('#fs-clip-kind').select_option('video')
+        off = page.evaluate("[document.getElementById('fs-clip-ground').value, document.querySelector('#fs-clip-ground [value=clear]').disabled, !document.getElementById('fs-clip-get')]")
+        name, r = make('video', 'wide', 'dark')
+        check('film clip: a wide video that plays, always on a ground; changing a choice drops the earlier file', off == ['dark', True, True] and r['w'] > r['h'] * 1.7 and abs(r['s'] - 1) < 0.1 and r['px'][0][0] < 50 and r['px'][1][0] > r['px'][1][1] + 80, f'{off} {name} {r}')
+    page.evaluate("filmStudio.clip = { side: 300, seconds: 10 }")
+    page.locator('#fs-clip-kind').select_option('gif'); page.locator('#fs-clip-make').click()
+    wait_js(page, "document.getElementById('fs-clip-bar').value > 0", 20000)
+    page.locator('#fs-clip-stop').click()
+    stopped = wait_js(page, "document.activeElement.id === 'fs-clip-make' && !document.getElementById('fs-clip-get') && document.getElementById('status').textContent === 'Stopped.'", 10000)
+    page.locator('[data-act=watch]').click()
+    swapped = page.evaluate("[!document.querySelector('.fs-clip'), !!document.querySelector('.fs-watch'), document.querySelector('[data-act=clip]').getAttribute('aria-expanded')]")
+    check('film clip: Stop ends the work, and Watch takes the panel\'s place', stopped and swapped == [True, True, 'false'], f'{stopped} {swapped}')
+    page.set_viewport_size({'width': 390, 'height': 844}); page.locator('[data-act=clip]').click(); wait_js(page, "!!document.querySelector('.fs-clip__view canvas')", 10000)
+    check('film clip: at 390 px nothing overflows, and no console errors', not page.evaluate("document.documentElement.scrollWidth > innerWidth + 1") and not errors, str(errors[:4]))
+    ctx.close()
+
+    # Without WebCodecs the other two remain.
+    ctx, page = new_page(browser, 1000, 700, [])
+    ctx.add_init_script("delete window.VideoEncoder")
+    open_page(page, 'films.html'); page.evaluate(CLIP_SEED)
+    page.locator('[data-act=clip]').click(); wait_js(page, "!!document.getElementById('fs-clip-kind')", 10000)
+    st = page.evaluate("[document.getElementById('fs-clip-kind').value, document.getElementById('fs-clip-note').textContent]")
+    check('film clip: a browser that cannot encode video offers GIF and says why', st[0] == 'gif' and 'cannot make video' in st[1], str(st))
+    ctx.close()
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -6612,7 +6700,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('device3d', lambda: test_device3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('laptop', lambda: test_laptop(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('laptop', lambda: test_laptop(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('filmclip', lambda: test_film_clip(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()
