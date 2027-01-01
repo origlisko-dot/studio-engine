@@ -13,6 +13,7 @@ import { checkFilm, createFilmPlayer, frameName } from './render/film.js';
 import { zipFiles } from './composer/zip.js';
 import { ownFilmsIn } from './composer/sections.js';
 import { allSections } from './composer/pages.js';
+import { parkedSites } from './composer/sites.js';
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
@@ -36,7 +37,7 @@ const hasParts = () => !S.model && PARTS.includes(S.shape);
 const composerHref = (film) => {
   const q = new URLSearchParams();
   if (page.lang() === 'he') q.set('dir', 'rtl');
-  if (film && forStory) { q.set('film', film); q.set('for', forStory); }
+  if (film && forStory) { q.set('film', film); q.set('for', forStory); if (/^w[a-z0-9]{8,20}$/.test(qs.get('site') || '')) q.set('site', qs.get('site')); }
   const s = q.toString();
   return `composer.html${s ? `?${s}` : ''}`;
 };
@@ -436,7 +437,9 @@ function build(focusId) {
 
 // ------------------------------------------------------------------ the films kept here
 function usedFilms() {
-  try { const s = JSON.parse(localStorage.getItem('studio-composer:v1') || 'null'); return new Set(s && Array.isArray(s.sections) ? ownFilmsIn(allSections(s)) : []); } catch { return new Set(); }
+  const all = parkedSites().map((e) => e.site); // every site in this browser (D-077)
+  try { const s = JSON.parse(localStorage.getItem('studio-composer:v1') || 'null'); if (s && Array.isArray(s.sections)) all.push(s); } catch { /* none open */ }
+  return new Set(all.flatMap((s) => ownFilmsIn(allSections(s))));
 }
 function unwatch() { if (watching) { watching.stop(); watching = null; } }
 function watch(rec, host) {

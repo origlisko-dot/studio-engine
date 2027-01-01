@@ -17,6 +17,7 @@ import { listFilms, serveFilms, onFilmsChange } from './composer/films.js';
 import { addModel, listModels, deleteModel, modelUrls, serveModels, MODEL_LIMITS } from './composer/models.js';
 import { MARKS, MARK_INFO, reviewOf, setMark, addNote, addReply, setDone, deleteNote, deleteReply, reviewSummary, withoutReview, cleanReply, mergeReply, replyFits, forClient, SITE_ID_RE, newSiteId, siteIdFor } from './composer/review.js';
 import { buildProject, readProject, importProject, projectFileName, siteName } from './composer/project.js';
+import { openSlot, setOpenSlot, newSlot, cleanSiteName, parkedSite, parkedSites, park, unpark, swap, canKeep, copyOfSite } from './composer/sites.js';
 import { VERSION } from './registry.js';
 import { initControls } from './controls.js';
 import { t } from './i18n.js';
@@ -47,8 +48,21 @@ giveId(site, fresh);
 // reload does not undo later edits; the previous saved page stays reachable through Undo (D-029).
 const fromLink = await decodeSite(location.hash);
 const linkState = !location.hash || /^#?$/.test(location.hash) ? null : fromLink ? 'loaded' : (/^#[sj]=/.test(location.hash) ? 'bad' : null);
-const beforeLink = fromLink ? JSON.stringify(site) : null;
-if (fromLink) { site = fromLink; giveId(site); history.replaceState(null, '', location.pathname + location.search); }
+let beforeLink = fromLink ? JSON.stringify(site) : null, keptForLink = null;
+if (fromLink) {
+  giveId(fromLink);
+  // A link to another site opens beside the saved one (D-077); a link to the same site replaces it as before.
+  if (!fresh && fromLink.id !== site.id) {
+    const twin = parkedSites().find((e) => e.site.id === fromLink.id);
+    let file = null; try { file = JSON.parse(localStorage.getItem('studio-composer:file') || 'null'); } catch { /* none */ }
+    const prev = { ...openSlot(), at: Date.now(), file, json: beforeLink, site };
+    try {
+      swap(prev, twin || { slot: newSlot(), name: '', file: null, json: JSON.stringify(fromLink) });
+      keptForLink = prev; beforeLink = twin ? twin.json : null; storedJson = twin ? twin.json : null;
+    } catch { /* no room: replaced as before, and Undo brings it back */ }
+  }
+  site = fromLink; history.replaceState(null, '', location.pathname + location.search);
+}
 // A client's reply (#reply=…, D-065) is added to the saved site once the composer has started (applyReply).
 const replyLink = !fromLink && /^#reply=/.test(location.hash);
 const replyIn = replyLink ? await decodeData('reply', location.hash) : null;
@@ -57,10 +71,13 @@ if (replyLink) history.replaceState(null, '', location.pathname + location.searc
 // Project files (D-054). The composer remembers when the site last went into a project file (saved or
 // opened) and a signature of it then, so the panel can say whether there are changes since.
 const FILE = 'studio-composer:file';
+let slotNow = openSlot(); // this tab's place in My sites (D-077)
+/** Whether another tab has since opened a different site, leaving this tab's in the list. */
+const leftBehind = () => { try { return openSlot().slot !== slotNow.slot && localStorage.getItem('studio-composer:slot') != null; } catch { return false; } };
 const sigOf = (json) => { let x = 0x811c9dc5; for (let i = 0; i < json.length; i++) { x ^= json.charCodeAt(i); x = Math.imul(x, 0x01000193); } return `${json.length}.${(x >>> 0).toString(36)}`; };
 let fileMark = (() => { try { const v = JSON.parse(localStorage.getItem(FILE) || 'null'); return v && typeof v.sig === 'string' && Number.isFinite(v.at) ? v : null; } catch { return null; } })();
 // What opening adds to the saved site (its id, an empty list of pages) is no change since its project file.
-if (!fromLink && storedJson && fileMark && fileMark.sig === sigOf(storedJson) && fileMark.sig !== sigOf(JSON.stringify(site))) {
+if ((!fromLink || keptForLink) && storedJson && fileMark && fileMark.sig === sigOf(storedJson) && fileMark.sig !== sigOf(JSON.stringify(site))) {
   fileMark = { ...fileMark, sig: sigOf(JSON.stringify(site)) };
   try { localStorage.setItem(FILE, JSON.stringify(fileMark)); } catch { /* kept for this visit */ }
 }
@@ -86,7 +103,7 @@ function writeSite() {
   const json = JSON.stringify(site);
   renderFileState(json);
   try {
-    localStorage.setItem(STORE, json);
+    if (leftBehind()) park({ ...slotNow, at: Date.now(), file: fileMark, json }); else localStorage.setItem(STORE, json);
     const again = saveFailed;
     savedAt = Date.now(); saveFailed = false; renderSaved();
     if (again) page.report(T('cx.savedAgain'));
@@ -125,11 +142,12 @@ function renderFileState(json = JSON.stringify(site)) {
   out.textContent = error ? T(error) : !fileMark ? T('cx.fileNone') : `${T(fileMark.how === 'opened' ? 'cx.fileOpened' : 'cx.fileSaved')} · ${fmtWhen(fileMark.at)}${changed ? ` · ${T('cx.fileChanged')}` : ''}${counts}`;
   out.classList.toggle('is-error', !!error);
   out.classList.toggle('is-changed', !error && (!fileMark || changed));
+  if (page) renderSitesButton();
 }
 function markFile(how, name, json = JSON.stringify(site), counts = null) {
   fileMark = { how, name: String(name || '').slice(0, 200), at: Date.now(), sig: sigOf(json) };
   fileNote = counts && counts.some(([, n]) => n > 0) ? { sig: fileMark.sig, counts } : null;
-  try { localStorage.setItem(FILE, JSON.stringify(fileMark)); } catch { /* kept for this visit */ }
+  try { if (leftBehind()) park({ ...slotNow, at: Date.now(), file: fileMark, json }); else localStorage.setItem(FILE, JSON.stringify(fileMark)); } catch { /* kept for this visit */ }
   renderFileState(json);
 }
 /** Say beside the project buttons why a file was not opened. */
@@ -690,7 +708,13 @@ function applyReply(raw, { tell = true, fromTab = false } = {}) {
   if (!reply) { if (tell) page.report(T('cx.replyBad')); return null; }
   // A reply for another site (the builder has a different project open) adds nothing, so it can be opened again
   // once that site is open.
-  if (!replyFits(allSections(site), reply, site.id)) { if (tell && !fromTab) page.report(T('cx.replyOther')); return null; }
+  let moved = '';
+  if (!replyFits(allSections(site), reply, site.id)) {
+    const other = fromTab ? null : siteForReply(reply);
+    if (!other) { if (tell && !fromTab) page.report(T('cx.replyOther')); return null; }
+    moved = SW('forReply', { name: nameIn(other) });
+    if (!switchTo(other, moved)) return null;
+  }
   commitHist();
   // Notes whose section is gone go to the home page's first section after the header, with their context first.
   const first = site.sections.find((s) => s.type !== 'header') || site.sections[0] || null;
@@ -711,7 +735,7 @@ function applyReply(raw, { tell = true, fromTab = false } = {}) {
     const only = (list) => list.filter((e) => res.added.has(e.id));
     siteTabs.postMessage({ reply: { site: reply.site, by: reply.by, on: reply.on, notes: only(reply.notes), replies: only(reply.replies) } });
   }
-  if (tell && !(fromTab && !res.notes && !res.replies)) page.report(replyReport(reply, res, fromTab));
+  if (tell && !(fromTab && !res.notes && !res.replies)) page.report([moved, replyReport(reply, res, fromTab)].filter(Boolean).join(' · '));
   return res;
 }
 /** The status line after a reply: who, how many notes and replies, and what was not added and why. */
@@ -1190,7 +1214,7 @@ function filmPicker(sec) {
   });
   describe();
   const make = h('a', { class: 'cx-btn', 'data-film-make': '', href: 'films.html' }, T('cx.filmMake'));
-  const aim = () => { make.href = `films.html?for=${encodeURIComponent(sec.uid)}&chapters=${storyChapters(sec)}${L() === 'he' ? '&dir=rtl' : ''}`; };
+  const aim = () => { make.href = `films.html?for=${encodeURIComponent(sec.uid)}&chapters=${storyChapters(sec)}&site=${encodeURIComponent(site.id)}${L() === 'he' ? '&dir=rtl' : ''}`; };
   aim();
   // The studio sends the film back to the site saved in this browser, so that site must be there.
   make.addEventListener('click', () => { aim(); writeSite(); });
@@ -1296,7 +1320,8 @@ function modelPicker(sec) {
   box.append(h('p', { class: 'cx-muted' }, MW('rights')));
   const del = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-model-delete': '' }, MW('del'));
   del.addEventListener('click', async () => {
-    if (!confirm(MW('sure', { name: rec.name || MW('untitled') }))) return;
+    const also = parkedSites().filter((e) => e.slot !== slotNow.slot && allSections(e.site).some((s) => modelOf(s) === cur)).map(nameIn);
+    if (!confirm(MW('sure', { name: rec.name || MW('untitled') }) + (also.length ? `\n\n${SW('modelToo', { names: also.join(', ') })}` : ''))) return;
     await deleteModel(cur); await loadOwnModels();
     choose('');
     for (const s of secs()) if (modelOf(s) === cur) refreshSection(s.uid, true);
@@ -1720,7 +1745,7 @@ const localAddr = (href) => {
     return !/^https?:$/.test(u.protocol) || /^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(host) || /\.(local|localhost)$/i.test(host);
   } catch { return true; }
 };
-let clientAddr = '', clientUrl = '';
+let clientAddr = '', clientUrl = '', linked = false;
 function clientPage() {
   let v = clientAddr;
   if (!v) { try { v = localStorage.getItem(CLIENT_PAGE) || ''; } catch { /* not kept */ } }
@@ -1733,7 +1758,7 @@ async function makeClientLink() {
   commitHist();
   // The reply names this site by its id: the site is kept with it now (a new browser's untouched demo is not
   // saved until it changes, and would get another id after a reload).
-  writeSite();
+  writeSite(); linked = true;
   const addr = clientPage();
   const data = { v: 1, site: forClient(site, { notes: $('cx-client-notes').checked }), back: location.origin + location.pathname, from: myName() };
   clientUrl = `${addr}#${await encodeData('c', data)}`;
@@ -1791,6 +1816,132 @@ function loadSite(next, message) {
   page.report(message);
 }
 
+// ------------------------------------------------------------------ several sites in this browser (D-077)
+const SITE_WORDS = {
+  title: ['My sites', 'האתרים שלי'], untitled: ['Untitled site', 'אתר ללא שם'], here: ['Open now', 'פתוח עכשיו'],
+  note: ['Your sites are kept in this browser. Save a project file to keep one elsewhere.', 'האתרים שמורים בדפדפן הזה. כדי לשמור אתר במקום אחר, שמרו קובץ פרויקט.'],
+  open: ['Open', 'פתיחה'], copy: ['Duplicate', 'שכפול'], rename: ['Rename', 'שינוי שם'], del: ['Delete', 'מחיקה'], close: ['Close', 'סגירה'],
+  add: ['New site…', 'אתר חדש…'], fromFile: ['Open project…', 'פתיחת פרויקט…'],
+  copyOf: ['{name} (copy)', '{name} (עותק)'], copyNote: ['A duplicate is a separate site, with the same pages and photos and without notes or status marks.', 'שכפול יוצר אתר נפרד, עם אותם עמודים ותמונות ובלי הערות וסימונים.'],
+  name: ['Name in this list', 'השם ברשימה הזו'], save: ['Save', 'שמירה'], cancel: ['Cancel', 'ביטול'],
+  pages: ['Pages: {n}', 'עמודים: {n}'], notes: ['Open notes: {n}', 'הערות פתוחות: {n}'],
+  opened: ['Opened: {name}', 'נפתח: {name}'], copied: ['Duplicated. You are now editing {name}', 'שוכפל. עכשיו עורכים את {name}'],
+  kept: ['"{name}" is kept in My sites', '"{name}" נשמר ב"האתרים שלי"'],
+  keepNote: ['The site you are editing, "{name}", stays in My sites.', 'האתר שאתם עורכים, "{name}", נשאר ב"האתרים שלי".'],
+  twinNote: ['This replaces "{name}" in My sites. Undo brings it back until the page is reloaded.', 'הפתיחה מחליפה את "{name}" ב"האתרים שלי". "ביטול פעולה" מחזיר אותו, עד שהעמוד נטען מחדש.'],
+  twinDirty: ['"{name}" has changes that are not in a project file.', 'באתר "{name}" יש שינויים שלא נשמרו בקובץ פרויקט.'],
+  modelToo: ['Other sites in My sites use it too: {names}', 'גם אתרים אחרים ב"האתרים שלי" משתמשים בו: {names}'],
+  sure: ['Delete "{name}" from this browser? This cannot be undone.', 'למחוק את "{name}" מהדפדפן הזה? אי אפשר לבטל את זה.'],
+  deleted: ['"{name}" was deleted.', '"{name}" נמחק.'],
+  full: ['There is no room in this browser for another site. Save a project file and delete a site you no longer need.', 'אין בדפדפן הזה מקום לאתר נוסף. שמרו קובץ פרויקט ומחקו אתר שכבר לא צריך.'],
+  gone: ['That site is no longer in this browser.', 'האתר הזה כבר לא נמצא בדפדפן.'],
+  busy: ['Wait for the current task to finish.', 'חכו שהפעולה הנוכחית תסתיים.'],
+  forReply: ['Opened "{name}", the site this reply is for', 'נפתח "{name}", האתר שהתשובה מיועדת לו'],
+};
+const SW = (k, o = {}) => SITE_WORDS[k][L() === 'he' ? 1 : 0].replace(/\{(\w+)\}/g, (_, x) => String(o[x] ?? ''));
+const nameIn = (e) => e.name || siteName(e.site) || SW('untitled');
+const thisSite = () => ({ ...slotNow, file: fileMark, json: JSON.stringify(site), site });
+// A demo a client link was made from is kept too: the client's reply will name it.
+const untouched = () => !fileMark && !linked && sigOf(JSON.stringify(site)) === pristine;
+
+const otherSites = () => parkedSites().filter((e) => e.slot !== slotNow.slot);
+function renderSitesButton() {
+  const b = $('cx-sites'); if (!b) return;
+  const words = [`${SW('title')} (${otherSites().length + 1})`, nameIn({ ...slotNow, site })];
+  if (b.dataset.words === words.join('\n')) return;
+  b.dataset.words = words.join('\n');
+  b.replaceChildren(h('span', {}, words[0]), ' ', h('b', { dir: 'auto' }, words[1]));
+}
+let siteTrouble = ''; // why the last switch did not happen, for the list to say
+const noSwitch = (k) => { siteTrouble = SW(k); page.report(siteTrouble); return false; };
+/** Show `next` ({slot, name, file, json}) in place of the open site, which is kept in the list. */
+function switchTo(next, message, { keep = true } = {}) {
+  if ($('cx-export').disabled || $('cx-audit').disabled || savingFile) return noSwitch('busy');
+  commitHist(); saveNow();
+  const prev = thisSite();
+  try { swap(keep ? { ...prev, at: Date.now() } : null, next, { behind: leftBehind() }); } catch { return noSwitch('full'); }
+  slotNow = { slot: next.slot, name: next.name || '', at: Date.now() };
+  fileMark = next.file || null; fileNote = null;
+  editTimers.forEach((t) => clearTimeout(t)); editTimers.clear(); clearTimeout(bizTimer);
+  reviewOpen.clear(); reviewShowDone.clear(); focusOpen.clear();
+  lastAudit = null; renderAudit();
+  clientUrl = ''; $('cx-clientbox').hidden = true; $('cx-sharebox').hidden = true;
+  const s = JSON.parse(next.json); s.pages = cleanPages(s.pages);
+  loadSite(s, message);
+  clearTimeout(hist.timer); hist.timer = 0; hist.past = []; hist.future = []; hist.cur = JSON.stringify(site); histButtons();
+  writeSite(); renderSitesButton(); renderStored();
+  $('cx-preview').scrollTop = 0;
+  return true;
+}
+function openParked(slot) {
+  const e = parkedSite(slot);
+  if (!e) return noSwitch('gone');
+  return switchTo(e, SW('opened', { name: nameIn(e) }));
+}
+/** Bring in a new or opened site. Work in progress is kept in the list; an untouched demo, or the same site, is replaced as before. */
+const keepsCurrent = (next) => !untouched() && !(next && next.id && next.id === site.id) && canKeep();
+const parkedTwin = (next) => (next && next.id ? otherSites().find((e) => e.site.id === next.id) : null);
+function bringIn(next, message, undoWords) {
+  giveId(next);
+  // The same site waiting in the list is opened and replaced there, so one site never has two places.
+  const twin = next.id !== site.id && parkedTwin(next);
+  if (twin && !switchTo(twin, '', { keep: !untouched() })) throw new Error('sites: not kept');
+  if (!keepsCurrent(next)) { loadSite(next, undoWords ? `${message} · ${undoWords}` : message); return; }
+  const was = nameIn({ ...slotNow, site });
+  if (!switchTo({ slot: newSlot(), name: '', file: null, json: JSON.stringify(next) }, `${message} · ${SW('kept', { name: was })}`)) throw new Error('sites: not kept');
+}
+function duplicateSite(e) {
+  const name = cleanSiteName(SW('copyOf', { name: nameIn(e) }));
+  return switchTo({ slot: newSlot(), name, file: null, json: JSON.stringify(copyOfSite(e.site, newSiteId())) }, SW('copied', { name }));
+}
+function renameSite(e, name) {
+  try {
+    if (e.slot === slotNow.slot) {
+      const was = slotNow; slotNow = { ...slotNow, name: cleanSiteName(name) };
+      try { if (leftBehind()) park({ ...thisSite(), at: Date.now() }); else setOpenSlot(slotNow); } catch (err) { slotNow = was; throw err; }
+    }
+    else { const now = parkedSite(e.slot); if (now) park({ ...now, name }); }
+  } catch { noSwitch('full'); }
+  renderSitesButton();
+}
+function renderSites(focus = '', editing = '') {
+  const dlg = $('cx-sitesdlg');
+  const btn = (k, e, on, cls = '') => { const b = h('button', { type: 'button', class: `cx-btn ${cls}`, 'data-site-act': k, 'aria-label': e ? `${SW(k)}: ${nameIn(e)}` : false }, SW(k)); b.addEventListener('click', on); return b; };
+  const leave = (done) => { if (done) { dlg.close(); $('cx-sites').focus(); } else renderSites('#cx-sites-close'); };
+  const rows = [thisSite(), ...otherSites()].map((e, i) => {
+    const list = pagesOf({ ...e.site, pages: cleanPages(e.site.pages) }), notes = reviewSummary(list).open;
+    const facts = [i ? (e.at ? fmtWhen(e.at) : '') : SW('here'), SW('pages', { n: list.length }), notes ? SW('notes', { n: notes }) : ''].filter(Boolean).join(' · ');
+    const dot = h('i', { class: 'cx-sites__dot', 'aria-hidden': 'true', style: /^#[0-9a-f]{6}$/i.test(e.site.accent || '') ? `background:${e.site.accent}` : false });
+    const li = h('li', { class: 'cx-sites__row', 'data-slot': e.slot, 'aria-current': i ? false : 'true' }, dot);
+    if (editing === e.slot) {
+      const inp = h('input', { type: 'text', maxlength: '80', dir: 'auto', value: nameIn(e), 'aria-label': SW('name'), id: 'cx-site-name' });
+      const form = h('form', { class: 'cx-sites__edit' }, inp, h('button', { type: 'submit', class: 'cx-btn cx-btn--primary' }, SW('save')), btn('cancel', null, () => renderSites(`[data-slot="${e.slot}"] [data-site-act=rename]`)));
+      form.addEventListener('submit', (ev) => { ev.preventDefault(); renameSite(e, inp.value); renderSites(`[data-slot="${e.slot}"] [data-site-act=rename]`); });
+      inp.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); renderSites(`[data-slot="${e.slot}"] [data-site-act=rename]`); } });
+      li.append(form); return li;
+    }
+    li.append(h('div', { class: 'cx-sites__text' }, h('b', { dir: 'auto' }, nameIn(e)), h('small', {}, facts)),
+      h('div', { class: 'cx-sites__acts' }, ...(i ? [btn('open', e, () => leave(openParked(e.slot)), 'cx-btn--primary')] : []),
+        btn('copy', e, () => leave(i && !parkedSite(e.slot) ? noSwitch('gone') : duplicateSite(i ? parkedSite(e.slot) : thisSite()))),
+        btn('rename', e, () => renderSites('#cx-site-name', e.slot)),
+        ...(i ? [btn('del', e, () => { if (!confirm(SW('sure', { name: nameIn(e) }))) return; unpark(e.slot); renderSitesButton(); renderStored(); renderSites('#cx-sites-close'); $('cx-sites-said').textContent = SW('deleted', { name: nameIn(e) }); }, 'cx-btn--ghost')] : [])));
+    return li;
+  });
+  const close = btn('close', null, () => dlg.close(), 'cx-btn--ghost'); close.id = 'cx-sites-close';
+  dlg.replaceChildren(h('div', { class: 'cx-sites' }, h('h2', { id: 'cx-sites-h' }, SW('title')), h('p', { class: 'cx-muted' }, `${SW('note')} ${SW('copyNote')}`),
+    h('ul', { class: 'cx-sites__list' }, ...rows), h('p', { id: 'cx-sites-said', class: 'cx-muted', role: 'status' }),
+    h('div', { class: 'cx-wizard__actions' }, close, btn('fromFile', null, () => { dlg.close(); $('cx-open').focus(); $('cx-open').click(); }), btn('add', null, () => { dlg.close(); $('cx-new').focus(); $('cx-new').click(); }, 'cx-btn--primary'))));
+  if (siteTrouble) { $('cx-sites-said').textContent = siteTrouble; siteTrouble = ''; }
+  const n = focus && dlg.querySelector(focus); if (n) { n.focus(); if (n.select) n.select(); }
+}
+function wireSites() {
+  $('cx-sites').addEventListener('click', () => { commitHist(); siteTrouble = ''; renderSites(); $('cx-sitesdlg').showModal(); });
+  window.addEventListener('storage', (e) => { if (e.key && e.key.startsWith('studio-composer:s')) renderSitesButton(); });
+  renderSitesButton();
+}
+/** The parked site a client's reply is for, by the site's id alone. */
+const siteForReply = (reply) => parkedTwin({ id: reply && reply.site });
+
 // ------------------------------------------------------------------ new site (D-048)
 // One dialog: the kind of site, a style, the page language and the business details. The details go
 // into site.business, and every section field they cover is left empty so it takes them.
@@ -1798,7 +1949,12 @@ function wireWizard() {
   const dlg = $('cx-wizard'), form = $('cx-wizard-form');
   const defaults = { local: 'friendly', demo: 'studio', launch: 'studio' };
   form.addEventListener('change', (e) => { if (e.target.name === 'tpl') form.elements.style.value = defaults[e.target.value] || 'studio'; });
-  $('cx-new').addEventListener('click', () => { form.reset(); dlg.showModal(); });
+  $('cx-new').addEventListener('click', () => {
+    form.reset();
+    const note = dlg.querySelector('[data-i18n="cx.wzNote"]');
+    note.textContent = keepsCurrent(null) ? SW('keepNote', { name: nameIn({ ...slotNow, site }) }) : T('cx.wzNote');
+    dlg.showModal();
+  });
   dlg.addEventListener('close', () => { if (dlg.returnValue === 'create') createSite(new FormData(form)); dlg.returnValue = ''; });
 }
 function createSite(fd) {
@@ -1818,7 +1974,7 @@ function createSite(fd) {
     const map = BUSINESS_FIELDS[s.type]; if (!map) continue;
     for (const [field2, key] of Object.entries(map)) if (given.has(key)) for (const l of ['en', 'he']) if (s.copy && s.copy[l]) delete s.copy[l][field2];
   }
-  loadSite(next, T('cx.wzDone'));
+  try { bringIn(next, T('cx.wzDone')); } catch { /* said already */ }
 }
 
 // ------------------------------------------------------------------ project files (D-054)
@@ -1859,7 +2015,11 @@ function saveProjectFile() {
 }
 /** What the chosen file holds, before anything changes; resolves true when the person chooses Open. */
 function confirmOpen(fileName, r) {
-  const dlg = $('cx-opendlg'), s = r.site, list = pagesOf(s), notes = reviewSummary(list).open, dirty = unsaved();
+  const dlg = $('cx-opendlg'), s = r.site, list = pagesOf(s), notes = reviewSummary(list).open;
+  giveId(s);
+  const twin = s.id !== site.id && parkedTwin(s), keep = keepsCurrent(s), dirty = !keep && unsaved();
+  const twinWords = () => { const name = nameIn(twin); return [!twin.file || twin.file.sig !== sigOf(twin.json) ? SW('twinDirty', { name }) : '', SW('twinNote', { name }), keep ? SW('keepNote', { name: nameIn({ ...slotNow, site }) }) : ''].filter(Boolean).join(' '); };
+  $('cx-opendlg-replace').textContent = twin ? twinWords() : keep ? SW('keepNote', { name: nameIn({ ...slotNow, site }) }) : T('cx.openReplace');
   $('cx-opendlg-file').textContent = fileName;
   $('cx-opendlg-kind').textContent = T(r.kind === 'project' ? 'cx.kindProject' : r.kind === 'export' ? 'cx.kindExport' : 'cx.kindJson');
   const rows = [[T('cx.oSite'), siteName(s) || T('cx.oUntitled')], [T('cx.oPages'), list.length], [T('cx.oSections'), allSections(s).length], [T('cx.oPhotos'), r.photos.size]];
@@ -1901,7 +2061,7 @@ async function openFile(file) {
     await loadOwnFilms(); await loadOwnModels();
     if (res.models) msg.push(`${T('cx.models')}: ${res.models}`);
     if (res.modelsLost) msg.push(`${T('cx.modelsLost')}: ${res.modelsLost}`);
-    loadSite(res.site, [...msg, T('cx.openUndo')].join(' · '));
+    try { bringIn(res.site, msg.join(' · '), T('cx.openUndo')); } catch { renderFileState(); return; }
     markFile('opened', file.name, undefined, [['cx.photosBad', res.failed], ['cx.photosOut', res.missing], ['cx.filmsLost', res.filmsLost], ['cx.modelsLost', res.modelsLost]]);
     window.studioComposer.lastOpen = { kind: r.kind, stored: res.stored, failed: res.failed, missing: res.missing };
     renderStored();
@@ -1964,6 +2124,7 @@ function photosInUse() {
   const add = (json) => { try { for (const id of refsIn(JSON.parse(json)).keys()) ids.add(id); } catch { /* not JSON */ } };
   for (const json of [...hist.past, ...hist.future, hist.cur]) add(json);
   try { const saved = localStorage.getItem(STORE); if (saved) add(saved); } catch { /* storage blocked */ }
+  for (const e of parkedSites()) add(e.json);
   return ids;
 }
 // Other composer tabs in this browser share its photos. Asked before the list is made and before a removal, each
@@ -2095,10 +2256,12 @@ serveFilms(); serveModels();
 await Promise.race([Promise.all([loadOwnFilms(), loadOwnModels()]), new Promise((r) => setTimeout(r, 1500))]);
 /** Back from the film studio (composer.html?for=<section>&film=<id>): that story takes the film, as one Undo step. */
 function takeStudioFilm() {
-  const q = new URLSearchParams(location.search), film = q.get('film'), u = q.get('for');
+  const q = new URLSearchParams(location.search), film = q.get('film'), u = q.get('for'), to = q.get('site');
   if (!film) return;
-  q.delete('film'); q.delete('for');
+  q.delete('film'); q.delete('for'); q.delete('site');
   history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+  // Made for another site than the one open now (D-077): it goes to that site, or nowhere when that one is gone.
+  if (to && to !== site.id && ownFilms.has(film)) { const e = parkedTwin({ id: to }); if (!e || !openParked(e.slot)) return; }
   const rec = ownFilms.get(film), sec = allSections(site).find((s) => s.uid === u && s.type === 'story');
   if (!rec || !sec) return;
   commitHist();
@@ -2120,12 +2283,12 @@ onFilmsChange(async () => {
   const cur = secs().find((s) => s.uid === selected);
   if (cur && cur.type === 'story') renderEditor();
 });
-page = initControls({ onDir: () => { fillAddTypes(); fillPageTypes(); renderPages(); renderPageSettings(); renderList(); renderEditor(); renderAudit(); renderSaved(); renderFileState(); renderStored(); }, onTheme: () => {} });
-fillAddTypes(); fillPageTypes(); wireSettings(); wirePages(); wireList(); wirePreviewLinks(); wireBusiness(); wireWizard(); wireProject(); fillBusiness(); renderPages(); renderPageSettings(); renderList(); renderEditor(); rebuildPreview(); histButtons(); renderFileState();
+page = initControls({ onDir: () => { fillAddTypes(); fillPageTypes(); renderPages(); renderPageSettings(); renderList(); renderEditor(); renderAudit(); renderSaved(); renderFileState(); renderStored(); renderSitesButton(); }, onTheme: () => {} });
+fillAddTypes(); fillPageTypes(); wireSettings(); wirePages(); wireList(); wirePreviewLinks(); wireBusiness(); wireWizard(); wireProject(); wireSites(); fillBusiness(); renderPages(); renderPageSettings(); renderList(); renderEditor(); rebuildPreview(); histButtons(); renderFileState();
 $('cx-stored').addEventListener('toggle', () => { if ($('cx-stored').open) renderStored(); });
 renderStored();
 takeStudioFilm();
-if (linkState === 'loaded') { save(); page.report(T('cx.shareLoaded')); }
+if (linkState === 'loaded') { save(); page.report(keptForLink ? `${T('cx.shareLoaded')} · ${SW('kept', { name: nameIn(keptForLink) })}` : T('cx.shareLoaded')); }
 else if (linkState === 'bad') page.report(T('cx.shareBad'));
 if (replyLink) applyReply(replyIn);
 // A reply link opened in this tab while the composer is open (pasted in the address bar) changes only the fragment.
@@ -2138,6 +2301,7 @@ window.addEventListener('hashchange', async () => {
 window.studioComposer = {
   get site() { return site; }, parts, select, add, move, remove, rebuildPreview, undo, redo, flushHistory: commitHist, flushSave: saveNow, get history() { return { past: hist.past.length, future: hist.future.length }; }, exportZip: buildExport, audit: runAudit, get lastAudit() { return lastAudit; },
   get page() { return currentPage; }, showPage, addPage, removePage, movePage, goTo,
+  sites: { list: () => [thisSite(), ...otherSites()].map((e) => ({ slot: e.slot, name: nameIn(e), id: e.site.id })), open: openParked },
   saveProject: saveProjectFile, openFile, get fileState() { return fileMark; }, refreshStored: renderStored,
 };
 document.documentElement.dataset.ready = 'true';

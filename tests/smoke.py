@@ -6797,6 +6797,115 @@ def test_live_model(browser):
     ctx.close()
 
 
+def test_my_sites(browser):
+    """v0.28: several sites in one browser, switching between them and duplicating (D-077)."""
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    # Light sites, so switching is quick.
+    page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (['hero3d', 'story'].includes(s.type)) studioComposer.remove(s.uid); studioComposer.site.business = {}; })()")
+    page.locator('#cx-title').fill('Alpha'); page.evaluate("studioComposer.flushHistory()")
+    LIST = "studioComposer.sites.list().map((s) => s.name)"
+    title = lambda t: f"studioComposer.site.title[studioComposer.site.lang] === {json.dumps(t)}"
+    row = lambda i, act: page.locator(f'.cx-sites__row >> nth={i}').locator(f'[data-site-act={act}]')
+    show = lambda: (page.locator('#cx-sites').click(), page.wait_for_selector('#cx-sitesdlg[open]'))
+    ref = page.evaluate("""(async () => { const I = await import('/src/composer/images.js'), R = await import('/src/composer/review.js');
+      const c = new OffscreenCanvas(64, 48); c.getContext('2d').fillRect(0, 0, 64, 48);
+      const ref = await I.addImage(new File([await c.convertToBlob({ type: 'image/png' })], 'a.png', { type: 'image/png' }));
+      studioComposer.add('image'); const s = studioComposer.site.sections.find((x) => x.type === 'image'); s.copy.en.image = ref; s.copy.en.alt = 'A';
+      R.addNote(s, { by: 'Me', text: 'Check this' }); studioComposer.flushHistory(); return ref; })()""")
+    alpha = page.evaluate("studioComposer.site.id")
+    with page.expect_download(timeout=30000):
+        page.locator('#cx-save-file').click()
+    wait_js(page, "!!studioComposer.fileState", 5000)
+
+    page.locator('#cx-new').click()
+    note = page.locator('#cx-wizard [data-i18n="cx.wzNote"]').inner_text()
+    page.locator('#cx-wizard [name=tpl][value=demo]').check(); page.locator('#cx-wizard [name=lang][value=en]').check(); page.locator('#cx-wizard [name=name]').fill('Beta')
+    page.locator('#cx-wizard button[value=create]').click()
+    made = wait_js(page, "studioComposer.sites.list().length === 2", 10000)
+    page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (['hero3d', 'story'].includes(s.type)) studioComposer.remove(s.uid); studioComposer.flushHistory(); })()")
+    st = page.evaluate(f"[{LIST}, document.getElementById('cx-sites').textContent, studioComposer.fileState]")
+    check('my sites: a new site leaves the one being edited in the list', '"Alpha"' in note and made and st == [['Beta', 'Alpha'], 'My sites (2) Beta', None], f'{note} {st}')
+
+    page.locator('#cx-stored > summary').click()
+    stored = wait_js(page, "document.getElementById('cx-stored-body').textContent.length > 0 && !document.querySelector('[data-stored-remove]')", 8000)
+    check('my sites: photos of a site that is not open still count as in use', stored)
+
+    show(); row(1, 'open').click()
+    back = wait_js(page, title('Alpha'), 8000)
+    st = page.evaluate("[document.getElementById('cx-title').value, !!studioComposer.fileState, studioComposer.history.past, document.activeElement.id, !!document.querySelector('#cx-site .cx-sec--image')]")
+    check('my sites: opening another site brings back its content and its project-file state, with a fresh Undo', back and st == ['Alpha', True, 0, 'cx-sites', True], str(st))
+
+    show(); row(0, 'copy').click()
+    copied = wait_js(page, "studioComposer.sites.list()[0].name === 'Alpha (copy)'", 8000)
+    c = page.evaluate("(() => { const s = studioComposer.site.sections.find((x) => x.type === 'image'); return [studioComposer.site.id, 'review' in s, s.copy.en.image.id]; })()")
+    page.locator('#cx-title').fill('Gamma'); page.evaluate("studioComposer.flushHistory()")
+    check('my sites: a duplicate has its own id and the same photos, without notes', copied and c[0] != alpha and c[1] is False and c[2] == ref['id'], str(c))
+
+    show(); row(0, 'rename').click()
+    page.locator('#cx-site-name').fill('Third'); page.keyboard.press('Enter')
+    named = page.evaluate(f"[{LIST}[0], document.activeElement.dataset.siteAct]")
+    row(0, 'rename').click(); page.keyboard.press('Escape')
+    esc = page.evaluate("[document.getElementById('cx-sitesdlg').open, !!document.getElementById('cx-site-name')]")
+    page.keyboard.press('Escape')
+    check('my sites: renaming by keyboard; Escape leaves the field first', named == ['Third', 'rename'] and esc == [True, False], f'{named} {esc}')
+    open_page(page, 'composer.html')
+    check('my sites: the list and the open site survive a reload', page.evaluate(LIST) == ['Third', 'Alpha', 'Beta'] and page.evaluate(title('Gamma')), str(page.evaluate(LIST)))
+
+    # A client's reply for a site in the list opens that site.
+    link = page.evaluate("""(async (id) => { const S = await import('/src/composer/share.js'), R = await import('/src/composer/review.js');
+      return S.encodeData('reply', { site: id, by: 'Dana', on: ['s1'], notes: [{ uid: 's1', id: R.newId(), at: Date.now(), text: 'From the client' }], replies: [] }); })(%s)""" % json.dumps(alpha))
+    page.evaluate("(l) => { location.hash = l; }", link)
+    got = wait_js(page, f"studioComposer.site.id === '{alpha}' && JSON.stringify(studioComposer.site.sections[0].review || {{}}).includes('From the client')", 8000)
+    check('my sites: a client\'s reply opens the site it is for and adds its notes there', got and 'Alpha' in page.locator('#status').text_content(), page.locator('#status').text_content())
+
+    # A project file of another site opens beside; the same site's file replaces its own place.
+    OPENF = """async (how) => { const P = await import('/src/composer/project.js'), R = await import('/src/composer/review.js');
+      if (how === 'new') { window.__f = JSON.parse(JSON.stringify(studioComposer.site)); window.__f.id = R.newSiteId(); window.__f.title = { en: 'Delta' }; }
+      else window.__f.title = { en: 'Delta 2' };
+      const b = await P.buildProject(window.__f); studioComposer.openFile(new File([b.data], 'd.zip')); }"""
+    page.evaluate(OPENF, 'new'); page.wait_for_selector('#cx-opendlg[open]')
+    said = page.evaluate("[document.getElementById('cx-opendlg-replace').textContent, document.getElementById('cx-opendlg-unsaved').hidden]")
+    page.locator('#cx-opendlg-go').click(); wait_js(page, title('Delta'), 10000)
+    page.evaluate("studioComposer.sites.open(studioComposer.sites.list().find((s) => s.name === 'Beta').slot)")
+    page.evaluate(OPENF, 'again'); page.wait_for_selector('#cx-opendlg[open]')
+    twin = page.locator('#cx-opendlg-replace').inner_text()
+    page.locator('#cx-opendlg-go').click(); wait_js(page, title('Delta 2'), 10000)
+    names = page.evaluate(LIST)
+    check('my sites: another site\'s project file opens beside the rest; the same site\'s file takes its own place', 'stays in My sites' in said[0] and said[1] and 'replaces "Delta"' in twin and sorted(names) == ['Alpha', 'Beta', 'Delta 2', 'Third'], f'{said} {twin} {names}')
+
+    # Another tab still on the site this one left saves into that site's place.
+    tab = ctx.new_page(); open_page(tab, 'composer.html')
+    page.evaluate("studioComposer.sites.open(studioComposer.sites.list().find((s) => s.name === 'Beta').slot)")
+    tab.locator('#cx-title').fill('Delta 3'); tab.evaluate("studioComposer.flushSave()")
+    st = page.evaluate(f"[JSON.parse(localStorage.getItem('studio-composer:v1')).id === studioComposer.site.id, {LIST}.includes('Delta 3')]")
+    tab.close()
+    check('my sites: a second tab left on the earlier site saves there and does not overwrite this one', st == [True, True], str(st))
+
+    # No room: nothing changes.
+    page.evaluate("(() => { window.__set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k.startsWith('studio-composer:site:')) throw new DOMException('full', 'QuotaExceededError'); return window.__set.call(this, k, v); }; })()")
+    before = page.evaluate(LIST)
+    show(); row(0, 'copy').click()
+    full = page.evaluate(f"[{LIST}, document.getElementById('cx-sites-said').textContent]")
+    page.evaluate("(() => { Storage.prototype.setItem = window.__set; })()")
+    check('my sites: with no room in storage nothing changes and the composer says why', full[0] == before and 'no room' in full[1], str(full))
+    row(1, 'del').click()
+    check('my sites: a site can be deleted; the open one cannot', len(page.evaluate(LIST)) == 3 and page.locator('.cx-sites__row >> nth=0').locator('[data-site-act=del]').count() == 0)
+    page.keyboard.press('Escape')
+    share = page.evaluate("""(async () => { const S = await import('/src/composer/share.js'), R = await import('/src/composer/review.js');
+      return S.encodeSite({ id: R.newSiteId(), lang: 'en', title: { en: 'Shared' }, sections: [{ type: 'text', uid: 't1', copy: { en: { heading: 'Hi' } }, params: {} }] }); })()""")
+    page.goto('about:blank'); open_page(page, 'composer.html#' + share)
+    names = page.evaluate(LIST)
+    check('my sites: a share link to another site opens beside the saved one', names[:2] == ['Shared', 'Beta'] and len(names) == 4 and 'kept in My sites' in page.locator('#status').text_content(), str(names))
+    page.locator('#dir').click(); page.set_viewport_size({'width': 390, 'height': 844}); show()
+    he = page.evaluate("[document.getElementById('cx-sites-h').textContent, (d => d.scrollWidth > d.clientWidth + 1)(document.getElementById('cx-sitesdlg'))]")
+    check('my sites: in Hebrew at 390 px the list fits; no console errors', he == ['האתרים שלי', False] and not [e for e in errors if 'ERR_ABORTED' not in e], f'{he} {errors[:3]}')
+    ctx.close()
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -6818,7 +6927,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('device3d', lambda: test_device3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('laptop', lambda: test_laptop(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('filmclip', lambda: test_film_clip(browser)), ('livemodel', lambda: test_live_model(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('laptop', lambda: test_laptop(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('filmclip', lambda: test_film_clip(browser)), ('livemodel', lambda: test_live_model(browser)), ('mysites', lambda: test_my_sites(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()
