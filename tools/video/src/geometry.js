@@ -84,6 +84,27 @@ export function deviceRect(body) {
   return { left: Math.round(body.x + body.w / 2 - w / 2), top: Math.round(body.y + body.h / 2 - h / 2), width: w, height: h };
 }
 
+// The 3D laptop's photographs (D-074): their size, and the share of it the laptop fills, turned up to `turn` degrees.
+export const LAPTOP_SHOT = { w: 1400, h: 1050, fill: 0.94, turn: 20 };
+
+/** Where the 3D laptop stands in a format: the whole of it below the words, or beside them in the wide format. */
+export function laptopBody(g) {
+  const ratio = LAPTOP_SHOT.h / LAPTOP_SHOT.w;
+  const at = (cx, cy, w) => { const h = Math.round(w * ratio); return { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w: Math.round(w), h }; };
+  if (g.wide) {
+    const b = g.phone.body, w = 1040, cx = b.x + b.w / 2;
+    return at(Math.min(g.W - w / 2 - 30, Math.max(w / 2 + 30, cx)), g.H / 2, w);
+  }
+  const k = g.W / 1080, top = g.phone.body.y, tall = g.H / g.W > 1.5;
+  const bottom = g.H - (tall ? 420 : 60) * k, w = Math.min(g.W - 70 * k, (bottom - top) / ratio);
+  return at(g.W / 2, (top + bottom) / 2, w);
+}
+/** Where a photograph of the 3D laptop goes so that the laptop in it fills `body`. */
+export function laptopRect(body) {
+  const w = body.w / LAPTOP_SHOT.fill, h = (w * LAPTOP_SHOT.h) / LAPTOP_SHOT.w;
+  return { left: Math.round(body.x + body.w / 2 - w / 2), top: Math.round(body.y + body.h / 2 - h / 2), width: Math.round(w), height: Math.round(h) };
+}
+
 /** The room a product's film has in a format (D-071): below the words, or beside them in the wide format. */
 export function productArea(g) {
   if (g.wide) {

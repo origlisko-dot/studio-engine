@@ -2,9 +2,11 @@
 // the tool reports and what the video shows agree. Every length is in frames at FPS.
 
 export const FPS = 30;
-export const STYLES = ['combined', 'phone', 'camera', 'kinetic', 'device', 'product'];
+export const STYLES = ['combined', 'phone', 'camera', 'kinetic', 'device', 'laptop', 'product'];
 /** Styles that open with a line of the site. */
-export const WITH_HOOK = ['combined', 'kinetic', 'device', 'product'];
+export const WITH_HOOK = ['combined', 'kinetic', 'device', 'laptop', 'product'];
+/** Styles whose tour is on a 3D device (D-068, D-074). */
+export const ON_DEVICE = ['device', 'laptop'];
 export const END = 96; // the closing card
 export const CROSSFADE = 10; // where the tour jumps between parts of the page far apart
 export const EXIT = 14; // the phone or the page leaves while the closing card arrives

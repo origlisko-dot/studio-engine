@@ -106,3 +106,4 @@ h1 em{font-weight:400;font-style:normal;color:var(--accent)}
 .storybox{width:100%;height:min(78vh,720px);overflow:auto;overscroll-behavior:contain;border-radius:inherit;scrollbar-width:thin}
 .storybox:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .storybox>.slot{min-height:0}
+#device-swap[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}

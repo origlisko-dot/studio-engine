@@ -2,7 +2,7 @@
 // and component params, preview live, and export a standalone static site as a ZIP.
 // v0.9 (D-040): a site can have several pages; the composer edits one page at a time.
 import { registry } from './composer/registry-lite.js';
-import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES, isHero, FILMS, filmOf, isOwnFilm, PHONE_CHOICES, PHONE_STEEL, phoneChoices } from './composer/sections.js';
+import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES, isHero, FILMS, filmOf, isOwnFilm, isDeviceType, deviceChoices, PHONE_STEEL, phoneChoices } from './composer/sections.js';
 import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue, markPieces, enterNow, sectionLook, splitTitle, unsplitTitle, syncProgress, coverWords, wordsAway } from './composer/render.js';
 import { lookFields, lookOptions, motionOf, progressOf, autoEnter, autoTitle, autoScroll } from './composer/look.js';
 import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
@@ -463,7 +463,7 @@ function add(type) {
   const list = secs();
   let at = Math.max(0, list.findIndex((s) => s.uid === selected) + 1) || list.length;
   // A 3D phone added to a home page without an opening becomes its opening, at the top (D-069).
-  if (type === 'phone' && currentPage === HOME && !list.some(isHero)) { sec.params = { ...sec.params, role: 'hero' }; at = list[0] && list[0].type === 'header' ? 1 : 0; }
+  if (isDeviceType(type) && currentPage === HOME && !list.some(isHero)) { sec.params = { ...sec.params, role: 'hero' }; at = list[0] && list[0].type === 'header' ? 1 : 0; }
   list.splice(at, 0, sec);
   if (HERO_TYPES.includes(type) && currentPage !== HOME) refreshChrome(); // the page heading gives way to the hero's h1
   const items = viewItems(), idx = items.findIndex((i) => i.key === sec.uid);
@@ -1211,12 +1211,18 @@ const PHONE_WORDS = {
   scroll: ['With two screens or more, the phone stays in view while the page scrolls through them. With reduced motion, or the site\'s motion off, only the buttons change screens.', 'כשיש שני מסכים או יותר, הטלפון נשאר בתצוגה בזמן שהגלילה עוברת ביניהם. בהפחתת תנועה, או כשהתנועה באתר כבויה, רק הכפתורים מחליפים מסכים.'],
   hero: ['Its heading is the page\'s main heading. Keep one opening on a page.', 'הכותרת שלו היא הכותרת הראשית של העמוד. השאירו פתיח אחד בעמוד.'],
 };
-/** The phone section's choices, the same in both languages: `group` 'place' (above the copy) or 'look' (below it). */
+const LAPTOP_WORDS = {
+  ...PHONE_WORDS, place: ['The laptop on the page', 'המחשב בעמוד'], look: ['How the laptop looks', 'המראה של המחשב'],
+  color: ['Body colour', 'צבע הגוף'], steel: ['Back to silver', 'חזרה לכסף'], sway: ['The laptop sways gently', 'המחשב מתנדנד בעדינות'],
+  open: ['The lid opens when the laptop appears', 'המכסה נפתח כשהמחשב מופיע'],
+  scroll: ['With two screens or more, the laptop stays in view while the page scrolls through them. With reduced motion, or the site\'s motion off, only the buttons change screens.', 'כשיש שני מסכים או יותר, המחשב נשאר בתצוגה בזמן שהגלילה עוברת ביניהם. בהפחתת תנועה, או כשהתנועה באתר כבויה, רק הכפתורים מחליפים מסכים.'],
+};
+/** The phone or laptop section's choices, the same in both languages: `group` 'place' (above the copy) or 'look' (below it). */
 function phoneEditor(sec, group) {
-  const W = (pair) => pair[L() === 'he' ? 1 : 0], now = phoneChoices(sec.params);
-  const box = h('div', { class: 'cx-group', 'data-phone': group }, h('div', { class: 'cx-grouphead' }, h('h3', {}, W(PHONE_WORDS[group]))));
+  const W = (pair) => pair[L() === 'he' ? 1 : 0], now = phoneChoices(sec.params, sec.type), words = sec.type === 'laptop' ? LAPTOP_WORDS : PHONE_WORDS;
+  const box = h('div', { class: 'cx-group', 'data-phone': group }, h('div', { class: 'cx-grouphead' }, h('h3', {}, W(words[group]))));
   const set = (k, v, immediate = true) => { sec.params = { ...(sec.params || {}), [k]: v }; changed(sec.uid, immediate); };
-  for (const ch of PHONE_CHOICES.filter((x) => x.group === group)) {
+  for (const ch of deviceChoices(sec.type).filter((x) => x.group === group)) {
     const id = `cx-phone-${sec.uid}-${ch.name}`;
     const sel = h('select', { id, 'data-phone-key': ch.name }, ...Object.entries(ch.values).map(([v, words]) => h('option', { value: v }, W(words))));
     sel.value = now[ch.name];
@@ -1228,19 +1234,25 @@ function phoneEditor(sec, group) {
     });
     box.append(field(W(ch.label), sel, id));
     const hint = ch.name === 'advance' && now.advance === 'scroll' ? 'scroll' : ch.name === 'role' && now.role === 'hero' ? 'hero' : '';
-    if (hint) { const p = h('p', { class: 'cx-muted', id: `${id}-hint` }, W(PHONE_WORDS[hint])); sel.setAttribute('aria-describedby', p.id); box.append(p); }
+    if (hint) { const p = h('p', { class: 'cx-muted', id: `${id}-hint` }, W(words[hint])); sel.setAttribute('aria-describedby', p.id); box.append(p); }
   }
   if (group === 'look') {
     const id = `cx-phone-${sec.uid}-color`, color = h('input', { id, type: 'color', 'data-phone-key': 'color' });
     color.value = now.color || PHONE_STEEL;
-    const steel = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-phone-steel': '', hidden: !now.color }, W(PHONE_WORDS.steel));
+    const steel = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-phone-steel': '', hidden: !now.color }, W(words.steel));
     color.addEventListener('input', () => { set('color', color.value, false); steel.hidden = false; });
     steel.addEventListener('click', () => { set('color', ''); color.value = PHONE_STEEL; steel.hidden = true; color.focus(); });
     const sid = `cx-phone-${sec.uid}-sway`, sway = h('input', { id: sid, type: 'checkbox', 'data-phone-key': 'autoRotate' });
     sway.checked = now.autoRotate;
     sway.addEventListener('change', () => set('autoRotate', sway.checked));
-    box.prepend(box.firstChild, field(W(PHONE_WORDS.color), color, id), steel);
-    box.append(field(W(PHONE_WORDS.sway), sway, sid));
+    box.prepend(box.firstChild, field(W(words.color), color, id), steel);
+    box.append(field(W(words.sway), sway, sid));
+    if (sec.type === 'laptop') {
+      const oid = `cx-phone-${sec.uid}-open`, open = h('input', { id: oid, type: 'checkbox', 'data-phone-key': 'open' });
+      open.checked = now.open;
+      open.addEventListener('change', () => set('open', open.checked));
+      box.append(field(W(words.open), open, oid));
+    }
   }
   return box;
 }
@@ -1375,13 +1387,13 @@ function renderEditor() {
   if (HERO_TYPES.includes(sec.type)) box.append(heroSwitch(sec));
   const filmBox = sec.type === 'story' ? filmPicker(sec) : null;
   if (filmBox) box.append(filmBox);
-  if (sec.type === 'phone') box.append(phoneEditor(sec, 'place'));
+  if (isDeviceType(sec.type)) box.append(phoneEditor(sec, 'place'));
   const copyBox = copyEditor(sec);
   box.append(reviewPanel(sec), copyBox);
   // Typing the story's chapters updates the line under the film choice (how they match the film's parts).
   if (filmBox) copyBox.addEventListener('input', (e) => { if (e.target.dataset && e.target.dataset.copy === 'chapters') filmBox.refresh(); });
   const le = lookEditor(sec); if (le) box.append(le);
-  const pe = sec.type === 'phone' ? phoneEditor(sec, 'look') : paramsEditor(sec); if (pe) box.append(pe);
+  const pe = isDeviceType(sec.type) ? phoneEditor(sec, 'look') : paramsEditor(sec); if (pe) box.append(pe);
 }
 
 // ------------------------------------------------------------------ quality check (D-035)
@@ -1499,7 +1511,7 @@ function wireSettings() {
   // Motion (D-056): the preview takes the level in place, and the sections in view show it once.
   const mo = $('cx-motion'); mo.value = motionOf(site);
   mo.addEventListener('change', () => { site.motion = mo.value; save(); applySiteLook(); syncEnter();
-    for (const s of secs()) if (s.type === 'phone') refreshSection(s.uid, true); // its sway follows the site's motion
+    for (const s of secs()) if (isDeviceType(s.type)) refreshSection(s.uid, true); // its sway follows the site's motion
     syncProgress(preview(), site); renderEditor(); setNote($('cx-playnote'), ''); page.report(`${T('cx.motion')}: ${mo.selectedOptions[0].textContent}`); play(inView(), { quiet: true }); });
   // The reading progress line (D-059): added or removed in place; it moves only as the preview scrolls.
   const pr = $('cx-progress'); pr.checked = progressOf(site);

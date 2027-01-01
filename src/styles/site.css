@@ -551,3 +551,26 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
 }
 @media (prefers-reduced-motion:reduce){.cx-phone__flat,.cx-phone__flat>*,.cx-phone__mount{transition:none!important}}
 .cx-sec--phone[data-hero]>.cx-inner:has(>.cx-phone[data-mode=scroll]){padding-top:0}
+
+/* v0.27 (D-074): the 3D laptop, in the phone section's frame. */
+.cx-sec--laptop[data-hero]{border-top:0}
+.cx-sec--laptop[data-hero]>.cx-inner:has(>.cx-phone[data-mode=scroll]){padding-top:0}
+.cx-phone[data-device=laptop] .cx-phone__view,.cx-phone[data-device=laptop][data-mode] .cx-phone__view{aspect-ratio:4/3;height:auto;min-height:0;max-width:920px}
+.cx-phone[data-device=laptop] .cx-phone__view::before{width:min(100cqw,130cqh);aspect-ratio:4/3;border-radius:50%}
+.cx-phone[data-device=laptop] .cx-phone__flat{aspect-ratio:16/10;border:6px solid #0b0c0c;border-bottom-width:10px;border-radius:12px 12px 4px 4px;overflow:visible;box-shadow:0 24px 50px -24px rgba(0,0,0,.6)}
+.cx-phone[data-device=laptop] .cx-phone__flat::after{content:"";position:absolute;left:-8%;right:-8%;top:calc(100% + 12px);height:clamp(8px,2.4cqw,16px);border-radius:2px 2px 14px 14px;background:linear-gradient(#d5d8dc,#8d9095)}
+.cx-phone[data-device=laptop] .cx-phone__flat>.cx-img,.cx-phone[data-device=laptop] .cx-phone__flat>.cx-img-missing{border-radius:4px;overflow:hidden}
+.cx-phone[data-device=laptop] .cx-phone__view>.cx-phone__flat{top:46%;height:auto;width:min(80cqw,calc(84cqh * 1.6))}
+.cx-phone[data-device=laptop] .cx-phone__all li{width:min(420px,88%)}
+.cx-phone[data-device=laptop] .cx-phone__all .cx-phone__flat{margin-bottom:20px}
+.cx-phone[data-device=laptop] .cx-phone__all .cx-phone__flat::after{height:12px}
+.cx-phone[data-side=below] .cx-phone__text{max-width:46rem;margin-inline:auto;text-align:center}
+.cx-phone[data-side=below] .cx-phone__text .cx-body{margin-inline:auto}
+.cx-phone[data-side=below] .cx-hero__actions{justify-content:center;text-align:center}
+.cx-phone[data-device=laptop][data-mode=scroll] .cx-phone__view{width:min(100%,calc((var(--cx-phone-room,100vh) - 220px) * 4 / 3))}
+@media (min-width:860px){
+  .cx-phone[data-device=laptop]:where(:not([data-narrow] *)){grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:40px}
+  .cx-phone[data-device=laptop][data-side=start]:where(:not([data-narrow] *)){grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+  .cx-phone[data-device=laptop][data-side=below]:where(:not([data-narrow] *)){grid-template-columns:minmax(0,1fr);gap:20px}
+  .cx-phone[data-device=laptop][data-side=below][data-mode=scroll] .cx-phone__text:where(:not([data-narrow] *)){position:static;min-height:0;display:block}
+}

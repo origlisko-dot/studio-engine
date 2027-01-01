@@ -12,11 +12,12 @@ export const HELP = `Promo videos of a site exported by the FORM composer. Every
   --studio            open the videos in Remotion's Studio, to watch them and render each one there into
                       out/<site name>: every style in every format, unless --style or --formats says otherwise
   --no-open           with --studio: print the Studio's address instead of opening it in the browser
-  --style <list>      combined, phone, camera, kinetic, device, product, or all (default: combined; with --studio, all)
+  --style <list>      combined, phone, camera, kinetic, device, laptop, product, or all (default: combined; with --studio, all)
                       combined: the opening line, then the site in a phone, then the closing card
                       phone: the site in a phone; camera: the computer layout in a window the camera moves around;
                       kinetic: the opening line and the closing card only
                       device: the opening line, then the site on a 3D phone under studio light, then the closing card
+                      laptop: the opening line, then the computer layout on a 3D laptop that opens, then the closing card
                       product: the opening line, the site's product film with its chapter titles, the closing card
                       ("all" includes product only when a 3D story of the site shows a film)
   --with-product      play a shorter cut of the product film before the tour, in the other styles too

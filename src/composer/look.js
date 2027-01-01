@@ -76,7 +76,7 @@ export function autoEnter(type, level = 'subtle') {
 /** The entrance a section plays: its own choice, else automatic; none when the site's motion is off. */
 export function enterOf(sec, level = 'subtle') {
   if (!sec || level === 'off' || STILL.has(sec.type)) return 'none';
-  if (sec.type === 'phone' && sec.params && sec.params.role === 'hero') return 'none'; // an opening too (D-069)
+  if ((sec.type === 'phone' || sec.type === 'laptop') && sec.params && sec.params.role === 'hero') return 'none'; // an opening too (D-069)
   const own = sec.look && LOOK.enter.includes(sec.look.enter) ? sec.look.enter : '';
   return own || autoEnter(sec.type, level);
 }

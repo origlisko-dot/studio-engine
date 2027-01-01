@@ -34,7 +34,7 @@ function geometry(pos, nor, uv, idx) {
 }
 
 /** A flat rounded rectangle facing +z (or -z with `back`), its UVs 0..1 across it. */
-function plate(w, h, r, z = 0, back = false, seg = 14) {
+export function plate(w, h, r, z = 0, back = false, seg = 14) {
   const s = back ? -1 : 1, pos = [0, 0, z], nor = [0, 0, s], uv = [0.5, 0.5], idx = [];
   const pts = outline(w, h, r, seg);
   pts.forEach(([x, y], i) => {
@@ -46,7 +46,7 @@ function plate(w, h, r, z = 0, back = false, seg = 14) {
 }
 
 /** A slab: a rounded rectangle `d` deep, centred on z = 0, its edges rounded by `b`, smoothly shaded. */
-function slab(w, h, r, d, b, seg = 14, steps = 5) {
+export function slab(w, h, r, d, b, seg = 14, steps = 5) {
   const pts = outline(w, h, r, seg), n = pts.length;
   const rings = []; // [inset, z, outward, forward]
   for (let k = 0; k <= steps; k++) { const t = (k / steps) * (Math.PI / 2); rings.push([b - b * Math.sin(t), d / 2 - b + b * Math.cos(t), Math.sin(t), Math.cos(t)]); }
@@ -71,11 +71,11 @@ function slab(w, h, r, d, b, seg = 14, steps = 5) {
   return geometry(pos, nor, uv, idx);
 }
 
-function blank() {
-  const c = document.createElement('canvas'); c.width = 78; c.height = 168;
-  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 78, 168);
+function blank(aspect) {
+  const c = document.createElement('canvas'); c.width = Math.round(168 * Math.min(1, aspect)); c.height = Math.round(168 / Math.max(1, aspect));
+  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, c.width, c.height);
   grad.addColorStop(0, '#252a29'); grad.addColorStop(1, '#0f1211');
-  g.fillStyle = grad; g.fillRect(0, 0, 78, 168);
+  g.fillStyle = grad; g.fillRect(0, 0, c.width, c.height);
   return c;
 }
 
@@ -92,8 +92,8 @@ function repaint(t, image) {
   t.image = image; t.needsUpdate = true;
 }
 /** How much of a picture the screen shows: all of one with its proportions; others fill it, held at the top. */
-function fit(image, out) {
-  const a = image.width / image.height, s = SW / SH;
+function fit(image, out, s) {
+  const a = image.width / image.height;
   if (!(a > 0) || Math.abs(a / s - 1) < 0.01) return out.set(1, 1, 0, 0);
   return a > s ? out.set(s / a, 1, (1 - s / a) / 2, 0) : out.set(1, a / s, 0, 1 - a / s);
 }
@@ -133,41 +133,49 @@ export function buildPhone(anisotropy = 4) {
     add(new THREE.CylinderGeometry(0.056, 0.056, 0.004, 40).rotateX(Math.PI / 2), 'cover', cx, cy + dy, -D / 2 - 0.037, lens);
   }
 
-  const first = picture(blank(), anisotropy);
+  const group = new THREE.Group();
+  parts.forEach((p) => group.add(p.mesh));
+  return { group, parts, screen: makeScreen(screen, parts, { w: SW, h: SH, r, anisotropy }) };
+}
+
+/**
+ * The screen of a device: `screen` is the mesh that marks its place, a w x h rectangle with corners of radius
+ * `r` in its z = 0 plane, facing +z. `block`, a box in the space of `screen.parent` ({min, max}), hides the
+ * screen where it stands in front of it (a laptop's base, D-074).
+ */
+export function makeScreen(screen, parts, { w, h, r, anisotropy = 4, block = null }) {
+  const s = w / h, first = picture(blank(s), anisotropy);
   const uniforms = {
     tDiffuse: { value: null }, tNow: { value: first }, tBefore: { value: first },
     fitNow: { value: new THREE.Vector4(1, 1, 0, 0) }, fitBefore: { value: new THREE.Vector4(1, 1, 0, 0) },
     fade: { value: 0 }, tint: { value: new THREE.Color(1, 1, 1) },
     toScreen: { value: new THREE.Matrix4() }, toWorld: { value: new THREE.Matrix3() },
-    extent: { value: new THREE.Vector2(SW / 2, SH / 2) }, radius: { value: r },
+    extent: { value: new THREE.Vector2(w / 2, h / 2) }, radius: { value: r },
+    toBlock: { value: new THREE.Matrix4() }, blockMin: { value: new THREE.Vector3(...(block ? block.min : [0, 0, 0])) },
+    blockMax: { value: new THREE.Vector3(...(block ? block.max : [0, 0, 0])) }, blocked: { value: block ? 1 : 0 },
   };
   let before = null;
-  const group = new THREE.Group();
-  parts.forEach((p) => group.add(p.mesh));
   return {
-    group, parts,
-    screen: {
-      mesh: screen, uniforms,
-      /** Show `image`; with `from`, `amount` (0..1) of that earlier picture is still mixed in. */
-      show(image, from = null, amount = 0) {
-        repaint(first, image); fit(image, uniforms.fitNow.value);
-        if (from && amount > 0) {
-          if (!before) before = picture(from, anisotropy); else repaint(before, from);
-          fit(from, uniforms.fitBefore.value);
-          uniforms.tBefore.value = before; uniforms.fade.value = Math.min(1, amount);
-        } else { uniforms.tBefore.value = first; uniforms.fade.value = 0; }
-      },
-      /** How much of the earlier picture is still mixed in (0 ends the cross-fade). */
-      fade(amount) {
-        uniforms.fade.value = uniforms.tBefore.value === first ? 0 : Math.max(0, Math.min(1, amount));
-        if (!uniforms.fade.value) uniforms.tBefore.value = first;
-      },
-      /** The colour of the light the glass reflects. */
-      light(color) { uniforms.tint.value.set(color); },
-      dispose() {
-        first.dispose(); if (before) before.dispose();
-        new Set(parts.filter((p) => p.own).map((p) => p.mesh.material)).forEach((m) => m.dispose());
-      },
+    mesh: screen, uniforms, block,
+    /** Show `image`; with `from`, `amount` (0..1) of that earlier picture is still mixed in. */
+    show(image, from = null, amount = 0) {
+      repaint(first, image); fit(image, uniforms.fitNow.value, s);
+      if (from && amount > 0) {
+        if (!before) before = picture(from, anisotropy); else repaint(before, from);
+        fit(from, uniforms.fitBefore.value, s);
+        uniforms.tBefore.value = before; uniforms.fade.value = Math.min(1, amount);
+      } else { uniforms.tBefore.value = first; uniforms.fade.value = 0; }
+    },
+    /** How much of the earlier picture is still mixed in (0 ends the cross-fade). */
+    fade(amount) {
+      uniforms.fade.value = uniforms.tBefore.value === first ? 0 : Math.max(0, Math.min(1, amount));
+      if (!uniforms.fade.value) uniforms.tBefore.value = first;
+    },
+    /** The colour of the light the glass reflects. */
+    light(color) { uniforms.tint.value.set(color); },
+    dispose() {
+      first.dispose(); if (before) before.dispose();
+      new Set(parts.filter((p) => p.own).map((p) => p.mesh.material)).forEach((m) => m.dispose());
     },
   };
 }
@@ -180,6 +188,9 @@ uniform vec3 tint;
 uniform mat4 toScreen;
 uniform mat3 toWorld;
 uniform vec2 extent;
+uniform mat4 toBlock;
+uniform vec3 blockMin, blockMax;
+uniform float blocked;
 varying vec2 vUv;
 void main() {
   vec4 base = texture2D(tDiffuse, vUv);
@@ -193,6 +204,14 @@ void main() {
   float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
   float px = max(fwidth(dist), 1e-5);
   float cover = clamp(0.5 - dist / px, 0.0, 1.0);
+  if (blocked > 0.5 && cover > 0.0) {
+    // Does the ray meet the box in front of the screen before it reaches the screen?
+    vec3 bo = (toBlock * vec4(o, 1.0)).xyz, bd = (toBlock * vec4(p, 1.0)).xyz - bo;
+    vec3 inv = 1.0 / (bd + vec3(equal(bd, vec3(0.0))) * 1e-7);
+    vec3 t0 = (blockMin - bo) * inv, t1 = (blockMax - bo) * inv, lo = min(t0, t1), hi = max(t0, t1);
+    float near = max(max(lo.x, lo.y), lo.z), far = min(min(hi.x, hi.y), hi.z);
+    if (near <= far && far > 0.0 && near < 1.0) cover = 0.0;
+  }
   vec2 uv = clamp(p.xy / (extent * 2.0) + 0.5, 0.0, 1.0);
   vec3 c = texture2D(tNow, uv * fitNow.xy + fitNow.zw).rgb;
   if (fade > 0.0) c = mix(c, texture2D(tBefore, uv * fitBefore.xy + fitBefore.zw).rgb, fade);
@@ -208,7 +227,7 @@ void main() {
   gl_FragColor = vec4(mix(base.rgb, c, cover), max(base.a, cover));
 }`;
 
-/** Lays the phone's screen over the tone-mapped frame. `screen` is buildPhone()'s. */
+/** Lays a device's screen over the tone-mapped frame. `screen` is makeScreen()'s. */
 export class ScreenPass extends Pass {
   constructor(screen, camera) {
     super();
@@ -228,6 +247,7 @@ export class ScreenPass extends Pass {
     this.inv.copy(m.matrixWorld).invert();
     u.toScreen.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert().premultiply(this.inv);
     u.toWorld.value.setFromMatrix4(m.matrixWorld);
+    if (this.screen.block) u.toBlock.value.copy(m.matrix); // from the screen's space to its parent's
     u.tDiffuse.value = readBuffer.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);

@@ -1,4 +1,4 @@
-"""Studio Engine v0.26 browser tests.
+"""Studio Engine v0.27 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -531,6 +531,7 @@ def test_lifecycle(browser):
         ('studio3d', {'engine': 'basic'}, 'studio3d/basic'),
         ('studio3d', {'finalRender': True, 'samples': 8, 'shape': 'bottle', 'material': 'glass', 'quality': 'high'}, 'studio3d/final+glass'),
         ('device3d', {'screen': SCREEN_PNG, 'autoRotate': False, 'quality': 'low'}, 'device3d/screen'),
+        ('device3d', {'device': 'laptop', 'quality': 'low'}, 'device3d/laptop'),
         ('webgl', {'engine': 'auto'}, 'webgl/auto(studio3d)'),
     ]
     for key, params, label in variants:
@@ -6453,6 +6454,143 @@ def test_film_edit(browser):
     ctx.close()
 
 
+def test_laptop(browser):
+    """v0.27: the 3D laptop, as a device of form/device3d and as a composer section (D-074)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    open_page(page, 'index.html')
+    page.locator('#device-swap').click()
+    swapped = page.evaluate("[document.querySelector('[data-slot=device3d]').dataset.device, document.getElementById('device-swap').getAttribute('aria-pressed')]")
+    page.locator('#device-swap').click()
+    check('laptop: the lab\'s device tile switches to the laptop and back', swapped == ['laptop', 'true'] and page.evaluate("document.querySelector('[data-slot=device3d]').dataset.device") == 'phone', str(swapped))
+    page.evaluate("window.studioLab.handles.forEach(h => h.destroy())")
+    red = 'data:image/png;base64,' + base64.b64encode(make_png(640, 400, (200, 30, 30))).decode('ascii')
+    base = {'device': 'laptop', 'screen': red, 'quality': 'low', 'autoRotate': False, 'transparent': True, 'camera': 'front', 'fill': 0.9}
+    host = mount_h(page, 'device3d', {**base, 'open': False})
+    wait_engine(page, '#host-device3d', 60000)
+    out = page.evaluate("""async (url) => {
+      const h = window.__handle, c = h.el.querySelector('canvas'), copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height;
+      const g = copy.getContext('2d', { willReadFrequently: true });
+      const look = async (pose) => { h.setPose(pose); await h.renderStill(); g.clearRect(0, 0, c.width, c.height); g.drawImage(c, 0, 0);
+        const d = g.getImageData(0, 0, c.width, c.height).data; let reds = 0, x0 = 1e9, x1 = 0, y0 = 1e9, y1 = 0, px = null;
+        for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) { const i = (y * c.width + x) * 4; if (d[i + 3] < 128) continue;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); if (d[i] > 150 && d[i + 1] < 90) { reds++; if (!px || (x > c.width / 2 - 2 && x < c.width / 2 + 2 && y > c.height * .35)) px = [d[i], d[i + 1], d[i + 2]]; } }
+        return { reds, px, w: (x1 - x0) / c.width, h: (y1 - y0) / c.height, whole: x0 > 2 && y0 > 2 && x1 < c.width - 4 && y1 < c.height - 4 }; };
+      await h.setScreen(url);
+      return { open: await look({ yaw: 0, lid: 1 }), turned: await look({ yaw: 0.35, lid: 1 }), half: await look({ yaw: 0, lid: 0.5 }), shut: await look({ yaw: 0, lid: 0 }), back: await look({ yaw: Math.PI, lid: 1 }), tris: h.info().triangles };
+    }""", red)
+    o = out['open']
+    check('laptop: open, it fills its view whole and its screen keeps the colours of its image', o['whole'] and out['turned']['whole'] and max(o['w'], o['h']) > 0.7 and o['reds'] > 2000 and abs(o['px'][0] - 200) <= 8 and abs(o['px'][1] - 30) <= 14, str(out))
+    check('laptop: closing the lid shows less of the screen and then none; from behind none shows', 0 < out['half']['reds'] < o['reds'] and out['shut']['reds'] == 0 and out['shut']['h'] < o['h'] * 0.6 and out['back']['reds'] == 0, str(out))
+    check('laptop: the model stays under 40,000 triangles', 1000 < out['tris'] < 40000, str(out['tris']))
+    unmount_h(page)
+    page.evaluate("new MutationObserver((ms) => { window.lids = (window.lids || []).concat(ms.map((m) => m.target.dataset.lid)); }).observe(document.body, { subtree: true, attributeFilter: ['data-lid'] })")
+    host = mount_h(page, 'device3d', base)
+    wait_engine(page, '#host-device3d', 60000)
+    early = page.evaluate("(window.lids || [])[0] || ''")
+    opened = wait_js(page, "document.getElementById('host-device3d').dataset.lid === 'open'", 15000)
+    wait_state(page, '#host-device3d', ['static'], 8000)
+    rest = host.get_attribute('data-fe-state')
+    unmount_h(page); set_reduced(page, True)
+    host = mount_h(page, 'device3d', base); wait_engine(page, '#host-device3d', 60000)
+    still = host.get_attribute('data-lid')
+    unmount_h(page); set_reduced(page, False)
+    check('laptop: the lid opens once by itself and the view comes to rest; under reduced motion it is open at once', early not in ('', 'open') and opened and rest == 'static' and still == 'open', f'{early} {opened} {rest} {still}')
+    host = mount_h(page, 'device3d', {'device': 'laptop', 'engine': 'flat'})
+    inner = host.locator('.fe-device3d__body').bounding_box()
+    wide = host.locator('.fe-device3d__flat img').evaluate('(img) => img.decode().then(() => img.naturalWidth / img.naturalHeight)')
+    check('laptop: without 3D a flat laptop of a laptop\'s shape shows the wide sample layout', abs(inner['width'] / inner['height'] - 1.6) < 0.05 and abs(wide - 1.6) < 0.01, f'{inner} {wide}')
+    unmount_h(page)
+
+    # The composer section.
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (!['header', 'footer', 'cta'].includes(s.type)) studioComposer.remove(s.uid); })()")
+    G = "document.querySelector('.cx-phone')"
+    LIVE = "(document.querySelector('.cx-phone__view') || {dataset: {}}).dataset.view === '3d'"
+    OPEN = f"{LIVE} && document.querySelector('.cx-phone__mount').dataset.lid === 'open'"
+    at = lambda i: f"{G}.dataset.screen === '{i}'"
+    RUN = """(k) => { const g = document.querySelector('.cx-phone'), t = g.querySelector('.cx-phone__track'), s = g.querySelector('.cx-phone__stage');
+      const sc = document.getElementById('cx-preview'), y0 = sc ? sc.getBoundingClientRect().top : 0, top = parseFloat(g.style.getPropertyValue('--cx-phone-top')) || 0;
+      (sc || window).scrollBy({ top: t.getBoundingClientRect().top - y0 - top + k * (t.offsetHeight - s.offsetHeight), behavior: 'instant' }); }"""
+    BOX = """(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), t = r('.cx-phone__text'), v = r('.cx-phone__view'), sc = document.getElementById('cx-preview');
+      const b = sc ? sc.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+      return { below: v.top >= t.bottom - 1, before: v.right <= t.left + 1, after: v.left >= t.right - 1, ratio: v.width / v.height, seen: v.top >= b.top - 1 && v.bottom <= b.bottom + 1 }; })()"""
+    audit = "(async () => Object.fromEntries((await studioComposer.audit({ quiet: true })).items.map((i) => [i.id, [i.status, (i.found || []).map((f) => f.text).join('|'), i.detail]])))()"
+    seen = lambda pg: pg.evaluate(STRIP_RGB, [png_b64(pg.locator('.cx-phone__view')), .45, .55, .35, .45])
+
+    page.locator('#cx-add-type').select_option('laptop'); page.locator('#cx-add').click()
+    wait_js(page, LIVE, 60000)
+    first = page.evaluate("""(() => { const s = studioComposer.site.sections.find((x) => x.type === 'laptop');
+      return { role: s.params.role, h1: [...document.querySelectorAll('#cx-site h1')].map((n) => n.textContent), device: document.querySelector('.cx-phone__mount').dataset.device,
+        keys: [...document.querySelectorAll('#cx-editor [data-phone-key]')].map((n) => n.dataset.phoneKey), head: document.querySelector('[data-phone=place] h3').textContent }; })()""")
+    check('laptop section: added to a home page without an opening it opens the page, with its own settings', first['role'] == 'hero' and first['h1'] == ['Sample heading for your software'] and first['device'] == 'laptop'
+          and first['keys'] == ['role', 'side', 'advance', 'color', 'lighting', 'camera', 'autoRotate', 'open'] and first['head'] == 'The laptop on the page', str(first))
+    for i, rgb in enumerate([(200, 40, 40), (40, 160, 60)]):
+        it = f'[data-list=screens] [data-item="{i}"]'
+        page.locator(f'{it} input[type=file]').set_input_files(files=[{'name': f's{i}.png', 'mimeType': 'image/png', 'buffer': make_png(1200, 750, rgb)}])
+        page.wait_for_function(f"!!document.querySelector('{it} .cx-imgfield__thumb:not([hidden])')", timeout=30000)
+    a1 = page.evaluate(audit)
+    check('laptop section: the quality check names its screens without a description and counts it as a 3D view', a1['images'][1] == '3D laptop: screen 1|3D laptop: screen 2' and '1 3D section(s)' in str(a1['webgl'][2]) and 'engine-laptop' in a1, str([a1['images'], a1['webgl']]))
+    for i, alt in enumerate(['Red dashboard', 'Green report']):
+        page.locator(f'[data-list=screens] [data-item="{i}"] [data-item-field=alt]').fill(alt)
+    wait_js(page, f"{G}.dataset.mode === 'scroll'", 8000)
+    page.evaluate(RUN, 0.2); live = wait_js(page, OPEN, 60000); page.wait_for_timeout(800)
+    b0, px0 = page.evaluate(BOX), seen(page)
+    page.evaluate(RUN, 0.8); moved = wait_js(page, at(1), 8000); page.wait_for_timeout(1500)
+    b1, px1 = page.evaluate(BOX), seen(page)
+    check('laptop section: below its text by default, in a wide view; the scroll changes its screen and holds it in view', live and b0['below'] and abs(b0['ratio'] - 4 / 3) < 0.02 and moved and b1['seen'] and px0[0] > px0[1] + 80 and px1[1] > px1[0] + 60, f'{live} {b0} {b1} {px0} {px1}')
+    page.locator('[data-phone-key=side]').select_option('start'); wait_js(page, f"{G}.dataset.side === 'start'", 5000)
+    s0 = page.evaluate(BOX)
+    page.locator('[data-phone-key=side]').select_option('end'); wait_js(page, f"{G}.dataset.side === 'end'", 5000)
+    s1 = page.evaluate(BOX)
+    page.locator('[data-phone-key=open]').uncheck()
+    wait_js(page, LIVE, 60000)
+    check('laptop section: it can stand before or after the text, and appear already open', s0['before'] and s1['after'] and page.evaluate("document.querySelector('.cx-phone__mount').dataset.lid") == 'open', f'{s0} {s1}')
+    page.locator('[data-phone-key=open]').check(); page.locator('[data-phone-key=side]').select_option('below')
+    wait_js(page, f"{G}.dataset.side === 'below'", 5000)
+
+    with page.expect_download(timeout=90000) as dl_info:
+        page.locator('#cx-export').click()
+    tmp = Path(tempfile.mkdtemp(prefix='studio-laptop-'))
+    with zipfile.ZipFile(io.BytesIO(Path(dl_info.value.path()).read_bytes())) as zf:
+        zf.extractall(tmp)
+    site_root = tmp / 'studio-site'
+    raw_html = (site_root / 'index.html').read_text(encoding='utf-8')
+    check('laptop section export: ships the model and lists both screenshots for readers without scripts', (site_root / 'src/render/laptop.js').exists() and 'data-device="laptop"' in raw_html and raw_html.count('<div class="cx-phone__flat"><img') == 2)
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(site_root), **k)
+        def log_message(self, *a): pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    def go(p):
+        p.goto(url); p.wait_for_function("document.documentElement.dataset.ready==='true'", timeout=30000)
+    serrors = []
+    c1, p1 = new_page(browser, 390, 844, serrors); go(p1)
+    p1.locator('.cx-lang').click(); p1.wait_for_function("document.documentElement.dir === 'rtl'", timeout=10000)
+    p1.evaluate(RUN, 0.2)
+    live = wait_js(p1, OPEN, 60000)
+    p1.evaluate(RUN, 0.8); m1 = wait_js(p1, at(1), 8000)
+    full = p1.evaluate("[document.querySelector('.cx-phone__mount').dataset.screen, document.documentElement.scrollWidth > innerWidth + 1]")
+    check('laptop section exported (390 x 844, Hebrew): the lid opens, the scroll changes the screen, the full-size image is used, nothing overflows', live and m1 and full[0].startswith('assets/img-') and '-800.' not in full[0] and not full[1], f'{live} {m1} {full}')
+    c1.close()
+    c2, p2 = new_page(browser, 1280, 800, serrors, reduced_motion='reduce'); go(p2)
+    p2.locator('.cx-phone__dot').nth(1).click(); p2.wait_for_timeout(300)
+    fb = p2.locator('.cx-phone__flat').bounding_box(); px = seen(p2)
+    p2.locator('.cx-phone__go').click()
+    later = wait_js(p2, LIVE, 60000)
+    check('laptop section exported, reduced motion: a flat laptop first; "View in 3D" shows the 3D laptop already open', abs(fb['width'] / fb['height'] - 1.6) < 0.05 and px[1] > px[0] + 60 and later and p2.evaluate("document.querySelector('.cx-phone__mount').dataset.lid") == 'open', f'{fb} {px} {later}')
+    c2.close()
+    errors[:] = [e for e in errors if not (e.startswith('requestfailed:') and e.endswith('(net::ERR_ABORTED)'))]
+    serrors[:] = [e for e in serrors if not (e.startswith('requestfailed:') and e.endswith('(net::ERR_ABORTED)'))]
+    check('laptop: no console errors', not errors and not serrors, str((errors + serrors)[:4]))
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    ctx.close()
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -6474,7 +6612,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('device3d', lambda: test_device3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('laptop', lambda: test_laptop(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

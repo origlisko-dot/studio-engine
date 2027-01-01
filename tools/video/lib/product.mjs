@@ -50,7 +50,7 @@ const ease = (x) => x * x * (3 - 2 * x);
 
 /** The film's frame for each stop of the scene: the story's chapters as on the site, else the film's own. */
 export function productMarks(film, chapters) {
-  const n = chapters.length > 1 ? chapters.length : film.chapters.length;
+  const n = chapters.length > 1 ? chapters.length : Math.min(12, film.chapters.length);
   return Array.from({ length: n }, (_, i) => Math.round(frameAt(film, i, n)));
 }
 

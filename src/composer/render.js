@@ -1,6 +1,6 @@
 // Renders a composed site (from the composer or an exported site.json) into a root element.
 // Each section mounts its component lazily; destroy() releases every component.
-import { SECTION_TYPES, configOptions, LINK_RE, isHero, phoneChoices, phoneScreens } from './sections.js';
+import { SECTION_TYPES, configOptions, LINK_RE, isHero, isDeviceType, phoneChoices, phoneScreens } from './sections.js';
 import { phoneSection } from './phone.js';
 import { accentVars, bandVars } from './color.js';
 import { styleOf, STYLE_BG } from './styles.js';
@@ -268,7 +268,7 @@ export function renderSection(sec, lang, opts = {}) {
   };
   // handle: the mounted component; onMounted: run after it mounts (the configurator re-applies a choice made while it loaded).
   let slot = null, headEl = null, handle = null, onMounted = null, phone = null, phoneKey = '';
-  const phoneChoicesKey = sec.type === 'phone' ? JSON.stringify(phoneChoices(sec.params)) : '';
+  const phoneChoicesKey = isDeviceType(sec.type) ? JSON.stringify(phoneChoices(sec.params, sec.type)) : '';
   const shotsOf = (copy) => phoneScreens(copy).filter((s) => imageRef(s.image));
   const keyOf = (copy) => JSON.stringify([shotsOf(copy).map((x) => imageRef(x.image)), phoneScreens(copy).length]);
   switch (sec.type) {
@@ -580,21 +580,21 @@ export function renderSection(sec, lang, opts = {}) {
       fs.addEventListener('change', (e) => { if (e.target && e.target.name === group) show(Number(e.target.value)); });
       break;
     }
-    case 'phone': {
-      const hero = isHero(sec), shots = shotsOf(c);
+    case 'phone': case 'laptop': {
+      const hero = isHero(sec), shots = shotsOf(c), wide = sec.type === 'laptop';
       phoneKey = keyOf(c);
       const words = () => {
         const href = txt(c.href).trim(), label = txt(c.button).trim(), hd = head();
         return [...(hd ? [hd] : []), ...(label && href && LINK_RE.test(href) ? [h('p', { class: 'cx-hero__actions' }, h('a', { class: 'cx-contact__btn cx-contact__btn--wa cx-hero__btn', href }, label))] : [])];
       };
       phone = phoneSection(el, {
-        lang, hero, choices: phoneChoices(sec.params), opts, words, heading: () => txt(c.heading).trim(),
+        lang, hero, device: sec.type, choices: phoneChoices(sec.params, sec.type), opts, words, heading: () => txt(c.heading).trim(),
         blanks: !shots.length || shots.length < phoneScreens(c).length, empty: ui.imgEmpty,
         screens: shots.map((s, i) => {
           const ref = imageRef(s.image), f = imageFiles(ref);
-          const img = picture(s.image, s.alt, '360px', { first: hero && i === 0 });
-          // The 800 px copy is plenty for a phone's screen.
-          const url = () => (opts.client ? Promise.resolve('') : opts.preview ? (typeof opts.imageUrls === 'function' ? opts.imageUrls(ref).then((u) => (u ? u.small || u.src : '')) : Promise.resolve('')) : Promise.resolve(f.small || f.full));
+          const img = picture(s.image, s.alt, wide ? '(min-width: 960px) 900px, 100vw' : '360px', { first: hero && i === 0 });
+          // The 800 px copy is plenty for a phone's screen; a laptop's takes the full size.
+          const url = () => (opts.client ? Promise.resolve('') : opts.preview ? (typeof opts.imageUrls === 'function' ? opts.imageUrls(ref).then((u) => (u ? (wide ? u.src : u.small || u.src) : '')) : Promise.resolve('')) : Promise.resolve(wide ? f.full : f.small || f.full));
           return { alt: s.alt, caption: s.caption, img, url };
         }),
       });
@@ -644,7 +644,7 @@ export function renderSection(sec, lang, opts = {}) {
       if (!first.ok) { phone.failed(); return; }
       return LOADERS.device3d().then((mod) => {
         if (dead) return;
-        handle = mod.mount(phone.mount, { ...params, screen: first.screen, label: first.label, autoRotate: params.autoRotate && opts.motion !== 'off' });
+        handle = mod.mount(phone.mount, { ...params, screen: first.screen, label: first.label, autoRotate: params.autoRotate && opts.motion !== 'off', ...(params.open ? { open: opts.motion !== 'off' } : {}) });
         phone.attach(handle);
       }).catch((e) => { if (!dead) { console.warn('composer: the 3D phone could not load', e); phone.failed(); } });
     });
@@ -728,7 +728,7 @@ export function renderSection(sec, lang, opts = {}) {
     if (sec.type === 'configurator' && ['options', 'optionsLabel', 'askLabel', 'askText', 'whatsapp', 'product'].some((k) => JSON.stringify(nc[k]) !== JSON.stringify(c[k]))) return false;
     const np = def.toParams(nc, nextSec.params || {}, nextLang);
     if (phone) {
-      if (keyOf(nc) !== phoneKey || phoneChoicesKey !== JSON.stringify(phoneChoices(nextSec.params))) return false;
+      if (keyOf(nc) !== phoneKey || phoneChoicesKey !== JSON.stringify(phoneChoices(nextSec.params, sec.type))) return false;
       Object.assign(c, nc); for (const k of Object.keys(c)) if (!(k in nc)) delete c[k];
       phone.patch(shotsOf(c));
       return true;

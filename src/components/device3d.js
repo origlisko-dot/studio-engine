@@ -1,4 +1,4 @@
-// form/device3d — a phone on the studio's 3D stage (D-068): a rounded body, a metal frame and a glass
+// form/device3d — a phone, or a laptop (D-074), on the studio's 3D stage (D-068): a rounded body, a metal frame and a glass
 // screen that shows an image, under studio light with reflections and a contact shadow. The promo
 // video tool photographs this component frame by frame (tools/video, device.html); sites mount it in
 // the composer's phone section (D-069). Uses the vendored Three.js build through a lazy import; falls back to
@@ -16,6 +16,7 @@ const NUDGE = 0.16; // radians the phone turns out and back while its screen cha
 /**
  * @typedef {Object} Device3DParams
  * @property {string} label Accessible name of the view.
+ * @property {string} device 'phone' or 'laptop'.
  * @property {string} screen Image URL for the screen; empty shows a drawn sample layout.
  * @property {Object} ui UI string overrides.
  * @property {string} material Material preset of the back.
@@ -37,6 +38,7 @@ const NUDGE = 0.16; // radians the phone turns out and back while its screen cha
  * @property {boolean} contactShadow Enable contact shadow.
  * @property {number} fill Share of the view the phone fills.
  * @property {boolean} mirror See the phone from the other side.
+ * @property {boolean} open The laptop's lid opens when it first appears.
  * @property {string} engine 'auto', 'three' or 'flat'.
  */
 
@@ -45,17 +47,18 @@ export const meta = {
   id: 'form/device3d',
   key: 'device3d',
   rootClass: 'fe-device3d',
-  technology: 'Three.js r187 (vendored, MIT) through the studio stage (src/render/stage.js, src/render/phone.js)',
+  technology: 'Three.js r187 (vendored, MIT) through the studio stage (src/render/stage.js, src/render/phone.js, src/render/laptop.js)',
   interaction: 'Orbit with damping (drag, arrow keys), zoom (pinch, Ctrl + wheel, +/-, 0 resets), a slow sway with a pause button',
-  fallback: "Three.js or WebGL 2 unavailable (or context lost) → the screen's image in a flat CSS phone",
+  fallback: "Three.js or WebGL 2 unavailable (or context lost) → the screen's image in a flat CSS phone or laptop",
   cleanup: 'Render loop, IntersectionObserver, ResizeObserver, OrbitControls, keyboard and button listeners, motion subscription; disposes every geometry, material, texture, render target, PMREM environment and the WebGL context',
   limitation: "The screen shows one still image (an img-like texture), not a live page; environments are procedural rigs, not captured HDRIs",
   params: [
     { name: 'label', kind: 'string', type: 'string', default: 'A phone, in the studio', description: 'Accessible name of the 3D view.' },
-    { name: 'screen', kind: 'string', type: 'string', default: '', description: "Same-origin URL of the image the phone's screen shows. 390 x 844 fits exactly; other shapes fill the screen, held at the top. Empty: a drawn sample layout." },
+    { name: 'device', kind: 'enum', type: "'phone' | 'laptop'", values: ['phone', 'laptop'], default: 'phone', description: 'Which device is shown: a phone, or a laptop whose lid opens.' },
+    { name: 'screen', kind: 'string', type: 'string', default: '', description: "Same-origin URL of the image the screen shows. 390 x 844 fits the phone exactly and 1440 x 900 the laptop; other shapes fill the screen, held at the top. Empty: a drawn sample layout." },
     { name: 'ui', kind: 'object', type: 'object', default: {}, description: 'UI strings merged key by key over the English defaults (loading, pause, resume, unavailable).' },
-    { name: 'material', kind: 'enum', type: MATERIALS.map((s) => `'${s}'`).join(' | '), values: MATERIALS, default: 'rubber', description: "Physically based preset for the phone's back." },
-    { name: 'color', kind: 'string', type: 'string', default: '', description: "Hex colour (#rrggbb) for the frame and the back. Empty = steel, and the preset's colour." },
+    { name: 'material', kind: 'enum', type: MATERIALS.map((s) => `'${s}'`).join(' | '), values: MATERIALS, default: 'rubber', description: "Physically based preset for the phone's back. The laptop's shell is always metal." },
+    { name: 'color', kind: 'string', type: 'string', default: '', description: "Hex colour (#rrggbb) for the phone's frame and back, or the laptop's shell. Empty = steel, and the preset's colour." },
     { name: 'lighting', kind: 'enum', type: LIGHTINGS.map((s) => `'${s}'`).join(' | '), values: LIGHTINGS, default: 'gallery', description: 'Procedural studio light rig (reflections and lighting) plus a shadow-casting key light.' },
     { name: 'camera', kind: 'enum', type: CAMERAS.map((s) => `'${s}'`).join(' | '), values: CAMERAS, default: 'threequarter', description: 'Camera preset, nearer the front than the studio\'s, so the screen stays readable.' },
     { name: 'zoom', kind: 'number', type: 'number', default: 1, min: 0.6, max: 1.8, step: 0.05, description: 'Initial zoom. 1 matches the camera preset; higher moves closer.' },
@@ -73,6 +76,7 @@ export const meta = {
     { name: 'contactShadow', kind: 'boolean', type: 'boolean', default: true, description: 'Blurred contact shadow where the phone meets the floor.' },
     { name: 'fill', kind: 'number', type: 'number', default: 0.76, min: 0.4, max: 1, step: 0.01, description: 'Share of the view the phone fills at zoom 1.' },
     { name: 'mirror', kind: 'boolean', type: 'boolean', default: false, description: 'See the phone from the other side, so it faces what stands on its right.' },
+    { name: 'open', kind: 'boolean', type: 'boolean', default: true, description: "The laptop's lid opens once, when it first appears. Never under reduced motion." },
     { name: 'engine', kind: 'enum', type: "'auto' | 'three' | 'flat'", values: ['auto', 'three', 'flat'], default: 'auto', description: "'auto' uses Three.js and falls back to the flat phone; 'flat' skips Three.js; 'three' never falls back." },
   ],
 };
@@ -121,6 +125,49 @@ function sampleScreen(accent, rtl) {
   return c.toDataURL('image/png');
 }
 
+/** The same for the laptop's wide screen. */
+function sampleWide(accent, rtl) {
+  const c = document.createElement('canvas'), W = (c.width = 1440), H = (c.height = 900);
+  const g = c.getContext('2d');
+  if (!g) return '';
+  const mx = (x) => (rtl ? W - x : x);
+  const box = (x, y, w, h, r, fill) => {
+    g.fillStyle = fill; g.beginPath();
+    const X = rtl ? W - x - w : x;
+    if (g.roundRect) g.roundRect(X, y, w, h, r); else g.rect(X, y, w, h);
+    g.fill();
+  };
+  g.fillStyle = '#111312'; g.fillRect(0, 0, W, H);
+  const glow = g.createRadialGradient(mx(1020), 380, 20, mx(1020), 400, 560);
+  glow.addColorStop(0, 'rgba(255,255,255,.10)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#f3f1ea'; g.font = '700 30px Arial, Helvetica, sans-serif'; g.textBaseline = 'middle';
+  g.textAlign = rtl ? 'right' : 'left'; g.fillText('FORM', mx(80), 62);
+  for (let i = 0; i < 3; i++) box(880 + i * 120, 56, 84, 12, 6, '#6d716c');
+  box(1250, 42, 110, 40, 20, '#2a2e2c');
+  box(80, 190, 150, 14, 7, accent);
+  box(80, 232, 560, 62, 10, '#f3f1ea'); box(80, 310, 450, 62, 10, '#f3f1ea');
+  box(80, 410, 500, 16, 8, '#6d716c'); box(80, 442, 410, 16, 8, '#6d716c');
+  box(80, 500, 210, 62, 31, accent); box(310, 500, 170, 62, 31, '#2a2e2c');
+  const card = g.createRadialGradient(mx(1040), 370, 20, mx(1040), 390, 360);
+  card.addColorStop(0, '#3a3f3c'); card.addColorStop(1, '#171918');
+  box(730, 140, 630, 460, 28, card);
+  g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.ellipse(mx(1045), 520, 150, 22, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = accent; g.beginPath(); g.arc(mx(1045), 370, 140, 0, Math.PI * 2); g.fill();
+  const orb = g.createRadialGradient(mx(1045) - 56, 305, 6, mx(1045) - 34, 334, 218);
+  orb.addColorStop(0, 'rgba(255,255,255,.85)'); orb.addColorStop(0.25, 'rgba(255,255,255,0)'); orb.addColorStop(0.6, 'rgba(0,0,0,.25)'); orb.addColorStop(1, 'rgba(0,0,0,.85)');
+  g.fillStyle = orb; g.fill();
+  for (let i = 0; i < 3; i++) {
+    const x = 80 + i * 435;
+    box(x, 650, 410, 190, 22, '#1f2221');
+    box(x + 30, 682, 44, 44, 22, accent);
+    box(x + 30, 756, 240, 16, 8, '#d9d7d0'); box(x + 30, 790, 170, 14, 7, '#6d716c');
+  }
+  return c.toDataURL('image/png');
+}
+
+const OPEN_MS = 1400, OPEN_FROM = 0.15;
+
 /** @param {HTMLElement} el @param {Partial<Device3DParams>} [params] */
 export function mount(el, params) {
   return createComponent(el, meta, params, ({ el, p, scope }) => {
@@ -128,13 +175,18 @@ export function mount(el, params) {
     const css = getComputedStyle(el);
     const bg = (css.getPropertyValue('--fe-3d-bg') || '').trim() || '#2b2d2c';
     let stage = null, loop = null, tier = p.quality === 'auto' ? autoTier() : p.quality;
-    let screen = p.screen || sampleScreen((css.getPropertyValue('--fe-accent') || '').trim() || '#d8fc83', dirOf(el) === 'rtl');
+    const laptop = p.device === 'laptop';
+    el.dataset.device = p.device;
+    let screen = p.screen || (laptop ? sampleWide : sampleScreen)((css.getPropertyValue('--fe-accent') || '').trim() || '#d8fc83', dirOf(el) === 'rtl');
     let slowFrames = 0, lastStep = -Infinity;
     let pendingScreen = null, flatScreenRequest = 0;
     let swayOn = p.autoRotate, userOverride = false, speed = 0, phase = 0, rest = 0, drawn = false;
     const SWAY = (p.sway * Math.PI) / 180;
     let label = p.label, shown = '', change = null, changes = 0; // change: a cross-fade under way
     const redraw = () => { drawn = false; if (loop) loop.invalidate(); };
+    let opening = -1, openedAt = 0, waiting = false; // 0..1 while the laptop's lid opens by itself; -1 otherwise
+    const opens = () => opening >= 0 && !waiting;
+    const setLid = (v) => { stage.setLid(v); el.dataset.lid = v >= 1 ? 'open' : String(Math.round(v * 100) / 100); };
 
     function disposeStage() {
       const current = stage; stage = null;
@@ -229,12 +281,12 @@ export function mount(el, params) {
       if (swaying()) { swayOn = false; userOverride = false; } else { swayOn = true; userOverride = motion.reduced; }
       syncSway(); if (loop) loop.invalidate();
     });
-    scope.add(motion.subscribe((reduced) => { if (reduced) userOverride = false; syncSway(); if (loop) loop.invalidate(); }));
+    scope.add(motion.subscribe((reduced) => { if (reduced) userOverride = false; if (reduced && opening >= 0 && stage) { opening = -1; setLid(1); } syncSway(); if (loop) loop.invalidate(); }));
 
     import('../render/stage.js').then((mod) => {
       if (scope.disposed) return;
       try {
-        stage = mod.createStage(el, { alpha: p.transparent, phone: true, phoneFill: p.fill, mirror: p.mirror, enableZoom: p.enableZoom, zoom: p.zoom });
+        stage = mod.createStage(el, { alpha: p.transparent, phone: true, phoneFill: p.fill, laptopTurn: Math.min(0.5, SWAY + (p.autoRotate ? NUDGE * 0.5 : 0)), mirror: p.mirror, enableZoom: p.enableZoom, zoom: p.zoom });
       } catch { toFlat('webgl2-unavailable'); return; }
       const canvas = stage.canvas;
       canvas.tabIndex = 0; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', label);
@@ -267,7 +319,18 @@ export function mount(el, params) {
       el.dataset.tier = tier;
       stage.setMaterial(p.material, /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(p.color || '') ? p.color : '');
       stage.setLighting(p.lighting);
-      stage.setShape('phone');
+      stage.setShape(p.device);
+      if (laptop) {
+        if (p.open && !motion.reduced) {
+          opening = 0; setLid(OPEN_FROM);
+          // A section mounts its laptop before it is reached: the lid waits until half of it is in view.
+          if (typeof IntersectionObserver === 'function') {
+            waiting = true;
+            const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); waiting = false; redraw(); } }, { threshold: 0.5 });
+            io.observe(el); scope.add(() => io.disconnect());
+          }
+        } else setLid(1);
+      }
       stage.setCamera(p.camera, false);
       scope.on(stage.controls, 'change', redraw);
       if (p.autoRotate && p.rotateSpeed > 0) el.append(toggle);
@@ -275,9 +338,16 @@ export function mount(el, params) {
       loop = createRenderLoop(el, {
         draw: (t, dt) => {
           if (!stage) return;
-          if (drawn && !speed && !change) return; // renderStill() has drawn this already
+          if (drawn && !speed && !change && !opens()) return; // renderStill() has drawn this already
           drawn = false;
           let nudge = 0;
+          if (opens()) {
+            // By the clock, from the first frame drawn in view, so a slow device does not draw it out.
+            if (!openedAt) openedAt = t;
+            opening = Math.min(1, Math.max(0, (t - openedAt) / OPEN_MS));
+            setLid(OPEN_FROM + (1 - OPEN_FROM) * (1 - (1 - opening) ** 3));
+            if (opening >= 1) { opening = -1; setLid(1); }
+          }
           if (change) {
             change.t = Math.min(1, change.t + dt / change.ms);
             const e = change.t * change.t * (3 - 2 * change.t);
@@ -286,7 +356,7 @@ export function mount(el, params) {
             if (change.t >= 1) change = null;
           }
           if (speed) { phase += (speed * dt) / SWAY; stage.setDeviceAngle(rest + SWAY * Math.sin(phase) + nudge); }
-          stage._moving = stage.frame(dt) || speed > 0 || !!change;
+          stage._moving = stage.frame(dt) || speed > 0 || !!change || opens();
           poster.remove();
           if (p.quality === 'auto' && tier !== 'low' && stage._moving) {
             slowFrames = stage.frameMs > 45 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
@@ -296,7 +366,7 @@ export function mount(el, params) {
             }
           }
         },
-        animating: () => !!stage && (stage._moving !== false || speed > 0 || !!change),
+        animating: () => !!stage && (stage._moving !== false || speed > 0 || !!change || opens()),
       }, scope);
       if (typeof ResizeObserver === 'function') {
         const ro = new ResizeObserver(() => { const b = el.getBoundingClientRect(); if (stage && b.width > 0 && stage.resize(Math.round(b.width), Math.round(b.height))) redraw(); });
@@ -322,8 +392,12 @@ export function mount(el, params) {
         fadeTo,
         /** Change the view's accessible name. */
         setLabel: (text) => { label = String(text || ''); el.querySelectorAll('[role="img"]').forEach((n) => n.setAttribute('aria-label', label)); },
-        /** Set the phone's yaw (radians) outright — for a tool that drives it frame by frame. */
-        setPose: ({ yaw } = {}) => { if (stage && typeof yaw === 'number') { rest = yaw; phase = 0; stage.setDeviceAngle(yaw); redraw(); } },
+        /** Set the yaw (radians) and how far the laptop's lid is open (0..1) outright — for a tool that drives it frame by frame. */
+        setPose: ({ yaw, lid } = {}) => {
+          if (!stage) return;
+          if (typeof yaw === 'number') { rest = yaw; phase = 0; stage.setDeviceAngle(yaw); redraw(); }
+          if (laptop && typeof lid === 'number') { opening = -1; setLid(Math.max(0, Math.min(1, lid))); redraw(); }
+        },
         /** Draw the current state once, advancing nothing — deterministic for capture. */
         renderStill: async () => { if (!stage) return false; stage.renderOnce(); drawn = true; stage._moving = false; poster.remove(); return true; },
       };

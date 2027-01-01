@@ -13,7 +13,7 @@ export const TIMING = {
 };
 
 // What a part is worth when the tool chooses the stops. The opening comes first and a call to action last.
-const WORTH = { hero3d: 10, heroimage: 10, story: 9, phone: 9, configurator: 8, cta: 8, compare: 7, gallery: 7, features: 6, counter: 6, contact: 6, statement: 5, specs: 5, image: 4, quote: 4, faq: 3, form: 2, text: 2 };
+const WORTH = { hero3d: 10, heroimage: 10, story: 9, phone: 9, laptop: 9, configurator: 8, cta: 8, compare: 7, gallery: 7, features: 6, counter: 6, contact: 6, statement: 5, specs: 5, image: 4, quote: 4, faq: 3, form: 2, text: 2 };
 const OPENING = new Set(['hero3d', 'heroimage']);
 const CLOSING = ['cta', 'contact', 'form'];
 
@@ -50,7 +50,7 @@ export function steady(x, a = 0.18) {
 }
 export const moveFrames = (dist, vh, t = TIMING) => Math.round(Math.min(t.moveMax, Math.max(t.moveMin, t.moveMin + (12 * dist) / vh)));
 /** Whether the tour plays through a part instead of holding still: a 3D story, or a 3D phone whose screens follow the scroll, much taller than the screen. */
-export const playsThrough = (sec, vh) => (sec.type === 'story' || sec.type === 'phone') && sec.chapters > 1 && sec.height > 1.4 * vh;
+export const playsThrough = (sec, vh) => (sec.type === 'story' || sec.type === 'phone' || sec.type === 'laptop') && sec.chapters > 1 && sec.height > 1.4 * vh;
 const scrubFrames = (sec, t) => Math.round(Math.min(t.scrubMax, Math.max(t.scrubMin, sec.chapters * t.perChapter)) * FPS);
 
 /**

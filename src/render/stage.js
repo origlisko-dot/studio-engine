@@ -19,6 +19,7 @@ import { HorizontalBlurShader } from '../../vendor/three/addons/shaders/Horizont
 import { VerticalBlurShader } from '../../vendor/three/addons/shaders/VerticalBlurShader.js';
 import { webmFile } from './webm.js';
 import { buildPhone, PHONE, ScreenPass } from './phone.js';
+import { buildLaptop, LAPTOP } from './laptop.js';
 
 export const REVISION = THREE.REVISION;
 
@@ -366,6 +367,15 @@ const PHONE_CAM = {
   high: { dir: [0.3, 0.5, 0.81], scale: 1, ty: 0 },
   close: { dir: [0.36, 0.12, 0.92], scale: 0.6, ty: 0.3 },
 };
+// And for the laptop (D-074), a little higher, so its keyboard shows.
+const LAPTOP_CAM = {
+  threequarter: { dir: [0.42, 0.24, 0.88], scale: 1, ty: 0 },
+  front: { dir: [0, 0.2, 0.98], scale: 1, ty: 0 },
+  hero: { dir: [0.62, 0.12, 0.78], scale: 1, ty: 0 },
+  high: { dir: [0.25, 0.6, 0.76], scale: 1, ty: 0 },
+  close: { dir: [0.3, 0.2, 0.93], scale: 0.62, ty: 0.12 },
+};
+const isDevice = (shape) => shape === 'phone' || shape === 'laptop';
 
 /**
  * Create a studio stage inside `container`.
@@ -405,7 +415,8 @@ export function createStage(container, opts) {
     if (accum) accum.reset();
   }
   const owned = new Set(); // materials created here (disposed on change)
-  let screen = null; // the phone's screen (phone.js)
+  let screen = null; // the phone's or the laptop's screen (phone.js)
+  let lid = null; // the laptop's setLid
 
   function setBackground(hex) {
     if (opts.alpha) return; // no background and no cove; the environment still lights the scene
@@ -417,12 +428,18 @@ export function createStage(container, opts) {
     owned.forEach((m) => m.dispose()); owned.clear();
     const body = makeMaterial(state.material, state.color, tex); owned.add(body);
     const trimName = 'steel';
-    let trim = null, brass = null, liquid = null, rubber = null, frame = null;
+    let trim = null, brass = null, liquid = null, rubber = null, frame = null, shell = null, pad = null;
     for (const p of parts) {
       if (p.own) continue; // the phone's glass and lenses keep their own materials
       if (p.role === 'frame') {
         if (!frame) { frame = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(state.color || '#b9bcc0'), metalness: 1, roughness: 0.26, envMapIntensity: 1.25 }); owned.add(frame); }
         p.mesh.material = frame;
+      } else if (p.role === 'shell') {
+        if (!shell) { shell = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(state.color || '#c3c6ca'), metalness: 0.85, roughness: 0.36, envMapIntensity: 1.3 }); owned.add(shell); }
+        p.mesh.material = shell;
+      } else if (p.role === 'pad') {
+        if (!pad) { pad = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(state.color || '#c3c6ca').multiplyScalar(0.86), metalness: 0.7, roughness: 0.24, envMapIntensity: 1.2 }); owned.add(pad); }
+        p.mesh.material = pad;
       } else if (p.role === 'body') p.mesh.material = body;
       else if (p.role === 'glass') p.mesh.material = body;
       else if (p.role === 'liquid') {
@@ -440,6 +457,34 @@ export function createStage(container, opts) {
     state.contactDirty = true;
   }
   function frameObject() {
+    if (state.shape === 'laptop') {
+      // The nearest distance from which every corner of the open laptop, turned `laptopTurn` radians either way,
+      // is inside `phoneFill` of the view, with the laptop centred in it.
+      const c = LAPTOP_CAM[state.cameraName] || LAPTOP_CAM.threequarter;
+      const dir = new THREE.Vector3(...c.dir).normalize(); if (opts.mirror) dir.x = -dir.x;
+      const right = new THREE.Vector3().crossVectors(camera.up, dir).normalize(), up = new THREE.Vector3().crossVectors(dir, right);
+      const fill = opts.phoneFill || 0.8, tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * fill, tanH = tanV * camera.aspect;
+      const turn = opts.laptopTurn ?? 0.2, Y = new THREE.Vector3(0, 1, 0), pts = [];
+      for (const yaw of [-turn, 0, turn]) for (const sx of [-1, 1]) for (const [y, z] of [[0, 1], [0.1, 1], [0, -0.5], [1, -1]]) {
+        pts.push(new THREE.Vector3((sx * LAPTOP.w) / 2, y * LAPTOP.h, LAPTOP.cz + (z * LAPTOP.d) / 2).applyAxisAngle(Y, yaw));
+      }
+      state.center = new THREE.Vector3(0, LAPTOP.cy, LAPTOP.cz);
+      let fit = 0; const v = new THREE.Vector3();
+      for (let pass = 0; pass < 4; pass++) {
+        fit = 0;
+        for (const q of pts) { v.subVectors(q, state.center); fit = Math.max(fit, v.dot(dir) + Math.max(Math.abs(v.dot(right)) / tanH, Math.abs(v.dot(up)) / tanV)); }
+        if (pass === 3) break;
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const q of pts) {
+          v.subVectors(q, state.center); const d = fit - v.dot(dir), x = v.dot(right) / d, y = v.dot(up) / d;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        state.center.addScaledVector(right, ((x0 + x1) / 2) * fit).addScaledVector(up, ((y0 + y1) / 2) * fit);
+      }
+      state.fit = fit;
+      controls.minDistance = state.fit * 0.35; controls.maxDistance = state.fit * 2.6;
+      return;
+    }
     if (state.shape === 'phone') {
       // A phone is tall and flat: seen from the front it fills `phoneFill` of the view's height or width, where
       // fitting a sphere around it would leave it small.
@@ -457,7 +502,7 @@ export function createStage(container, opts) {
     controls.minDistance = state.fit * 0.35; controls.maxDistance = state.fit * 2.6;
   }
   function cameraTarget(name) {
-    const set = state.shape === 'phone' ? PHONE_CAM : CAM, c = set[name] || set.threequarter;
+    const set = state.shape === 'phone' ? PHONE_CAM : state.shape === 'laptop' ? LAPTOP_CAM : CAM, c = set[name] || set.threequarter;
     const target = state.center.clone(); target.y += c.ty * (state.fit / 2.6);
     const dir = new THREE.Vector3(...c.dir).normalize();
     if (opts.mirror) dir.x = -dir.x;
@@ -467,6 +512,7 @@ export function createStage(container, opts) {
   }
   function setCamera(name, animate) {
     state.cameraName = name;
+    if (state.shape === 'laptop') frameObject();
     const to = cameraTarget(name);
     if (!animate) { camera.position.copy(to.pos); controls.target.copy(to.target); controls.update(); state.tween = null; return; }
     state.tween = { t0: performance.now(), dur: 900, fromP: camera.position.clone(), fromT: controls.target.clone(), to };
@@ -506,15 +552,16 @@ export function createStage(container, opts) {
     parts.forEach((p) => { p.mesh.geometry.dispose(); product.remove(p.mesh); });
     parts = [];
     if (screen) { screen.dispose(); screen = null; }
+    lid = null;
   }
   function setShape(shape) {
     state.shape = shape;
     clearParts(); undress();
     if (model) { disposeTree(model); product.remove(model); model = null; }
     const had = !!passes.screen;
-    const built = shape === 'phone' ? buildPhone(Math.min(8, renderer.capabilities.getMaxAnisotropy())) : buildProduct(shape, TIERS[tier].seg);
+    const built = isDevice(shape) ? (shape === 'laptop' ? buildLaptop : buildPhone)(Math.min(8, renderer.capabilities.getMaxAnisotropy())) : buildProduct(shape, TIERS[tier].seg);
     parts = built.parts; parts.forEach((p) => product.add(p.mesh));
-    screen = built.screen || null;
+    screen = built.screen || null; lid = built.setLid || null;
     if (screen) screen.light((LIGHT[state.lighting] || LIGHT.softbox).key.color);
     if (composer && (had || screen)) buildComposer();
     applyMaterials(); frameObject(); // frame the assembled product so exploding never re-zooms
@@ -555,6 +602,8 @@ export function createStage(container, opts) {
     product.rotation.y = Number(yaw) || 0;
     state.contactDirty = true; invalidateScene();
   }
+  /** How far the laptop's lid is open, 0..1. */
+  function setLid(open) { if (lid) { lid(Number(open) || 0); state.contactDirty = true; invalidateScene(); } }
   const ownLooks = new Map(); // a model's own materials, kept while another is put on it (D-070)
   function undress() { ownLooks.forEach((m, o) => { o.material = m; }); ownLooks.clear(); state.dress = false; }
   /** Give a loaded model the chosen material (on), or its own materials back. */
@@ -694,7 +743,7 @@ export function createStage(container, opts) {
     key.castShadow = shadows;
     if (T.shadow) { key.shadow.mapSize.set(T.shadow, T.shadow); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; } }
     resize(state.w, state.h, true);
-    if (state.shape && state.shape !== 'model' && state.shape !== 'phone') setShape(state.shape);
+    if (state.shape && state.shape !== 'model' && !isDevice(state.shape)) setShape(state.shape);
   }
   // Keep the orbit direction and the user's zoom (distance / fit) when the aspect ratio changes the fit.
   function refitCamera(ratio) {
@@ -930,7 +979,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setScreenImage, setScreenFade, setDeviceAngle, setModel, loadModel, setLighting, mixLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, capture, dressModel, dispose, setExplode, setOrbit,
+    setBackground, setShape, setScreenImage, setScreenFade, setDeviceAngle, setLid, setModel, loadModel, setLighting, mixLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, capture, dressModel, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     recordTurntable, get recording() { return !!state.recording; },

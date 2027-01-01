@@ -13,6 +13,9 @@ export const DEVICE = {
   turn: 24, // frames the phone takes to turn to the next side where the tour jumps
 };
 
+/** The 3D laptop (D-074) turns as the phone does, a little less, and opens its lid over `opening` frames. */
+export const LAPTOP = { rest: 11, drift: 6, sway: 2.5, swayPeriod: 260, turn: 26, opening: 36, shut: 0.08 };
+
 const rad = (d) => (d * Math.PI) / 180;
 const easeInOut = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
@@ -53,5 +56,18 @@ export function deviceScreens(files, cuts = []) {
   return files.map((screen, k) => {
     const cut = [...cuts].reverse().find((c) => c > 0 && c <= k && k < c + CROSSFADE);
     return cut == null ? { screen } : { screen, from: files[cut - 1], fade: 1 - (k - cut) / CROSSFADE };
+  });
+}
+
+/**
+ * The laptop opening before its tour: `t.opening` frames from nearly shut to fully open, turning in to the
+ * tour's first yaw. The frame after the last is the tour's first.
+ * @returns {{yaw:number, lid:number}[]}
+ */
+export function laptopOpening(firstYaw, t = LAPTOP) {
+  const from = firstYaw + (firstYaw < 0 ? -1 : 1) * rad(8);
+  return Array.from({ length: t.opening }, (_, k) => {
+    const x = k / t.opening, e = 1 - (1 - x) ** 3;
+    return { yaw: from + (firstYaw - from) * e, lid: t.shut + (1 - t.shut) * e };
   });
 }

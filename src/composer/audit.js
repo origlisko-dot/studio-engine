@@ -6,7 +6,7 @@
 // review, not a certificate: automated checks cover only part of the standard, and every result
 // lists the checks a person still has to do. Nothing here claims compliance.
 import { parseColor, over, contrast } from './color.js';
-import { SECTION_TYPES, filmOf, isOwnFilm, phoneScreens } from './sections.js';
+import { SECTION_TYPES, filmOf, isDeviceType, isOwnFilm, phoneScreens } from './sections.js';
 import { copyOf, waNumber, telDigits, isStarNumber, formTarget } from './render.js';
 import { allSections, pagesOf } from './pages.js';
 import { styleOf, STYLE_FONTS } from './styles.js';
@@ -181,9 +181,10 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   }
   // A 3D phone shows one screenshot at a time, so the others' descriptions are read from the site (D-069).
   for (const s of secs) {
-    if (s.type !== 'phone') continue;
+    if (!isDeviceType(s.type)) continue;
+    const def = SECTION_TYPES[s.type];
     phoneScreens(copyOf(s, lang, biz)).filter((x) => imageRef(x.image)).forEach((x, i) => {
-      if (!x.alt) badImg.push({ uid: s.uid, text: lang === 'he' ? `טלפון בתלת-ממד: מסך ${i + 1}` : `3D phone: screen ${i + 1}` });
+      if (!x.alt) badImg.push({ uid: s.uid, text: lang === 'he' ? `${def.labelHe}: מסך ${i + 1}` : `${def.label}: screen ${i + 1}` });
     });
   }
   items.push(item('images', 'a11y', '1.1.1', badImg.length ? 'fail' : 'pass',
@@ -209,7 +210,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   const stuck = [];
   root.querySelectorAll('.fe-marquee').forEach((m) => { if (shown(m) && !m.querySelector('button')) stuck.push({ uid: uidOf(m), text: 'marquee' }); });
   root.querySelectorAll('.fe-studio3d').forEach((m) => { if (shown(m) && m.dataset.engine === 'three' && !m.querySelector('.fe-studio3d__orbit')) stuck.push({ uid: uidOf(m), text: 'turntable' }); });
-  root.querySelectorAll('.fe-device3d').forEach((m) => { if (shown(m) && Number(m.dataset.turntable) > 0 && !m.querySelector('.fe-device3d__toggle')) stuck.push({ uid: uidOf(m), text: '3D phone' }); });
+  root.querySelectorAll('.fe-device3d').forEach((m) => { if (shown(m) && Number(m.dataset.turntable) > 0 && !m.querySelector('.fe-device3d__toggle')) stuck.push({ uid: uidOf(m), text: m.dataset.device === 'laptop' ? '3D laptop' : '3D phone' }); });
   items.push(item('motion', 'a11y', '2.2.2', stuck.length ? 'fail' : 'pass', M('Moving content can be paused', 'אפשר לעצור תוכן נע'), M('The ticker and the turntable have pause buttons; the kinetic line and the figures run once, under 5 seconds.', 'לסרט הרץ ולפטיפון יש כפתורי עצירה; השורה בתנועה והמספרים רצים פעם אחת, פחות מ-5 שניות.'), stuck));
 
   const media = [...root.querySelectorAll('video, audio, iframe')].filter(shown);
@@ -337,7 +338,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   // ---- loading (D-037)
   // A story that shows a film (D-060) draws pictures on a 2D canvas: no 3D view on the visitor's device.
   const film = (s) => s.type === 'story' && !!filmOf(s.params && s.params.film);
-  const threeD = secs.filter((s) => s.type === 'hero3d' || (s.type === 'story' && !film(s)) || s.type === 'configurator' || s.type === 'phone');
+  const threeD = secs.filter((s) => s.type === 'hero3d' || (s.type === 'story' && !film(s)) || s.type === 'configurator' || isDeviceType(s.type));
   items.push(item('webgl', 'perf', '', threeD.length > 2 ? 'warn' : 'pass', M('A reasonable number of 3D views', 'מספר סביר של תצוגות תלת-ממד'),
     M(`${threeD.length} 3D section(s). Each one costs graphics memory and start-up time on phones; two is a sensible limit.`, `${threeD.length} מקטעי תלת-ממד. כל אחד עולה בזיכרון גרפי ובזמן עלייה בטלפון; שניים הם גבול הגיוני.`)));
 
@@ -355,6 +356,7 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   if (every.some((s) => film(s) && isOwnFilm(s.params.film))) engine.push(['own-film', '', M('A film from the film studio loads only when its section comes near, its chapter pictures first; with less motion or data saving asked for, only those pictures load, with descriptions', 'סרט מסטודיו הסרטים נטען רק כשהמקטע שלו מתקרב, ותמונות הפרקים קודם; למי שביקש פחות תנועה או חיסכון בנתונים נטענות רק התמונות האלה, עם תיאור')]);
   if (every.some((s) => film(s) && !isOwnFilm(s.params.film))) engine.push(['film', '', M('A film made in Blender loads only when its section comes near, its chapter pictures first; with less motion or data saving asked for, only those pictures load, with descriptions', 'סרט מבלנדר נטען רק כשהמקטע שלו מתקרב, ותמונות הפרקים קודם; למי שביקש פחות תנועה או חיסכון בנתונים נטענות רק התמונות האלה, עם תיאור')]);
   if (every.some((s) => s.type === 'phone')) engine.push(['phone', '', M('A 3D phone shows its screenshots in a flat phone first and without 3D; each screen has a button, and screens never change with the scroll under reduced motion', 'טלפון בתלת-ממד מציג את צילומי המסך קודם בטלפון שטוח, וגם בלי תלת-ממד; לכל מסך יש כפתור, ובהפחתת תנועה המסכים לא מתחלפים בגלילה')]);
+  if (every.some((s) => s.type === 'laptop')) engine.push(['laptop', '', M('A 3D laptop shows its screenshots in a flat laptop first and without 3D; each screen has a button, and under reduced motion its lid does not open and screens never change with the scroll', 'מחשב נייד בתלת-ממד מציג את צילומי המסך קודם במחשב שטוח, וגם בלי תלת-ממד; לכל מסך יש כפתור, ובהפחתת תנועה המכסה לא נפתח והמסכים לא מתחלפים בגלילה')]);
   if (STYLE_FONTS[styleOf(whole || site)].length) engine.push(['fonts', '', M('The fonts are part of the site (no requests to other servers) and are under the SIL Open Font License', 'הגופנים הם חלק מהאתר (בלי פניות לשרתים אחרים) והם ברישיון SIL Open Font License')]);
   if (refsIn(every.map((s) => s.copy)).size) engine.push(['images', '', M('Images are resized in the browser (WebP, at most 1600 px wide, and an 800 px copy for phones when wider), have their width and height so nothing moves, and load when they come near the screen', 'התמונות מוקטנות בדפדפן (WebP, עד 1600 פיקסלים ברוחב, ועותק ברוחב 800 לטלפונים כשהתמונה רחבה יותר), יש להן רוחב וגובה כך ששום דבר לא זז, והן נטענות כשהן מתקרבות למסך')]);
   // Motion (D-056): what the chosen level does on the exported page.

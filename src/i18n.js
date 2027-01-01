@@ -5,7 +5,7 @@ export const LANGS = { ltr: 'en', rtl: 'he' };
 
 const ui = {
   en: {
-    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.26', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
+    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.27', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
     'cx.sections': 'Sections', 'cx.addType': 'Section type', 'cx.add': 'Add section', 'cx.export': 'Export site (.zip)', 'cx.json': 'Download site.json', 'cx.reset': 'Apply template', 'cx.template': 'Template', 'cx.tplDemo': 'Product page (demo)', 'cx.tplLaunch': 'Dark launch', 'cx.tplLocal': 'Local business (5 pages, Hebrew first)', 'cx.undo': 'Undo', 'cx.redo': 'Redo', 'cx.history': 'History', 'cx.undone': 'Undone', 'cx.redone': 'Redone', 'cx.share': 'Copy share link', 'cx.shareLabel': 'Share link (the whole page is inside the link; nothing is uploaded)', 'cx.shareCopied': 'Share link copied', 'cx.shareReady': 'Share link ready (copy it from the field)', 'cx.shareLoaded': 'Page loaded from a share link', 'cx.shareBad': 'The share link could not be read; your saved page was kept', 'cx.shareLong': 'The link is long; some apps may cut it',
     'cx.exportNote': 'The ZIP is a static folder: unzip it and serve it with any static server (python3 -m http.server). Nothing is uploaded or deployed.',
     'cx.preview': 'Live preview', 'cx.width': 'Preview width', 'cx.desktop': 'Desktop', 'cx.mobile': 'Mobile', 'cx.up': 'Move up', 'cx.down': 'Move down', 'cx.remove': 'Remove',
@@ -141,7 +141,7 @@ const ui = {
     'compare.title': '09 / Before–after', 'compare.tag': 'COMPARE / RANGE', 'compare.foot': 'Drag, click or use the arrow keys.',
     'marquee.title': '10 / Marquee', 'marquee.tag': 'TICKER / LOOP', 'marquee.foot': 'Infinite ticker with a pause button; stops off screen.',
     'counter.title': '11 / Counters', 'counter.tag': 'NUMBERS / IN VIEW', 'counter.foot': 'Counts up when scrolled into view.',
-    'device3d.title': '12 / Device in 3D', 'device3d.tag': 'THREE.JS · PHONE · STUDIO LIGHT', 'device3d.foot': 'A 3D phone under studio light. Drag or use the arrow keys to turn it; its screen shows a sample layout or any image.',
+    'device3d.title': '12 / Device in 3D', 'device3d.tag': 'THREE.JS · PHONE · LAPTOP · STUDIO LIGHT', 'device3d.foot': 'A 3D phone or laptop under studio light. Drag or use the arrow keys to turn it; its screen shows a sample layout or any image.', 'device3d.swap': 'Laptop',
     'toolbar.theme': 'Light theme', 'toolbar.themeBack': 'Dark theme',
     'status.compare': '09 / Comparison at ',
     'cat.editor': 'Live params', 'cat.reset': 'Reset', 'cat.callback': 'callback (set in code)', 'cat.badjson': 'Invalid JSON — keeping the last valid value', 'cat.jump': 'Jump to',
@@ -180,7 +180,7 @@ const ui = {
     'cl.linkThere': 'This link opens on the site itself, not in this review.',
   },
   he: {
-    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.26', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
+    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.27', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
     'cx.sections': 'מקטעים', 'cx.addType': 'סוג מקטע', 'cx.add': 'הוספת מקטע', 'cx.export': 'ייצוא אתר (zip)', 'cx.json': 'הורדת site.json', 'cx.reset': 'החלת תבנית', 'cx.template': 'תבנית', 'cx.tplDemo': 'עמוד מוצר (הדגמה)', 'cx.tplLaunch': 'השקה כהה', 'cx.tplLocal': 'עסק מקומי (5 עמודים, בעברית)', 'cx.undo': 'ביטול פעולה', 'cx.redo': 'חזרה על פעולה', 'cx.history': 'היסטוריה', 'cx.undone': 'הפעולה בוטלה', 'cx.redone': 'הפעולה שוחזרה', 'cx.share': 'העתקת קישור לשיתוף', 'cx.shareLabel': 'קישור לשיתוף (כל העמוד נמצא בתוך הקישור; שום דבר לא מועלה)', 'cx.shareCopied': 'הקישור הועתק', 'cx.shareReady': 'הקישור מוכן (אפשר להעתיק מהשדה)', 'cx.shareLoaded': 'העמוד נטען מקישור שיתוף', 'cx.shareBad': 'לא ניתן לקרוא את קישור השיתוף; העמוד השמור נשאר', 'cx.shareLong': 'הקישור ארוך; אפליקציות מסוימות עלולות לקצר אותו',
     'cx.exportNote': 'קובץ ה-ZIP הוא תיקייה סטטית: חלצו אותה והריצו עם כל שרת סטטי (python3 -m http.server). שום דבר לא מועלה או נפרס.',
     'cx.preview': 'תצוגה חיה', 'cx.width': 'רוחב תצוגה', 'cx.desktop': 'מחשב', 'cx.mobile': 'נייד', 'cx.up': 'הזזה למעלה', 'cx.down': 'הזזה למטה', 'cx.remove': 'הסרה',
@@ -316,7 +316,7 @@ const ui = {
     'compare.title': '09 / לפני–אחרי', 'compare.tag': 'השוואה / מחוון', 'compare.foot': 'גררו, לחצו או השתמשו בחצים.',
     'marquee.title': '10 / סרט נע', 'marquee.tag': 'טיקר / לולאה', 'marquee.foot': 'סרט אינסופי עם כפתור עצירה; נעצר מחוץ למסך.',
     'counter.title': '11 / מונים', 'counter.tag': 'מספרים / בתצוגה', 'counter.foot': 'סופר כלפי מעלה כשהרכיב נכנס לתצוגה.',
-    'device3d.title': '12 / מכשיר בתלת-ממד', 'device3d.tag': 'THREE.JS · טלפון · אור סטודיו', 'device3d.foot': 'טלפון בתלת-ממד תחת אור סטודיו. גררו או השתמשו בחצים כדי לסובב אותו; המסך מציג פריסה לדוגמה או כל תמונה.',
+    'device3d.title': '12 / מכשיר בתלת-ממד', 'device3d.swap': 'מחשב נייד', 'device3d.tag': 'THREE.JS · טלפון · מחשב נייד · אור סטודיו', 'device3d.foot': 'טלפון או מחשב נייד בתלת-ממד תחת אור סטודיו. גררו או השתמשו בחצים כדי לסובב אותו; המסך מציג פריסה לדוגמה או כל תמונה.',
     'toolbar.theme': 'ערכת צבעים בהירה', 'toolbar.themeBack': 'ערכת צבעים כהה',
     'status.compare': '09 / השוואה ב-',
     'cat.editor': 'פרמטרים חיים', 'cat.reset': 'איפוס', 'cat.callback': 'פונקציה (מוגדרת בקוד)', 'cat.badjson': 'JSON לא תקין — נשמר הערך התקין האחרון', 'cat.jump': 'מעבר אל',

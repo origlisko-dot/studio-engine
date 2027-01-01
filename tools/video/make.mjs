@@ -13,7 +13,8 @@ import { HELP, parseCli } from './lib/args.mjs';
 import { findBrowser } from './lib/browser.mjs';
 import { captureDecision } from './lib/cache.mjs';
 import { DEVICES, firstScreen, launch, openPage, shootDevice, shootTour } from './lib/capture.mjs';
-import { DEVICE, deviceScreens, deviceYaw } from './lib/device.mjs';
+import { DEVICE, deviceScreens, deviceYaw, LAPTOP, laptopOpening } from './lib/device.mjs';
+import { LAPTOP_SHOT } from './src/geometry.js';
 import { chooseStops, hookLines, shownUrl, TIMING, tourPlan, tourWords } from './lib/plan.mjs';
 import { previewPage } from './lib/preview.mjs';
 import { findProduct, measureBounds, productMarks } from './lib/product.mjs';
@@ -111,6 +112,23 @@ async function photographDevice(browser, { server, capDir, say }, meta) {
   meta.tours.device = { dir: 'capture/device/', files: r.files, plan: phone.plan };
 }
 
+/** Photograph only the 3D laptop (D-074): its lid opening, then the computer tour on its screen. */
+async function photographLaptop(browser, { server, capDir, say }, meta) {
+  const desk = meta.tours.desktop;
+  const yaw = deviceYaw({ frames: desk.files, holds: desk.plan.holds }, LAPTOP, meta.info.look.dir === 'rtl');
+  const screens = deviceScreens(desk.files.map((f) => `${server.url}${desk.dir}${f}`), desk.plan.cuts);
+  const opening = laptopOpening(yaw[0]);
+  const all = [...opening.map((o) => ({ screen: screens[0].screen, lid: o.lid })), ...screens.map((s) => ({ ...s, lid: 1 }))];
+  say(`Photographing the 3D laptop: ${all.length} frames`);
+  const t0 = Date.now();
+  const r = await shootDevice(browser, `${server.url}device.html`, [...opening.map((o) => o.yaw), ...yaw], all, join(capDir, 'laptop'),
+    { onFrame: meter(say, 'laptop'), shot: LAPTOP_SHOT, query: `&device=laptop&sway=${LAPTOP_SHOT.turn}` });
+  say(`  photographed in ${took(t0)}`);
+  meta.problems = [...meta.problems.filter((p) => !p.startsWith('laptop: ')), ...r.problems.map((p) => `laptop: ${p}`)];
+  meta.tours.laptop = { dir: 'capture/laptop/', opening: r.files.slice(0, opening.length), files: r.files.slice(opening.length), plan: desk.plan };
+}
+const MODELS = { device: photographDevice, laptop: photographLaptop };
+
 async function keepPhotographs(capDir, meta) {
   meta.made = new Date().toISOString();
   await writeFile(join(capDir, 'meta.json'), JSON.stringify(meta));
@@ -159,7 +177,7 @@ async function photograph({ o, need, server, capDir, browserPath, key, say }) {
     const meta = { key, phone: need.phone, desktop: need.desktop, info, stops, tours, problems };
     await keepPhotographs(capDir, meta);
     // The site's photographs are kept first, so a failure with the 3D phone does not cost them.
-    if (need.device) { await photographDevice(browser, { server, capDir, say }, meta); await keepPhotographs(capDir, meta); }
+    for (const [m, shoot] of Object.entries(MODELS)) if (need[m]) { await shoot(browser, { server, capDir, say }, meta); await keepPhotographs(capDir, meta); }
     return meta;
   } finally {
     await browser.close();
@@ -188,15 +206,16 @@ async function prepare(o, say) {
     }
   }
   // What the styles need photographed: the phone tour (2) or first screen (1), the computer and the 3D phone.
-  const need = { phone: o.styles.some((s) => s === 'combined' || s === 'phone' || s === 'device') ? 2 : o.styles.includes('kinetic') || o.styles.includes('product') ? 1 : 0, desktop: o.styles.includes('camera'), device: o.styles.includes('device') };
+  const need = { phone: o.styles.some((s) => s === 'combined' || s === 'phone' || s === 'device') ? 2 : o.styles.includes('kinetic') || o.styles.includes('product') ? 1 : 0, desktop: o.styles.includes('camera') || o.styles.includes('laptop'), device: o.styles.includes('device'), laptop: o.styles.includes('laptop') };
   let meta = null;
   if (!o.fresh) {
     try { meta = JSON.parse(await readFile(join(capDir, 'meta.json'), 'utf8')); } catch { meta = null; }
   }
-  const capture = captureDecision(meta, key, need, (dev, file) => {
+  const hasFile = (dev, file) => {
     if (basename(file) !== file) return false;
     try { return statSync(join(capDir, dev, file)).isFile(); } catch { return false; }
-  });
+  };
+  const capture = captureDecision(meta, key, need, hasFile);
   const server = await serve({ '/site/': site.dir, '/capture/': capDir, '/src/': join(REPO, 'src'), '/vendor/': join(REPO, 'vendor'), '/device.html': join(REPO, 'device.html') });
   try {
     if (capture === 'all') meta = await photograph({ o, need, server, capDir, browserPath: browser.path, key, say });
@@ -204,10 +223,11 @@ async function prepare(o, say) {
       say('Using the photographs made earlier of this same export (--fresh makes them again).');
       if (meta.info.sample.length && !o.sample) throw refuseSample(meta.info.sample);
       if (capture === 'device') {
-        if (meta.tours.device) { delete meta.tours.device; await writeFile(join(capDir, 'meta.json'), JSON.stringify(meta)); }
+        const missing = Object.keys(MODELS).filter((m) => need[m] && captureDecision(meta, key, { ...need, device: false, laptop: false, [m]: true }, hasFile) === 'device');
+        for (const m of missing) delete meta.tours[m];
+        await writeFile(join(capDir, 'meta.json'), JSON.stringify(meta));
         const b = await launch(browser.path);
-        try { await photographDevice(b, { server, capDir, say }, meta); } finally { await b.close(); }
-        await keepPhotographs(capDir, meta);
+        try { for (const m of missing) { await MODELS[m](b, { server, capDir, say }, meta); await keepPhotographs(capDir, meta); } } finally { await b.close(); }
       }
     }
     for (const p of meta.problems.slice(0, 6)) say(`  Note, the site in the browser: ${p}`);
