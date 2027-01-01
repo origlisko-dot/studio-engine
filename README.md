@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.26
+# FORM / Studio Engine v0.27
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The fourteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d`, the scroll story `form/story3d` and the phone `form/device3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -42,8 +42,8 @@ git push -u origin main
 - `src/core/timeline.js`: keyframes, easing library (including spring), time- and scroll-linked playback.
 - `src/components/story3d.js`: scroll-driven 3D chapters (camera path, lighting, material, exploded parts, text) on the studio3d renderer.
 - `films.html`, `src/filmstudio.js`, `src/filmstudio/` and `src/composer/films.js`: the film studio, and the films it keeps in this browser (D-070).
-- `src/composer/phone.js`: the composer's 3D phone section, its screen buttons and its scroll (D-069).
-- `src/components/device3d.js` + `src/render/phone.js`: the phone on the same stage, with an image on the screen and a flat CSS phone when WebGL 2 is unavailable.
+- `src/composer/phone.js`: the composer's 3D phone and laptop sections, their screen buttons and their scroll (D-069, D-074).
+- `src/components/device3d.js` + `src/render/phone.js`: the phone on the same stage, with an image on the screen and a flat CSS phone when WebGL 2 is unavailable. `src/render/laptop.js` is its laptop (D-074).
 - `tools/perf/measure.py`: synthetic performance measurements (see `docs/performance.md`).
 - `catalog.html`: component catalog: params, usage, live params editor, live demo, Copy ID, Destroy/Mount and Reset per component.
 - `src/core.js`: shared runtime (param validation, cleanup scope, global motion preference, visibility-gated render loop).
@@ -55,7 +55,8 @@ git push -u origin main
 - `vendor/three/`: Three.js r187 module build and the addons it uses, with LICENSE and README (imports rewritten to relative paths).
 - `tools/blender/build_product.py`: headless Blender/Cycles script; it builds the demo product, renders stills and a turntable, and exports `assets/models/gas-cylinder.glb`.
 - `tools/video/`: promo videos of an exported site, made on this computer with Remotion (D-066). A Node project of its own; the site and the composer do not depend on it.
-- `tools/video/lib/device.mjs` and `tools/video/src/Device.jsx`: the phone's angle and screen on each frame, and the composition that puts its photographs over the video's backdrop (`device`, D-068).
+- `tools/video/lib/device.mjs` and `tools/video/src/Device.jsx`: the phone's angle and screen on each frame, and the composition that puts its photographs over the video's backdrop (`device`, D-068; `laptop`, D-074).
+- `tools/video/lib/product.mjs` and `tools/video/src/Product.jsx`: the product film scene (D-071). `tools/video/lib/anim.mjs`: GIF and animated WebP (D-072).
 - `src/components/*.js`: the eleven no-dependency ES modules (`webgl`, `magnet`, `morph`, `material`, `type`, `scroll`, `field`, `spotlight`, `compare`, `marquee`, `counter`), each exporting `meta` (documented params) and `mount(el, params) -> { destroy() }`.
 - `src/registry.js`: the component list used by the lab, the catalog and the tests.
 - `src/i18n.js`, `src/controls.js`, `src/lab.js`, `src/catalog.js`: page code (English/Hebrew strings, palette/speed/reduced-motion/direction controls).
@@ -101,10 +102,20 @@ node make.mjs path/to/studio-site.zip --studio      # in Remotion's Studio, to w
 node make.mjs path/to/studio-site.zip --preview     # a quick look: a few frames of each video, as pictures
 node make.mjs path/to/studio-site.zip               # the videos, in all five formats
 node make.mjs path/to/studio-site.zip --style device # the opening, the site in the 3D phone, and the closing card
+node make.mjs path/to/studio-site.zip --style laptop # the same on a 3D laptop
+node make.mjs path/to/studio-site.zip --style product --output webp # the site's product film, as an animated WebP
 ```
-`--style` takes `combined`, `phone`, `camera`, `kinetic`, `device` or `all`. The command defaults to `combined`; the Studio shows all five styles. `tools/video/README.md` explains the formats and options, the Studio (with a how-to in Hebrew), and the licences (Remotion's Free License covers companies of up to 3 people; no licence key is set, so its renderer sends nothing).
+`--style` takes `combined`, `phone`, `camera`, `kinetic`, `device`, `laptop`, `product` or `all`. The command defaults to `combined`; the Studio shows every style the site allows. `tools/video/README.md` explains the formats and options, the Studio (with a how-to in Hebrew), and the licences (Remotion's Free License covers companies of up to 3 people; no licence key is set, so its renderer sends nothing).
 
 ## Status / limitations
+v0.27 brings four additions:
+- **The product film in promo videos** (D-071): the `product` style shows a site's scroll film large, with its chapter titles. `--with-product` adds it before the tour in other styles.
+- **GIF and animated WebP** (D-072): `--output gif` or `--output webp` makes smaller looping pictures for messages.
+- **A fuller film studio** (D-073): edit a kept film, give each chapter its own light, and continue a stopped render.
+- **A 3D laptop** (D-074): the `laptop` video style and a "3D laptop" section in the composer.
+
+v0.27 מוסיפה ארבעה דברים: סגנון `product` שמציג את סרט המוצר בסרטוני הקידום; ייצוא GIF ו-WebP מונפש (`--output gif,webp`); עריכת סרט קיים, תאורה לכל פרק והמשך רינדור שנעצר בסטודיו הסרטים; ומחשב נייד בתלת-ממד, כסגנון `laptop` בסרטונים וכמקטע "מחשב נייד בתלת-ממד" בבונה העמודים.
+
 v0.26 adds the film studio (D-070), at `films.html`:
 - **Make a scroll film of your own product** in the browser: choose a GLB model or a ready shape, its material and light, and a camera move you can adjust chapter by chapter.
 - **Render** it for computers and phones, with progress and a Stop button. Nothing is uploaded.

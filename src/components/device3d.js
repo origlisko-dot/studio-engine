@@ -286,7 +286,7 @@ export function mount(el, params) {
     import('../render/stage.js').then((mod) => {
       if (scope.disposed) return;
       try {
-        stage = mod.createStage(el, { alpha: p.transparent, phone: true, phoneFill: p.fill, laptopTurn: Math.min(0.5, SWAY + (p.autoRotate ? NUDGE * 0.5 : 0)), mirror: p.mirror, enableZoom: p.enableZoom, zoom: p.zoom });
+        stage = mod.createStage(el, { alpha: p.transparent, phone: true, phoneFill: p.fill, laptopTurn: Math.min(0.5, SWAY), mirror: p.mirror, enableZoom: p.enableZoom, zoom: p.zoom });
       } catch { toFlat('webgl2-unavailable'); return; }
       const canvas = stage.canvas;
       canvas.tabIndex = 0; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', label);

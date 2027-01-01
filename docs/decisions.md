@@ -1034,3 +1034,50 @@ On 20 Dec 2026 the owner named what comes after the promo videos: a 3D studio in
 - **A light or material per chapter,** and **taking a client's model apart.**
 
 **Not done, and not tested:** how long Standard and Fine take on a real graphics card; Safari and Firefox; real phones. The look is the browser renderer's, less like a photograph than Cycles. Whoever makes a film answers for the rights to the model.
+
+## D-071 - The product's film as a scene in promo videos (v0.27)
+On 1 Jan 2027 the owner was offered four next steps and chose all of them. They ship together as v0.27 (D-071 to D-074). [Design](superpowers/specs/2027-01-01-v0.27-design.md).
+
+- **Found by itself.** `tools/video` looks through an exported site for the first 3D story that shows a film, on the home page and then on the other pages. Films from the film studio and from Blender are read alike. A film with a missing frame is passed over.
+- **The `product` style:** the opening line, during which the product itself arrives, then the product large over the backdrop, then the closing card. The film rests 1.3 s on each chapter and moves 1.1 s to the next; beyond 16 s everything is shortened alike. Each chapter's title, in the site's language, stands above or beside the product. A story that has only the built-in sample chapters shows no titles.
+- **`--with-product`** plays a shorter cut (about 8 s at most) before the tour in the other styles.
+- **No new photographs of the product.** The video uses the film's own frames: the tall shape in tall formats, the wide one elsewhere. The extent of the product at each chapter is measured once in the browser and kept. The framing sits halfway between that chapter's extent and the extent of all chapters, so far shots come nearer and close-ups still feel close; what reaches past its room fades out before the words.
+- **`--style all`** includes `product` only when the site has a film. Asked for by name without one, the tool says how to add one. Sample copy in the chapters is refused like any other, unless `--sample`.
+
+**Considered and left out:** choosing among several films; showing the chapters' body text; rendering the product again for each format.
+
+**Not done, and not tested:** films with an opaque background fill their whole frame and were not tried; more than one film in a site.
+
+## D-072 - GIF and animated WebP for messages (v0.27)
+`--output gif`, `--output webp`, a list, or `--output all` writes moving pictures beside or in place of the MP4.
+- Both run at 15 frames a second and loop for ever. A GIF is 400 px on its shorter side, a WebP 600 px.
+- In moving pictures the backdrop's drift and the product's slow push are held still, so what rests costs almost nothing. On one 18 s sample this, with a smaller size and a lighter palette, took a square GIF from 11.6 MB to 2.6 MB.
+- **GIF** is encoded by Remotion's FFmpeg with 128 colours and ordered dithering.
+- **WebP:** Remotion's FFmpeg has no WebP encoder. Remotion draws the frames, the same headless browser encodes each as WebP, and `lib/anim.mjs` joins them into one animated file. Equal frames in a row become one longer frame. No new dependency.
+- `video.json` lists every file. A GIF over 15 MB or a WebP over 10 MB gets a note on how to lighten it.
+- The option belongs to the command. In Remotion's Studio the kind of file is chosen in its Render dialog.
+
+**Considered and left out:** a WebP encoder package or a system FFmpeg (another install); transparent backgrounds; an export button inside the film studio.
+
+**Not done, and not tested:** how WhatsApp, Telegram and others treat these files. Some apps limit animated WebP or show it as a still; GIF is the safer choice there.
+
+## D-073 - Editing films, light per chapter, continuing a stopped render (v0.27)
+Three things D-070 left out.
+- **Editing.** A film is now kept with what it was made from: its settings and its GLB. "Edit" in the library, or "Edit this film" in the composer, opens it again. Rendering replaces the original under the same id, so every story that uses it shows the new version, or saves a new film. The original stays until the render has finished. Undo cannot bring a replaced film back, and the studio says so. Films made before v0.27 have no settings and say they cannot be edited.
+- **Where the model goes.** Project files carry each film's settings and model, so a film stays editable on another computer. Exported sites and the film's ZIP still carry frames only.
+- **Light per chapter.** Each chapter can take its own light rig and brightness (40% to 180%). Between two rigs the frame is drawn under both and mixed in linear light, so the change is gradual. Changing the camera move or the number of chapters keeps the light.
+- **Continuing.** Each frame is kept in IndexedDB as it is made. After Stop, a failure or a closed tab, the studio offers to continue or discard. With changed settings a new render starts over, after asking. One unfinished render is kept at a time. If the browser has no room for the kept frames, the render goes on without them.
+
+**Considered and left out:** a material per chapter (it cannot blend); several unfinished renders; rendering only the frames an edit changed.
+
+**Not done, and not tested:** a full disk; project files near their 300 MB limit because of several large models.
+
+## D-074 - A 3D laptop for videos and sites (v0.27)
+- **The model** (`src/render/laptop.js`) is made in code, a plain laptop of no brand: a metal base, keyboard, trackpad, ports, hinge and a lid that opens. Its screen is 16:10, the shape of the computer tour's photographs (1440 × 900), and is drawn after tone mapping as the phone's is. The base hides the screen where it stands in front.
+- **`form/device3d`** gains `device: 'laptop'` and `open`. The lid opens once, over 1.4 s, when half the view is on screen; under reduced motion it is open from the start. Without WebGL a flat CSS laptop shows the image. The lab's device tile switches between the two.
+- **The `laptop` video style:** the opening line while the laptop arrives and opens, the computer tour on its screen, the closing card. The whole laptop stays in frame in every format.
+- **The `laptop` composer section** shares the phone section's behaviour (D-069): up to five screenshots, buttons, keys, the scroll, use as the page's opening. It stands large below its text by default, or beside it, and uses the full-size image.
+
+**Considered and left out:** a separate component and section implementation (nearly all of it would repeat the phone's); a tablet; a phone and a laptop together in one shot.
+
+**Not done, and not tested:** real graphics cards and phones; screen readers.

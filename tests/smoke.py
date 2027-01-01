@@ -6540,7 +6540,7 @@ def test_laptop(browser):
     b0, px0 = page.evaluate(BOX), seen(page)
     page.evaluate(RUN, 0.8); moved = wait_js(page, at(1), 8000); page.wait_for_timeout(1500)
     b1, px1 = page.evaluate(BOX), seen(page)
-    check('laptop section: below its text by default, in a wide view; the scroll changes its screen and holds it in view', live and b0['below'] and abs(b0['ratio'] - 4 / 3) < 0.02 and moved and b1['seen'] and px0[0] > px0[1] + 80 and px1[1] > px1[0] + 60, f'{live} {b0} {b1} {px0} {px1}')
+    check('laptop section: below its text by default, in a wide view; the scroll changes its screen and holds it in view', live and b0['below'] and abs(b0['ratio'] - 1.5) < 0.02 and moved and b1['seen'] and px0[0] > px0[1] + 80 and px1[1] > px1[0] + 60, f'{live} {b0} {b1} {px0} {px1}')
     page.locator('[data-phone-key=side]').select_option('start'); wait_js(page, f"{G}.dataset.side === 'start'", 5000)
     s0 = page.evaluate(BOX)
     page.locator('[data-phone-key=side]').select_option('end'); wait_js(page, f"{G}.dataset.side === 'end'", 5000)

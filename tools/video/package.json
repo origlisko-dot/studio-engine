@@ -1,7 +1,7 @@
 {
   "name": "form-video",
   "private": true,
-  "version": "0.26.0",
+  "version": "0.27.0",
   "description": "Promo videos of a site exported by the FORM composer (D-066). It runs on this computer; nothing is uploaded.",
   "type": "module",
   "scripts": {

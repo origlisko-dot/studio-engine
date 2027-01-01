@@ -1,4 +1,4 @@
-# Promo videos of a site (v0.24, D-066 to D-068)
+# Promo videos of a site (v0.27, D-066 to D-068, D-071, D-072, D-074)
 
 A tool beside the composer. It takes a site exported by the composer ("Export site", the ZIP) and makes short promo videos of it for Reels, TikTok, Shorts, Stories, WhatsApp Status, the feed and YouTube. Everything runs on this computer: the site is photographed in a browser here and the videos are rendered here with [Remotion](https://www.remotion.dev). Nothing is uploaded, and no account is needed.
 
@@ -14,7 +14,7 @@ Every word, colour, font and picture comes from the site itself. Nothing is writ
 - **The tour:** the site as a visitor sees it, photographed frame by frame while it scrolls, so 3D parts, the scroll film, counters and entrances play as they do on the site. It stops at the site's most telling parts (the opening first, the call to action or contact last, at most 5), each with its own heading beside it. A 3D story is played through, chapter by chapter, with each chapter's title. A part far away is reached by a cross-fade, not a fast scroll.
 - **The closing card:** the business's name, the call to action's heading and button, and how to reach it (phone, WhatsApp, the site's address), as the site gives them. A detail the site does not give is left out.
 
-Five styles:
+Seven styles:
 | `--style` | What it is |
 |---|---|
 | `combined` (the command's default) | The opening, then the tour in a flat phone, then the closing card |
@@ -22,8 +22,14 @@ Five styles:
 | `camera` | The computer layout in a browser window that a slow camera moves around, then the closing card |
 | `kinetic` | The opening and the closing card only |
 | `device` | The opening, then the tour on the screen of a 3D phone under studio light, then the closing card |
+| `laptop` | The opening while a 3D laptop opens, then the computer tour on its screen, then the closing card |
+| `product` | The opening, then the site's product film large, resting on each chapter with its title, then the closing card |
 
-`--style all` makes all five. The Studio shows them all unless `--style` says otherwise.
+`--style all` makes them all, `product` only when the site has a film. The Studio shows them all unless `--style` says otherwise.
+
+**The product film (D-071).** The tool takes the first 3D story that shows a film, made in the film studio or in Blender, on the home page or else on another page. Its frames are used as they are. `--with-product` plays a shorter cut of it before the tour in the other styles too.
+
+**GIF and animated WebP (D-072).** `--output gif`, `--output webp`, `--output mp4,gif` or `--output all`. Both loop at 15 frames a second; a GIF is 400 px on its shorter side and a WebP 600 px. WebP is lighter and sharper; GIF plays in more apps. These come from the command only.
 
 Five formats from one set of photographs, all five unless `--formats` says otherwise:
 | `--formats` | Size | For |
@@ -52,7 +58,7 @@ On a network that inspects secure connections, Node may need the computer's own 
 
 ## Use: in Remotion's Studio
 Double-click **`studio.cmd`** in this folder (Windows). It takes the newest `studio-site*.zip` in your Downloads folder; or drop a site's ZIP, or its folder, on `studio.cmd`. The same from a terminal: `node make.mjs path\to\studio-site.zip --studio` (or `npm run studio -- path\to\studio-site.zip`).
-1. The tool photographs the site on a phone and on a computer screen. For `device` it then photographs the 3D phone with the phone tour on its screen. The first time for an export takes a while; after that it uses the photographs again when they hold what the styles need.
+1. The tool photographs the site on a phone and on a computer screen. For `device` it then photographs the 3D phone with the phone tour on its screen, and for `laptop` the 3D laptop with the computer tour. The first time for an export takes a while; after that it uses the photographs again when they hold what the styles need.
 2. The Studio opens in the browser (it is in English): on the left, the videos in a folder per style, one for each format, and with `--hooks` one for each opening line.
 3. To watch: click a video, then play (or the space bar).
 4. To make its MP4: the R key, or **Render** on the right above the timeline; then the blue **Render video**. The dialog starts with this tool's settings (H.264, yuv420p, BT.709, CRF 18, JPEG frames at 92, no sound) and with the file's name, and the video is made on this computer into `out/<site>/`, named as the command names it. Several can wait in its queue (Jobs, on the right).
@@ -88,10 +94,11 @@ node make.mjs --help
 - `--stops hero3d,features,cta` chooses the parts the tour stops at (by type or id), `--seconds 3` how long it rests at each, `--hooks 3` makes three versions with different opening lines.
 - `--scale 0.5` renders at half the size, for a quick look at the motion.
 
-The photographs are kept: another run of the same export, in any format, uses them again when they hold what its styles need. The `camera` style needs the computer's tour; `device` also needs the 3D phone's frames, made from the phone tour already photographed. The Studio and the command use the same ones. `--fresh` makes them again. Timings from the runs are in `docs/verification.md`.
+The photographs are kept: another run of the same export, in any format, uses them again when they hold what its styles need. The `camera` and `laptop` styles need the computer's tour; `device` also needs the 3D phone's frames, made from the phone tour already photographed. The Studio and the command use the same ones. `--fresh` makes them again. Timings from the runs are in `docs/verification.md`.
 
 What it writes, in `out/<site>/` (or `--out`). `<site>` is the ZIP's or the folder's name; every export is called `studio-site.zip`, so for that name it is the site's title instead, and one client's videos do not replace another's:
 - `<site>-<style>-<format>.mp4`: H.264, yuv420p, BT.709, 30 fps, no sound track (apps start videos muted);
+- `<site>-<style>-<format>.gif` or `.webp`, with `--output`;
 - `<site>-<style>-<format>.png`: its cover;
 - `post.txt`: the site's title, description and address, to paste with the post;
 - `video.json`: what was made, sizes and lengths, the stops, and anything the site logged as an error while it was photographed.
@@ -110,21 +117,22 @@ What it writes, in `out/<site>/` (or `--out`). `<site>` is the ZIP's or the fold
 2. `lib/serve.mjs`: serves the site, the photographs, the studio's modules and `device.html` on 127.0.0.1 only.
 3. `lib/capture.mjs`: opens it on a phone (390 x 844) and a computer screen (1440 x 900), as a visitor with motion on. The page's clock is the tool's (Playwright's clock, and CSS animations held and moved with it), so every frame is 1/30 s of the site's own time however long its photograph takes. Requests to any other host are stopped and reported.
 4. `lib/plan.mjs`: chooses the stops, plans the scroll of every frame, and the words over them.
-5. For `device`, `lib/device.mjs` plans where the phone points and what its screen shows. `shootDevice()` opens the root's `device.html`, waits for each screen photograph, sets the angle and photographs the phone over a transparent ground. `lib/cache.mjs` decides which kept photographs can be used again; when only the 3D phone's are missing, only those are made.
+5. For `device`, `lib/device.mjs` plans where the phone points and what its screen shows. `shootDevice()` opens the root's `device.html`, waits for each screen photograph, sets the angle and photographs the phone over a transparent ground. `lib/cache.mjs` decides which kept photographs can be used again; when only the 3D phone's or laptop's are missing, only those are made. For `product`, `lib/product.mjs` finds the film and plans its rests.
 6. `lib/props.mjs`: each video's props, its composition's name (`combined-9x16`, `kinetic-16x9-hook2`…) and its file's.
 7. `src/`: the Remotion compositions (`Promo.jsx`: `Hook`, `Tour` or `Device`, then `EndCard`, as the style asks), laid out per format by `geometry.js` within `formats.js`'s safe areas. `src/Device.jsx` puts the phone's PNGs over the backdrop with the tour's words. `index.jsx` makes each video a composition of its own, so the Studio and the command render the same one.
-8. `lib/render.mjs`: renders with Remotion's Node renderer, in one browser for the whole run. Or `lib/studio.mjs`: starts the Studio with every video as its props, the guard, and the render settings above, and keeps the photographs served until it is closed.
+8. `lib/render.mjs`: renders with Remotion's Node renderer, in one browser for the whole run; `lib/anim.mjs` joins WebP frames. Or `lib/studio.mjs`: starts the Studio with every video as its props, the guard, and the render settings above, and keeps the photographs served until it is closed.
 
 ## Tests
 ```
 npm test                              # the parts that need no browser: about a second
 $env:FORM_VIDEO_E2E='1'; npm test     # PowerShell; also end to end (minutes). Elsewhere: FORM_VIDEO_E2E=1 npm test
 ```
-The end-to-end test exports the demo template in Hebrew from the composer, checks that its sample copy is refused, then makes four styles (`combined`, `camera`, `kinetic`, `device`) in two formats at a quarter of the size and checks each file with Remotion's own ffprobe and FFmpeg: codec, pixel format, colour, frame rate, length, no sound, and the "Sample content" label on the first, middle and last frame. FFmpeg also decodes a raw photograph of the 3D phone: its corner is transparent, the phone fills most of its height without touching an edge, and the screen's mean colour is close to that of the site's photograph. Then a quick look (`--preview`) must reuse the photographs. Last, it starts the Studio as a person would (`make.mjs --studio`) and checks that it cannot be reached from this computer's network address or by another name, that it lists the videos by style, and that its Render dialog starts with this tool's settings and file name; it renders one video there and checks the file as above, CRF 18 included. The `video` job in GitHub Actions runs both, on Linux.
+The end-to-end test exports the demo template in Hebrew from the composer, checks that its sample copy is refused, then makes four styles (`combined`, `camera`, `kinetic`, `device`) in two formats at a quarter of the size and checks each file with Remotion's own ffprobe and FFmpeg: codec, pixel format, colour, frame rate, length, no sound, and the "Sample content" label on the first, middle and last frame. FFmpeg also decodes a raw photograph of the 3D phone: its corner is transparent, the phone fills most of its height without touching an edge, and the screen's mean colour is close to that of the site's photograph. Then a quick look (`--preview`) must reuse the photographs. Last, it starts the Studio as a person would (`make.mjs --studio`) and checks that it cannot be reached from this computer's network address or by another name, that it lists the videos by style, and that its Render dialog starts with this tool's settings and file name; it renders one video there and checks the file as above, CRF 18 included. A smaller second export with a product film is then made in the `product` and `laptop` styles as GIF and WebP, and the browser decodes each file. The `video` job in GitHub Actions runs both, on Linux.
 
 ## Not done, and not tested
 - How each platform recompresses the videos, and the apps' real buttons over them: the safe area comes from the platforms' published guides.
 - Real phones; Safari's and Firefox's rendering of the sites (the photographs are Chromium's).
+- How messaging apps treat the GIF and WebP files; some limit animated WebP.
 - Music, a voice-over, captions of speech: the videos are silent.
 - Photographs of a site with many or very large photos; sites with more than one page (the tour shows the home page).
 - `studio.cmd` dropped on by a file, or double-clicked from Explorer: it was run from a terminal only. The Studio in a browser other than Chromium; closing it with Ctrl+C on Windows (the tests end it there by stopping its processes).
@@ -137,8 +145,8 @@ The end-to-end test exports the demo template in Hebrew from the composer, check
 **בכל פעם:**
 1. בקומפוזר לוחצים "Export site". הקובץ `studio-site.zip` יורד לתיקיית ההורדות.
 2. לוחצים לחיצה כפולה על `studio.cmd` שבתיקייה הזו. הוא לוקח את הייצוא החדש ביותר מתיקיית ההורדות. אפשר גם לגרור אל `studio.cmd` קובץ ZIP של אתר אחר, או את התיקייה שלו.
-3. בפעם הראשונה של כל ייצוא, הכלי מצלם את האתר בטלפון ובמחשב, ואז מצלם את הטלפון בתלת-ממד כשהסיור מוצג על המסך שלו. החלון מראה את ההתקדמות. בפעם הבאה הכלי משתמש בצילומים שכבר יש, אם הם מספיקים לסגנונות שנבחרו.
-4. Remotion Studio נפתח בדפדפן (באנגלית). בצד שמאל יש תיקייה לכל סגנון: combined (פתיחה, סיור בטלפון שטוח וסיום), phone, camera, kinetic ו-device (פתיחה, סיור בטלפון בתלת-ממד וסיום). בכל תיקייה יש סרטון לכל אחד מחמשת הפורמטים.
+3. בפעם הראשונה של כל ייצוא, הכלי מצלם את האתר בטלפון ובמחשב, ואז מצלם את הטלפון ואת המחשב הנייד בתלת-ממד כשהסיור מוצג על המסך שלהם. החלון מראה את ההתקדמות. בפעם הבאה הכלי משתמש בצילומים שכבר יש, אם הם מספיקים לסגנונות שנבחרו.
+4. Remotion Studio נפתח בדפדפן (באנגלית). בצד שמאל יש תיקייה לכל סגנון: combined (פתיחה, סיור בטלפון שטוח וסיום), phone, camera, kinetic, device (פתיחה, סיור בטלפון בתלת-ממד וסיום), laptop (מחשב נייד בתלת-ממד שנפתח) ו-product (סרט המוצר, אם באתר יש סיפור גלילה עם סרט). בכל תיקייה יש סרטון לכל אחד מחמשת הפורמטים.
 5. כדי לצפות: לוחצים על סרטון ואז על כפתור ההפעלה (או על מקש הרווח).
 6. כדי ליצור קובץ MP4: מקש R (או "Render" בצד ימין, מעל ציר הזמן), ואז הכפתור הכחול "Render video". הקובץ נוצר במחשב הזה, בתיקייה `out` שכאן, בתיקייה עם שם האתר, באותן הגדרות ובאותו שם שהפקודה נותנת. אפשר לשלוח כמה סרטונים לתור.
 7. בסוף: סוגרים את החלון השחור שנפתח עם `studio.cmd`.
@@ -155,5 +163,7 @@ The end-to-end test exports the demo template in Hebrew from the composer, check
 - בלוח ה-Props שבצד ימין יש אזהרות באנגלית: שהנתונים שהגיעו עם `--props` גוברים, ושאי אפשר לשמור ברירות מחדל. זה תקין. הנתונים של כל סרטון מגיעים מהאתר דרך הכלי, ואין מה לשנות שם.
 - אתר שעדיין יש בו טקסט לדוגמה נדחה, והכלי אומר באילו חלקים. כדי לראות בכל זאת איך הסרטונים ייראו, מריצים בטרמינל `node make.mjs --studio --sample`. אז בכל פריים כתוב "תוכן לדוגמה", ואת הסרטונים האלה לא מפרסמים.
 - תמונת שער לכל סרטון ו-`video.json` יוצרת רק הפקודה `node make.mjs` (בלי `--studio`), והיא יוצרת את כל הסרטונים בבת אחת: כברירת מחדל הסגנון combined בכל חמשת הפורמטים. את `post.txt` (הכותרת, התיאור והכתובת של האתר, להדבקה בפוסט) ה-Studio כותב כשהוא נפתח.
+- כדי להוסיף את סרט המוצר לפני הסיור בשאר הסגנונות: `node make.mjs --studio --with-product`.
+- GIF או WebP מונפש לשליחה בהודעות: `node make.mjs --style product --formats 1x1 --output gif,webp`. הקבצים נוצרים בתיקייה `out`. WebP קל וחד יותר, ו-GIF עובד ביותר אפליקציות.
 - הסרטונים שקטים, בלי מוזיקה.
 - האתר שייך ללקוח: מפרסמים סרטון רק באישור שלו.
