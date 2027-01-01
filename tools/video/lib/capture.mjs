@@ -125,9 +125,10 @@ export async function openPage(browser, url, deviceName) {
  * not written again. Also reads, per frame, the chapter of a 3D story on screen.
  * @returns {Promise<{files:string[], chapters:(null|{index:number, title:string})[]}>}  files: names in `dir`, per frame
  */
-export async function shootTour(session, plan, dir, { onFrame = () => {} } = {}) {
+export async function shootTour(session, plan, dir, { onFrame = () => {}, start = 0, keep = false } = {}) {
   const { page, ctx } = session;
-  await rm(dir, { recursive: true, force: true });
+  // `keep` and `start`: a later page of one tour (D-078) adds its frames to the same folder.
+  if (!keep) await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   // CSS and Web Animations: held still in real time, and moved with the page's clock below.
   const cdp = await ctx.newCDPSession(page);
@@ -165,7 +166,7 @@ export async function shootTour(session, plan, dir, { onFrame = () => {} } = {})
     const shot = await page.screenshot({ type: 'jpeg', quality: 88, timeout: 120000 });
     if (last && shot.equals(last)) files.push(lastName);
     else {
-      lastName = `${String(k).padStart(5, '0')}.jpg`;
+      lastName = `${String(start + k).padStart(5, '0')}.jpg`;
       await writeFile(join(dir, lastName), shot);
       files.push(lastName);
       last = shot;

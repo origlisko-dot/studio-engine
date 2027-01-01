@@ -122,3 +122,48 @@ export function productRect(p, area, at = 0) {
   return { left: Math.round(area.x + (area.w - bw * k) / 2 - v('x') * p.w * k), top: Math.round(area.y + (area.h - bh * k) / 2 - v('y') * p.h * k),
     width: Math.round(p.w * k), height: Math.round(p.h * k) };
 }
+
+/**
+ * Where a reel's opening and closing card put their words and the sites' pictures (D-078). In the tall formats
+ * the words keep to the upper part of the safe area and the pictures fill the frame below them.
+ */
+export function reelAreas(g) {
+  const s = g.safe, k = Math.min(g.W, g.H) / 1080, r = (v) => Math.round(v * k), top = g.words.y;
+  if (g.wide) {
+    const right = g.words.x > g.W / 2, w = Math.round(g.W * 0.52);
+    return { words: { ...g.words, w: g.words.w - 40, x: g.words.x + (right ? 40 : 0) }, wall: { x: right ? 70 : g.W - w - 70, y: 90, w, h: g.H - 180 } };
+  }
+  const tall = s.lowerFrom != null, h = tall ? s.lowerFrom - top : r(g.H > g.W ? 400 : 330);
+  const words = { x: s.left, y: top, w: g.W - s.left - s.right, h };
+  const y = top + h + r(tall ? 50 : 30);
+  return { words, wall: { x: r(60), y, w: g.W - r(120), h: g.H - y - r(tall ? 150 : 60) } };
+}
+
+/**
+ * `n` tiles of shape `ratio` (height / width) in `area`, in the rows and columns that make them largest. A tile
+ * may be cut down to `least` of its height, showing the top of its picture, where that makes the tiles larger.
+ */
+export function wallTiles(area, n, ratio, gap, rtl = false, least = 1) {
+  let best = null;
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols), high = (area.h - gap * (rows - 1)) / rows;
+    const w = Math.min((area.w - gap * (cols - 1)) / cols, high / (ratio * least)), h = Math.min(high, w * ratio), score = w * w * Math.sqrt(h / w);
+    if (!best || score > best.score + 0.5) best = { cols, rows, w, h, score };
+  }
+  const { cols, rows } = best, w = Math.floor(best.w), h = Math.floor(best.h), y0 = area.y + (area.h - (rows * h + (rows - 1) * gap)) / 2;
+  return Array.from({ length: n }, (_, i) => {
+    const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols), c = i - row * cols;
+    const x0 = area.x + (area.w - (inRow * w + (inRow - 1) * gap)) / 2;
+    return { x: Math.round(x0 + (rtl ? inRow - 1 - c : c) * (w + gap)), y: Math.round(y0 + row * (h + gap)), w, h };
+  });
+}
+
+/** A site's stretch in a reel: in the shorter formats its words get more height and the device moves down. */
+export function reelStage(g) {
+  if (g.wide || g.safe.lowerFrom != null) return g;
+  const more = Math.max(0, 210 - g.words.h), down = (r) => ({ ...r, y: r.y + more });
+  const all = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && typeof v === 'object' ? down(v) : v]));
+  const top = g.words.y + g.words.h + more + 30, room = g.H - top - 50;
+  const win = windowAt(g.W / 2, top + room / 2, Math.floor(Math.min(g.window.frame.w, room / (DESKTOP.h / DESKTOP.w + BAR))));
+  return { ...g, words: { ...g.words, h: g.words.h + more }, phone: all(g.phone), window: win };
+}

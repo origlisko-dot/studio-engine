@@ -13,9 +13,12 @@ export const TIMING = {
 };
 
 // What a part is worth when the tool chooses the stops. The opening comes first and a call to action last.
-const WORTH = { hero3d: 10, heroimage: 10, story: 9, phone: 9, laptop: 9, configurator: 8, cta: 8, compare: 7, gallery: 7, features: 6, counter: 6, contact: 6, statement: 5, specs: 5, image: 4, quote: 4, faq: 3, form: 2, text: 2 };
+export const WORTH = { hero3d: 10, heroimage: 10, story: 9, phone: 9, laptop: 9, configurator: 8, cta: 8, compare: 7, gallery: 7, features: 6, counter: 6, contact: 6, statement: 5, specs: 5, image: 4, quote: 4, faq: 3, form: 2, text: 2 };
 const OPENING = new Set(['hero3d', 'heroimage']);
 const CLOSING = ['cta', 'contact', 'form'];
+
+/** Whether the tool may choose to stop at a part. */
+export const canStop = (s) => !!WORTH[s.type] && (OPENING.has(s.type) || !!s.hero || !!s.heading || !!s.text);
 
 /**
  * The parts the tour stops at, in page order: `want` (types or ids) when given, else up to `max` chosen by worth.
@@ -29,7 +32,7 @@ export function chooseStops(sections, { want = [], max = 5 } = {}) {
   }
   const order = new Map(sections.map((s, i) => [s, i]));
   const opens = (s) => OPENING.has(s.type) || !!s.hero; // a 3D phone can be the opening too (D-069)
-  const cands = sections.filter((s) => WORTH[s.type] && (opens(s) || s.heading || s.text));
+  const cands = sections.filter(canStop);
   const first = cands[0] && opens(cands[0]) ? cands[0] : null;
   let last = null;
   for (const type of CLOSING) { last = [...cands].reverse().find((s) => s.type === type && s !== first) || null; if (last) break; }

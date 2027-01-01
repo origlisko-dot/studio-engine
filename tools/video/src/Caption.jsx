@@ -19,13 +19,19 @@ export function captionLayout(props, box, text, count, center) {
   return { label, gap, fit, headingTop: top + gap };
 }
 
-export const Caption = ({ props, box, text, index, count, appear, center = false }) => {
+/** `tag`: the name of the page the stop is on, in a tour of several pages (D-078). */
+export const Caption = ({ props, box, text, index, count, appear, center = false, tag = '' }) => {
   const look = props.look, k = props.scale;
-  const { label, fit } = captionLayout(props, box, text, count, center);
+  const { label, fit } = captionLayout(props, box, text, tag ? 2 : count, center);
   return (
     <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, display: 'flex', flexDirection: 'column', justifyContent: center ? 'center' : 'flex-start' }}>
       <div data-words="caption" style={{ direction: props.dir, textAlign: 'start', opacity: appear, transform: `translateY(${Math.round((1 - appear) * 24 * k)}px)` }}>
-        {count > 1 ? (
+        {tag ? (
+          <div style={{ color: look.accent, font: `600 ${label}px/1.2 ${look.font}`, marginTop: -Math.round(label * 0.1), marginBottom: Math.round(label * 0.5), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {count > 1 ? <><span dir="ltr" style={{ unicodeBidi: 'isolate', letterSpacing: '0.08em' }}>{pad(index + 1)} / {pad(count)}</span>{'  ·  '}</> : null}
+            <bdi>{tag}</bdi>
+          </div>
+        ) : count > 1 ? (
           <div style={{ color: look.accent, font: `600 ${label}px/1 ${look.font}`, letterSpacing: '0.08em', marginBottom: Math.round(label * 0.6) }}>
             <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>{pad(index + 1)} / {pad(count)}</span>
           </div>

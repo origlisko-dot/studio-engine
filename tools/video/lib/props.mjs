@@ -28,7 +28,8 @@ export function promoProps({ style, format, info, tours, hook, sample, assets, u
     hook: withHook ? { text: hook, card: shown ? shown.dir + shown.files[0] : card.dir + card.files[0] } : null,
     tour: style === 'kinetic' || style === 'product' ? null : model
       ? { device: style, dir: model.dir, frames: model.files, cuts: model.plan.cuts, holds: model.plan.holds, words: tour.words, address: url, ...(model.opening ? { opening: model.opening } : {}) }
-      : { device, dir: tour.dir, frames: tour.files, cuts: tour.plan.cuts, holds: tour.plan.holds, words: tour.words, address: url },
+      : { device, dir: tour.dir, frames: tour.files, cuts: tour.plan.cuts, holds: tour.plan.holds, words: tour.words, address: url,
+        ...(tour.plan.pages ? { turns: tour.plan.turns, pages: tour.plan.pages.map((p) => ({ from: p.from, address: url && p.file ? `${url}/${p.file}` : url })) } : {}) },
     end: { ...info.end, url },
   };
 }
@@ -67,6 +68,8 @@ export function previewFrames(props) {
   const prod = list.find((s) => s.kind === 'product');
   if (prod) for (const h of props.product.holds) more.push(prod.from + Math.round((h.from + h.to) / 2));
   if (tour) for (const h of props.tour.holds) more.push(tour.from + Math.round((h.from + h.to) / 2));
+  // A reel: each site once, at its first stop.
+  for (const s of list) if (s.kind === 'part') { const h = props.reel.parts[s.part].tour.holds[0]; more.push(s.from + Math.round((h.from + h.to) / 2)); }
   more.push(Math.min(total - 1, end.from + 60));
   // The cover always; another frame only when it is half a second or more from every frame kept.
   const kept = [coverFrame(props)];
