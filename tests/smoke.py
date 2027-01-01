@@ -6200,15 +6200,15 @@ def test_film_studio(browser):
     page.locator('#fs-set-wide').click()
     check('film studio: the preview switches to the phone\'s tall shape', tb['height'] > tb['width'] * 1.6, str(tb))
 
-    # Stop keeps nothing; a whole render keeps both shapes.
+    # Stop keeps no film (its frames wait to be continued, D-073); a whole render keeps both shapes.
     count = "(async () => (await (await import('/src/composer/films.js')).listFilms()).length)()"
     page.evaluate("filmStudio.quality = { wide: [160, 90], tall: [90, 160], frames: 200, tier: 'low', samples: 1 }")
     page.locator('#fs-start').click()
     wait_js(page, "document.getElementById('fs-bar').value > 0", 30000)
     locked = page.evaluate("document.activeElement.id === 'fs-stop' && document.getElementById('fs-move').matches(':disabled')")
     page.locator('#fs-stop').click()
-    stopped = wait_js(page, "document.getElementById('status').textContent === 'Stopped. Nothing was kept.'", 20000)
-    check('film studio: while rendering the settings are locked; Stop keeps nothing', locked and stopped and page.evaluate(count) == 0)
+    stopped = wait_js(page, "document.getElementById('status').textContent.startsWith('Stopped.')", 20000)
+    check('film studio: while rendering the settings are locked; Stop keeps no film', locked and stopped and page.evaluate(count) == 0)
     page.evaluate("filmStudio.quality = { wide: [160, 90], tall: [90, 160], frames: 9, tier: 'low', samples: 2 }")
     page.locator('#fs-start').click()
     made = wait_js(page, "!!document.getElementById('fs-made') && document.querySelectorAll('.fs-film').length === 1", 90000)
@@ -6258,17 +6258,21 @@ def test_film_studio(browser):
       await F.deleteFilm(fid);
       const gone = await E.collectSite(site, { lang: 'en' }), out = JSON.parse(gone.find((f) => f.name === 'site.json').data);
       const back = await P.importProject(await P.readProject(file));
-      const restored = [back.films, back.filmsLost, back.site.sections[0].params.film === fid, Object.keys((await F.getFilm(fid)).frames).length];
+      const again2 = await F.getFilm(fid);
+      const restored = [back.films, back.filmsLost, back.site.sections[0].params.film === fid, Object.keys(again2.frames).length];
+      const source = [again2.recipe && again2.recipe.model, again2.recipe && again2.recipe.shots.length, again2.model && again2.model.size > 100];
       // Another film under the same id is never replaced.
       const r = await F.getFilm(fid); await F.saveFilm({ id: fid, name: 'Other', manifest: r.manifest, frames: { ...r.frames, 'wide/0003.webp': r.frames['tall/0003.webp'] } });
       const other = await P.importProject(await P.readProject(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], 'e.zip')));
       const moved = other.site.sections[0].params.film;
       const clash = [moved !== fid && /^film-/.test(moved), (await F.getFilm(fid)).name];
+      source.push('recipe' in (await F.getFilm(moved)));
       let bad = 0; for (const read of [() => null, (n) => (n === 'film.json' ? new TextEncoder().encode(JSON.stringify(r.manifest)) : new Uint8Array(40))]) { try { await F.importFilm('film-aaaaaaaaaa', read); } catch { bad++; } }
       await F.deleteFilm(moved); await F.deleteFilm(fid);
       await P.importProject(await P.readProject(file));
-      return { built: built.films, same, gone: ['film' in out.sections[0].params, gone.some((f) => f.name.includes(fid))], restored, clash, bad }; })([%s, %s])""" % (json.dumps(fid), json.dumps(base64.b64encode(zbytes).decode())))
+      return { built: built.films, source, same, gone: ['film' in out.sections[0].params, gone.some((f) => f.name.includes(fid))], restored, clash, bad }; })([%s, %s])""" % (json.dumps(fid), json.dumps(base64.b64encode(zbytes).decode())))
     check('film studio: a project file carries the film and brings it back; opening it twice keeps one copy', trip['built'] == 1 and trip['same'] == [True, 1] and trip['restored'] == [1, 0, True, 18], str(trip))
+    check('film studio: a project file carries the settings and the model a film was made from; an exported site does not', trip['source'] == ['Red cube.glb', 3, True, False], str(trip['source']))
     check('film studio: a film from an exported site comes back too, under a new id when another film has its id; broken films are refused', trip['clash'] == [True, 'Other'] and trip['bad'] == 2, str(trip))
     check('film studio: a film that is not in this browser is left out of the export, and the story keeps its live view', trip['gone'] == [False, False], str(trip))
     page.evaluate("(() => { studioComposer.site.sections[0].params.film = 'film-zzzzzzzzzz'; studioComposer.rebuildPreview(); studioComposer.select(studioComposer.site.sections[0].uid); })()")
@@ -6315,6 +6319,140 @@ def test_film_studio(browser):
     sctx.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_film_edit(browser):
+    """v0.27: light per chapter, continuing a stopped render, and editing a kept film (D-073)."""
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors)
+    answers = []
+    page.on('dialog', lambda d: (answers.append(d.message), d.accept()))
+    open_page(page, 'films.html?chapters=2')
+    Q = "filmStudio.quality = { wide: [160, 90], tall: [90, 160], frames: 9, tier: 'low', samples: 2 }"
+    page.evaluate(Q)
+    films = "(async () => (await (await import('/src/composer/films.js')).listFilms()).map((r) => ({ id: r.id, name: r.name, made: r.made, recipe: r.recipe, model: r.model ? r.model.size : 0 })))()"
+    draft = "(async () => { const d = await (await import('/src/filmstudio/draft.js')).readDraft(); return d ? d.frames.size : 0; })()"
+
+    plan = page.evaluate("""(async () => { const P = await import('/src/filmstudio/plan.js');
+      const s = [P.cleanShot({ az: 0 }), P.cleanShot({ az: 90, light: 'sunset', gain: 1.6 })];
+      const r = { v: 1, shape: 'vase', model: '', material: 'clay', color: '#112233', lighting: 'rim', move: 'turn', quality: 'draft', shots: s };
+      const odd = P.cleanRecipe({ ...r, shape: 'x', material: '', color: 'red', lighting: 'x', move: 'toString', quality: '__proto__', shots: [{ light: 'x', gain: 99 }, null] });
+      return { a: P.lightAt(s, 0, 'rim'), m: P.lightAt(s, 0.5, 'rim'), b: P.lightAt(s, 1, 'rim'), same: P.lightAt([s[0], s[0]], 0.5, 'rim').x,
+        kept: P.keepLight(P.moveShots('turn', 3), s).map((x) => x.light), round: JSON.stringify(P.cleanRecipe(JSON.parse(JSON.stringify(P.cleanRecipe(r))))) === JSON.stringify(r),
+        odd: [odd.shape, odd.material, odd.color, odd.lighting, odd.move, odd.quality, odd.shots[0].light, odd.shots[0].gain],
+        none: [P.cleanRecipe(null), P.cleanRecipe({ ...r, v: 2 }), P.cleanRecipe({ ...r, shots: [s[0]] })],
+        key: [P.recipeKey(r, P.QUALITIES.draft) === P.recipeKey({ ...r, move: 'custom' }, P.QUALITIES.draft), P.recipeKey(r, P.QUALITIES.draft) === P.recipeKey(r, P.QUALITIES.fine)] }; })()""")
+    check('film light: each chapter rests in its own light and the light changes halfway between them',
+          plan['a'] == {'a': 'rim', 'b': 'rim', 'x': 0, 'gain': 1} and plan['m']['a'] == 'rim' and plan['m']['b'] == 'sunset' and plan['m']['x'] == 0.5 and abs(plan['m']['gain'] - 1.3) < 1e-9
+          and plan['b']['a'] == 'sunset' and plan['b']['x'] == 0 and plan['same'] == 0 and plan['kept'][0] == '' and plan['kept'][2] == 'sunset', str(plan))
+    check('film edit: kept settings come back whole, and odd values in them are replaced', plan['round'] and plan['odd'] == ['cylinder', 'carpaint', '', 'softbox', 'custom', 'standard', '', 1.8] and plan['none'] == [None] * 3 and plan['key'] == [True, False], str(plan))
+
+    # The same camera in both chapters, so only the light differs.
+    page.locator('#fs-source').select_option('sphere'); page.locator('#fs-material').select_option('ceramic')
+    page.evaluate("filmStudio.state.shots = filmStudio.state.shots.map((s) => ({ ...s, az: 20, el: 10, dist: 1, ty: 0, explode: 0 }))")
+    page.locator('.fs-tab').nth(1).click()
+    page.locator('#fs-chlight').select_option('sunset')
+    page.locator('#fs-gain').focus()
+    for _ in range(6): page.keyboard.press('ArrowLeft')
+    ui = page.evaluate("[filmStudio.state.shots.map((s) => [s.light, s.gain]), document.getElementById('fs-move').value, [...document.querySelectorAll('.fs-tab')].map((b) => b.getAttribute('aria-label'))]")
+    page.locator('#fs-move').select_option('turn')
+    kept = page.evaluate("filmStudio.state.shots[1].light")
+    page.evaluate("filmStudio.state.shots = filmStudio.state.shots.map((s) => ({ ...s, az: 20, el: 10, dist: 1, ty: 0, explode: 0 }))")
+    check('film light: a chapter takes its own light and brightness, is marked, and keeps them when the camera move changes',
+          ui[0][0] == ['', 1] and ui[0][1][0] == 'sunset' and abs(ui[0][1][1] - 0.7) < 1e-6 and ui[1] == 'descend' and ui[2] == ['Chapter 1', 'Chapter 2, with its own light'] and kept == 'sunset', f'{ui} {kept}')
+    page.locator('#fs-name').fill('Lit')
+    page.locator('#fs-start').click()
+    wait_js(page, "!!document.getElementById('fs-made')", 90000)
+    look = page.evaluate("""(async () => { const [r] = await (await import('/src/composer/films.js')).listFilms();
+      const mean = async (n) => { const b = await createImageBitmap(r.frames[n]), c = new OffscreenCanvas(b.width, b.height), g = c.getContext('2d'); g.drawImage(b, 0, 0);
+        const d = g.getImageData(0, 0, b.width, b.height).data, s = [0, 0, 0]; let k = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 250) { s[0] += d[i]; s[1] += d[i + 1]; s[2] += d[i + 2]; k++; } return s.map((v) => v / k); };
+      return [await mean('wide/0000.webp'), await mean('wide/0004.webp'), await mean('wide/0008.webp')]; })()""")
+    lum = [sum(c) / 3 for c in look]; warm = [c[0] - c[2] for c in look]
+    check('film light: the rendered frames go from the first light through a mix of both to the second', lum[0] > lum[1] + 3 > lum[2] + 6 and warm[0] < warm[1] < warm[2], f'{lum} {warm}')
+    first = page.evaluate(films)[0]
+    check('film edit: a film is kept with its settings, and a finished render leaves nothing unfinished', first['recipe']['shape'] == 'sphere' and first['recipe']['shots'][1]['light'] == 'sunset' and page.evaluate(draft) == 0, str(first))
+
+    # Edit, with a model, and stop halfway.
+    page.locator('[data-act=edit]').click()
+    opened = wait_js(page, "document.activeElement.id === 'fs-edit-h'", 10000)
+    st = page.evaluate("[document.getElementById('fs-name').value, document.getElementById('fs-start').textContent, document.getElementById('fs-save').value]")
+    check('film edit: Edit opens a kept film, to replace it unless asked otherwise', opened and st == ['Lit', 'Render and replace the film', 'replace'], str(st))
+    glb = make_cube_glb()
+    page.locator('#fs-file').set_input_files(files=[{'name': 'cube.glb', 'mimeType': 'model/gltf-binary', 'buffer': glb}])
+    wait_js(page, "document.getElementById('fs-source').value === 'model'", 20000)
+    page.locator('#fs-name').fill('Lit again')
+    Q2 = "filmStudio.quality = { wide: [160, 90], tall: [90, 160], frames: 24, tier: 'low', samples: 1 }"
+    page.evaluate(Q2)
+    page.locator('#fs-start').click()
+    wait_js(page, "document.getElementById('fs-bar').value >= 3", 30000)
+    page.locator('#fs-stop').click()
+    stopped = wait_js(page, "document.activeElement.id === 'fs-resume'", 20000)
+    n = page.evaluate(draft)
+    label = page.locator('#fs-start').inner_text()
+    page.locator('#fs-light').select_option('noir'); other = page.locator('#fs-start').inner_text()
+    check('film resume: a stopped render keeps its frames; the same settings continue it and others start over', stopped and n >= 3 and label == 'Continue rendering' and other == 'Render and replace the film', f'{stopped} {n} {label} {other}')
+    # Mark the first kept frame, to see that continuing reuses it.
+    page.evaluate("""(async () => { const D = await import('/src/filmstudio/draft.js'), d = await D.readDraft();
+      const c = new OffscreenCanvas(160, 90), g = c.getContext('2d'); g.fillStyle = '#00ff00'; g.fillRect(0, 0, 160, 90);
+      await D.keepFrame(d.token, 0, await c.convertToBlob({ type: 'image/webp' })); await D.keepFrame('another', 1, new Blob(['x'])); })()""")
+    open_page(page, 'films.html')
+    page.evaluate(Q2)
+    banner = page.locator('#fs-draft').inner_text()
+    page.evaluate("new MutationObserver(() => { const b = document.getElementById('fs-bar'); if (b && b.value && !window.firstSeen) window.firstSeen = b.value; }).observe(document.body, { childList: true, subtree: true, attributes: true })")
+    page.locator('#fs-resume').click()
+    wait_js(page, "!!document.getElementById('fs-made')", 120000)
+    after = page.evaluate(films)
+    green = page.evaluate("""(async () => { const [r] = await (await import('/src/composer/films.js')).listFilms(); const b = await createImageBitmap(r.frames['wide/0000.webp']), c = new OffscreenCanvas(160, 90), g = c.getContext('2d'); g.drawImage(b, 0, 0); return [g.getImageData(2, 2, 1, 1).data[1], Object.keys(r.frames).length, window.firstSeen]; })()""")
+    check('film resume: after the page is opened again the render continues from its kept frames, with its model and settings',
+          f'frame {n} of 48' in banner and 'Lit again' in banner and green[0] > 200 and green[1] == 48 and green[2] >= n and page.evaluate(draft) == 0, f'{banner} {green}')
+    check('film edit: rendering replaces the film under its own id', len(after) == 1 and after[0]['id'] == first['id'] and after[0]['name'] == 'Lit again' and after[0]['model'] == len(glb) and after[0]['made'] > first['made'], str(after))
+
+    # From the composer: the link opens the film, a copy is saved beside it, and an open composer hears of a replacement.
+    open_page(page, 'composer.html')
+    uid = page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (s.type !== 'story') studioComposer.remove(s.uid); return studioComposer.site.sections[0].uid; })()")
+    page.evaluate(f"studioComposer.select('{uid}')")
+    page.locator('#cx-editor [data-film]').select_option(first['id'])
+    page.locator('[data-film-edit]').click()
+    page.wait_for_url('**/films.html?**'); page.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=60000)
+    st = page.evaluate("[filmStudio.state.editing && filmStudio.state.editing.id, document.getElementById('fs-source').value, document.getElementById('fs-name').value]")
+    page.evaluate(Q)
+    page.locator('#fs-save').select_option('new'); page.locator('#fs-name').fill('Copy')
+    page.locator('#fs-start').click()
+    wait_js(page, "!!document.getElementById('fs-made') && document.querySelectorAll('.fs-film').length === 2", 90000)
+    both = page.evaluate(films)
+    check('film edit: the composer opens its story\'s film for editing, and "Save as a new film" leaves the original', st == [first['id'], 'model', 'Lit again'] and [b['name'] for b in both] == ['Copy', 'Lit again'] and both[1]['made'] == after[0]['made'], f'{st} {both}')
+    page.locator('#fs-leave').click()
+    check('film edit: leaving the edit goes back to making a new film', page.evaluate("[!document.getElementById('fs-editing'), !document.getElementById('fs-save'), document.activeElement.id]") == [True, True, 'fs-source'])
+
+    # Starting over with other settings asks first; Discard drops the frames.
+    page.evaluate(Q2)
+    page.locator('#fs-start').click(); wait_js(page, "document.getElementById('fs-bar').value >= 2", 30000)
+    page.locator('#fs-stop').click(); wait_js(page, "!!document.getElementById('fs-resume')", 20000)
+    page.locator('#fs-light').select_option('room'); answers.clear()
+    page.locator('#fs-start').click(); wait_js(page, "document.getElementById('fs-bar').value >= 1", 30000)
+    page.locator('#fs-stop').click(); wait_js(page, "!!document.getElementById('fs-discard')", 20000)
+    page.locator('#fs-discard').click()
+    dropped = wait_js(page, "!document.getElementById('fs-draft')", 8000)
+    check('film resume: starting over asks first, and Discard drops the kept frames', len(answers) == 1 and 'starts over' in answers[0] and dropped and page.evaluate(draft) == 0, str(answers))
+
+    page.evaluate("""(async () => { const F = await import('/src/composer/films.js'), [r] = await F.listFilms(); await F.saveFilm({ id: 'film-oldoldold', name: 'Old', manifest: r.manifest, frames: r.frames }); })()""")
+    old = wait_js(page, "!!document.querySelector('[data-film-id=film-oldoldold] [data-fixed]') && !document.querySelector('[data-film-id=film-oldoldold] [data-act=edit]')", 8000)
+    open_page(page, 'films.html?edit=film-oldoldold')
+    check('film edit: a film kept without its settings says it cannot be edited', old and 'could not be opened' in page.locator('#fs-error').inner_text())
+
+    open_page(page, 'composer.html')
+    page.evaluate(f"studioComposer.select('{uid}')")
+    wait_js(page, "!!document.querySelector('#cx-site .fe-story3d[data-engine=film]')", 30000)
+    page.evaluate("document.querySelector('#cx-site .fe-story3d').dataset.old = '1'")
+    tab = ctx.new_page(); open_page(tab, 'films.html')
+    tab.evaluate(f"""(async () => {{ const F = await import('/src/composer/films.js'), r = await F.getFilm('{first['id']}'); await F.saveFilm({{ ...r, name: 'Third' }}); }})()""")
+    fresh = wait_js(page, "(s => !!s && !s.dataset.old)(document.querySelector('#cx-site .fe-story3d'))", 15000)
+    check('film edit: an open composer shows a film again when it is replaced in another tab', fresh)
+    tab.close()
+    errors[:] = [e for e in errors if not (e.startswith('requestfailed:') and e.endswith('(net::ERR_ABORTED)'))]
+    check('film edit: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -6336,7 +6474,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('device3d', lambda: test_device3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

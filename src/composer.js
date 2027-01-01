@@ -1193,7 +1193,13 @@ function filmPicker(sec) {
   aim();
   // The studio sends the film back to the site saved in this browser, so that site must be there.
   make.addEventListener('click', () => { aim(); writeSite(); });
-  const group = h('div', { class: 'cx-group cx-film' }, field(T('cx.film'), sel, id), hint, make);
+  const mine = ownFilms.get(sel.value);
+  let change = '';
+  if (mine && mine.recipe) {
+    change = h('a', { class: 'cx-btn', 'data-film-edit': '', href: `${make.getAttribute('href')}&edit=${mine.id}` }, T('cx.filmEdit'));
+    change.addEventListener('click', () => { aim(); change.href = `${make.getAttribute('href')}&edit=${mine.id}`; writeSite(); });
+  }
+  const group = h('div', { class: 'cx-group cx-film' }, field(T('cx.film'), sel, id), hint, change, make);
   group.refresh = describe;
   return group;
 }
@@ -1985,11 +1991,12 @@ function takeStudioFilm() {
   page.report(fillIn(T('cx.filmTo'), { name: fillIn(T('cx.filmOwn'), { name: rec.name || T('cx.filmUntitled') }) }));
 }
 onFilmsChange(async () => {
-  const had = new Set(ownFilms.keys());
+  const had = ownFilms;
   await loadOwnFilms();
   for (const it of viewItems()) {
     const id = it.sec && it.sec.type === 'story' && it.sec.params && it.sec.params.film;
-    if (isOwnFilm(id) && had.has(id) !== ownFilms.has(id)) refreshSection(it.key, true);
+    // Added, deleted, or rendered again under the same id (D-073).
+    if (isOwnFilm(id) && (had.get(id) || {}).made !== (ownFilms.get(id) || {}).made) refreshSection(it.key, true);
   }
   const cur = secs().find((s) => s.uid === selected);
   if (cur && cur.type === 'story') renderEditor();

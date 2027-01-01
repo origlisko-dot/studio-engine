@@ -232,6 +232,7 @@ class AccumulatePass extends Pass {
     super();
     this.scene = scene; this.camera = camera; this.needsSwap = false;
     this.active = false; this.count = 0; this.rt = null; this.onSample = null; this.afterSample = null;
+    this.other = null; this.rt2 = null; // a second lighting mixed in (D-073): { w, on(), off() }
     this.blend = new THREE.ShaderMaterial({
       uniforms: { tPrev: { value: null }, tNew: { value: null }, w: { value: 1 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -250,11 +251,27 @@ class AccumulatePass extends Pass {
     this.rt = { sample: new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples }), a: new THREE.WebGLRenderTarget(w, h, o), b: new THREE.WebGLRenderTarget(w, h, o) };
     this.count = 0;
   }
+  /** Draw the scene into `target`; with a second lighting, both are drawn and mixed in linear light. */
+  draw(renderer, target, samples) {
+    const o = this.other;
+    if (!o) { renderer.setRenderTarget(target); renderer.clear(); renderer.render(this.scene, this.camera); return; }
+    const { width: w, height: h } = target;
+    if (!this.rt2 || this.rt2[0].width !== w || this.rt2[0].height !== h) {
+      this.freeMix();
+      this.rt2 = [0, 1].map(() => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples }));
+    }
+    renderer.setRenderTarget(this.rt2[0]); renderer.clear(); renderer.render(this.scene, this.camera);
+    o.on();
+    renderer.setRenderTarget(this.rt2[1]); renderer.clear(); renderer.render(this.scene, this.camera);
+    o.off();
+    this.blend.uniforms.tPrev.value = this.rt2[0].texture; this.blend.uniforms.tNew.value = this.rt2[1].texture; this.blend.uniforms.w.value = o.w;
+    this.quad.material = this.blend; renderer.setRenderTarget(target); this.quad.render(renderer);
+  }
   render(renderer, writeBuffer, readBuffer) {
-    if (!this.active) { renderer.setRenderTarget(readBuffer); renderer.clear(); renderer.render(this.scene, this.camera); return; }
+    if (!this.active) { this.draw(renderer, readBuffer, readBuffer.samples); return; }
     this.ensure(readBuffer.width, readBuffer.height, readBuffer.samples);
     if (this.onSample) this.onSample(this.count, readBuffer.width, readBuffer.height);
-    renderer.setRenderTarget(this.rt.sample); renderer.clear(); renderer.render(this.scene, this.camera);
+    this.draw(renderer, this.rt.sample, readBuffer.samples);
     if (this.afterSample) this.afterSample();
     this.blend.uniforms.tPrev.value = this.rt.a.texture; this.blend.uniforms.tNew.value = this.rt.sample.texture; this.blend.uniforms.w.value = 1 / (this.count + 1);
     this.quad.material = this.blend; renderer.setRenderTarget(this.rt.b); this.quad.render(renderer);
@@ -264,7 +281,8 @@ class AccumulatePass extends Pass {
     renderer.setRenderTarget(readBuffer); this.quad.render(renderer);
   }
   freeTargets() { if (this.rt) { this.rt.sample.dispose(); this.rt.a.dispose(); this.rt.b.dispose(); this.rt = null; } }
-  dispose() { this.freeTargets(); this.blend.dispose(); this.copy.dispose(); this.quad.dispose(); }
+  freeMix() { if (this.rt2) { this.rt2.forEach((t) => t.dispose()); this.rt2 = null; } }
+  dispose() { this.freeTargets(); this.freeMix(); this.blend.dispose(); this.copy.dispose(); this.quad.dispose(); }
 }
 
 // ---------------------------------------------------------------- contact shadow (depth-from-below, blurred)
@@ -596,6 +614,32 @@ export function createStage(container, opts) {
     state.contactDirty = true;
     invalidateScene();
   }
+  /**
+   * Light the scene `x` (0..1) of the way from preset `a` to preset `b`, at `gain` times their strength (D-073).
+   * Needs opts.cacheEnv. Between two presets each sample is drawn twice and mixed.
+   */
+  function mixLighting(a, b, x = 0, gain = 1) {
+    if (!b || b === a || x <= 0.002) x = 0;
+    else if (x >= 0.998) { a = b; x = 0; }
+    const use = (name) => {
+      const def = LIGHT[name] || LIGHT.softbox;
+      scene.environment = envCache.get(name).texture; scene.environmentIntensity = def.env * gain;
+      key.position.copy(keyBase).sub(baseA).add(tmpKey.set(...def.key.pos));
+      key.intensity = def.key.i * gain; key.color.set(def.key.color);
+    };
+    if (x && !envCache.has(b)) setLighting(b);
+    if (state.lighting !== a || !envCache.has(a)) setLighting(a);
+    const def = LIGHT[a] || LIGHT.softbox;
+    scene.environment = envCache.get(a).texture; scene.environmentIntensity = def.env * gain;
+    key.intensity = def.key.i * gain; key.color.set(def.key.color); key.position.copy(keyBase);
+    baseA.copy(keyBase);
+    // The second key light keeps the jitter the first was given for this sample.
+    lightMix = x ? { w: x, on: () => { held.copy(key.position); use(b); }, off: () => { use(a); key.position.copy(held); } } : null;
+    if (accum) accum.other = lightMix;
+    state.dirty = true;
+  }
+  const baseA = new THREE.Vector3(), tmpKey = new THREE.Vector3(), held = new THREE.Vector3();
+  let lightMix = null;
   function buildComposer() {
     if (composer) { composer.passes.forEach((p) => p.dispose && p.dispose()); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
     const T = TIERS[tier];
@@ -605,7 +649,7 @@ export function createStage(container, opts) {
     composer = new EffectComposer(renderer, rt);
     composer.setPixelRatio(state.dpr); composer.setSize(state.w, state.h);
     accum = new AccumulatePass(scene, camera); accum.active = state.finalOn;
-    accum.onSample = jitterSample; accum.afterSample = unjitter;
+    accum.onSample = jitterSample; accum.afterSample = unjitter; accum.other = lightMix;
     composer.addPass(accum);
     passes = { accum };
     gtao = null; bokeh = null;
@@ -886,7 +930,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setScreenImage, setScreenFade, setDeviceAngle, setModel, loadModel, setLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, capture, dressModel, dispose, setExplode, setOrbit,
+    setBackground, setShape, setScreenImage, setScreenFade, setDeviceAngle, setModel, loadModel, setLighting, mixLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, capture, dressModel, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     recordTurntable, get recording() { return !!state.recording; },

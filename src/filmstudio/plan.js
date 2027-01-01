@@ -11,6 +11,8 @@ export const MIN_CHAPTERS = 2, MAX_CHAPTERS = 8;
 
 /** Each camera setting's range: [min, max, step]. az and el in degrees, dist in framing distances, ty in framing sizes. */
 export const RANGES = { az: [-360, 720, 1], el: [2, 80, 1], dist: [0.6, 1.8, 0.01], ty: [-0.3, 0.4, 0.01], explode: [0, 1, 0.05] };
+/** A chapter's own light (D-073): `light`, one of LIGHTINGS or '' for the film's, and `gain`, its strength. */
+export const GAIN = [0.4, 1.8, 0.05];
 
 /** How a film is rendered. `frames` counts both ends. */
 export const QUALITIES = {
@@ -22,10 +24,11 @@ export const QUALITIES = {
 export const TALL_UP = 0.26, TALL_NEAR = 0.78, AIM = 0.5;
 
 const clamp = (v, [lo, hi], d) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
-/** A chapter's camera, each value inside its range. */
+/** A chapter's camera and light, each value inside its range. */
 export function cleanShot(s = {}) {
   const o = s && typeof s === 'object' ? s : {};
-  return { az: clamp(o.az, RANGES.az, 30), el: clamp(o.el, RANGES.el, 12), dist: clamp(o.dist, RANGES.dist, 1), ty: clamp(o.ty, RANGES.ty, 0), explode: clamp(o.explode, RANGES.explode, 0) };
+  return { az: clamp(o.az, RANGES.az, 30), el: clamp(o.el, RANGES.el, 12), dist: clamp(o.dist, RANGES.dist, 1), ty: clamp(o.ty, RANGES.ty, 0), explode: clamp(o.explode, RANGES.explode, 0),
+    light: LIGHTINGS.includes(o.light) ? o.light : '', gain: clamp(o.gain, GAIN, 1) };
 }
 
 // Ready-made moves, as keys over the whole film (0..1). Any number of chapters is spread along them.
@@ -49,6 +52,11 @@ export const countOf = (n) => Math.min(MAX_CHAPTERS, Math.max(MIN_CHAPTERS, Math
 export const spread = (keys, n) => { const c = countOf(n); return Array.from({ length: c }, (_, i) => tidy(along(keys, i / (c - 1)))); };
 /** The chapters of a ready-made move. */
 export const moveShots = (name, n) => spread(MOVES[name] || MOVES.descend, n);
+/** `shots` with the light of the chapters `from`, each taking that of the chapter nearest it along the film. */
+export function keepLight(shots, from) {
+  if (!from || !from.length) return shots;
+  return shots.map((s, i) => { const o = cleanShot(from[Math.round((i / Math.max(1, shots.length - 1)) * (from.length - 1))]); return { ...s, light: o.light, gain: o.gain }; });
+}
 
 const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 /**
@@ -59,6 +67,19 @@ export function shotAt(shots, t) {
   if (shots.length < 2) return cleanShot(shots[0]);
   const p = Math.min(shots.length - 1, Math.max(0, t)), i = Math.min(shots.length - 2, Math.floor(p));
   return mix(shots[i], shots[i + 1], ease(p - i));
+}
+
+/**
+ * The light at `t`: {a, b, x, gain}, `x` of the way from preset `a` to preset `b`. `base` is the film's own.
+ * The change is spread over the whole move between two chapters, and each chapter rests in its own light.
+ */
+export function lightAt(shots, t, base) {
+  const of = (s) => (s && s.light) || base, g = (s) => (s && typeof s.gain === 'number' ? s.gain : 1);
+  if (shots.length < 2) return { a: of(shots[0]), b: of(shots[0]), x: 0, gain: g(shots[0]) };
+  const p = Math.min(shots.length - 1, Math.max(0, t)), i = Math.min(shots.length - 2, Math.floor(p)), u = p - i, x = u * u * (3 - 2 * u);
+  const a = of(shots[i]), b = of(shots[i + 1]), gain = g(shots[i]) + (g(shots[i + 1]) - g(shots[i])) * x;
+  if (a === b || x <= 0) return { a, b: a, x: 0, gain };
+  return x >= 1 ? { a: b, b, x: 0, gain } : { a, b, x, gain };
 }
 
 /** The frame each of `n` chapters falls on, in a film of `frames` frames. */
@@ -72,3 +93,27 @@ export function timeAt(f, marks) {
 
 /** Seconds left, from the time `done` frames took. */
 export const secondsLeft = (ms, done, total) => (done > 0 ? Math.max(0, Math.round(((ms / done) * (total - done)) / 1000)) : 0);
+
+const pick = (v, list, d) => (list.includes(v) ? v : d);
+/**
+ * Everything a film was made from, kept with it so it can be edited (D-073). `model` is the name of the GLB
+ * kept beside it, or ''. Returns null for anything that is not such a record.
+ */
+export function cleanRecipe(r) {
+  if (!r || typeof r !== 'object' || r.v !== 1 || !Array.isArray(r.shots) || r.shots.length < MIN_CHAPTERS || r.shots.length > MAX_CHAPTERS) return null;
+  const model = typeof r.model === 'string' ? r.model.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 60) : '';
+  const material = model && r.material === '' ? '' : pick(r.material, MATERIALS, 'carpaint');
+  return {
+    v: 1, shape: pick(r.shape, SHAPES, 'cylinder'), model, material,
+    color: material && /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : '',
+    lighting: pick(r.lighting, LIGHTINGS, 'softbox'),
+    move: r.move === 'custom' || Object.hasOwn(MOVES, r.move) ? r.move : 'custom',
+    quality: Object.hasOwn(QUALITIES, r.quality) ? r.quality : 'standard',
+    shots: r.shots.map(cleanShot),
+  };
+}
+/** What decides a film's pixels: two renders with the same key (and the same model) make the same frames. */
+export function recipeKey(r, q) {
+  const c = cleanRecipe(r);
+  return JSON.stringify([c.model ? '' : c.shape, c.material, c.color, c.lighting, c.shots, q.wide, q.tall, q.frames, q.tier, q.samples]);
+}
