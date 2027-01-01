@@ -6,7 +6,8 @@ import React from 'react';
 import { Easing, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { Caption, captionLayout } from './Caption.jsx';
 import { DeviceShot } from './Device.jsx';
-import { PHONE } from './geometry.js';
+import { PHONE, productArea } from './geometry.js';
+import { ProductShot } from './Product.jsx';
 import { fitText } from './parts.jsx';
 import { WORD_START, WORD_STEP } from './timeline.js';
 
@@ -42,6 +43,15 @@ export const Hook = ({ props, g, scene, toPhone, handoff = null }) => {
     const body = { x: lerp(start.x, to.x, settle), y: lerp(start.y, to.y, settle), w: lerp(start.w, to.w, settle), h: lerp(start.h, to.h, settle) };
     deviceCard = <DeviceShot src={props.assets + props.hook.card} body={body} style={{ opacity: Math.min(1, arrive * 1.5),
       transform: settle === 1 ? 'translateY(0px) scale(1.0000)' : `perspective(2000px) translateY(${Math.round((1 - arrive) * 420)}px) rotateX(${((1 - arrive) * 22).toFixed(2)}deg) rotate(${((1 - settle) * (props.dir === 'rtl' ? 2.5 : -2.5)).toFixed(2)}deg)` }} />;
+  }
+  if (props.product) {
+    // Before the product's scene the product itself arrives, and settles where that scene starts (D-071).
+    const settle = interpolate(frame, [n - 20, n - 1], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) });
+    const arrive = lerp(cardIn, 1, settle), to = productArea(g);
+    const from = g.wide ? to : { x: to.x, y: start.y, w: to.w, h: Math.max(200 * k, Math.min(to.h, g.H - start.y - 60 * k)) };
+    const area = { x: to.x, w: to.w, y: lerp(from.y, to.y, settle), h: lerp(from.h, to.h, settle) };
+    deviceCard = <ProductShot props={props} area={area} i={0} style={{ opacity: Math.min(1, arrive * 1.5),
+      transform: `translateY(${Math.round((1 - arrive) * 300)}px) scale(0.9600)` }} />;
   }
   // Handing over: the line shrinks to the caption's size and place while it fades, and the caption fades in.
   let words = { opacity: 1 - leave, transform: 'none' }, caption = null;

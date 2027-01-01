@@ -16,6 +16,8 @@ import { DEVICES, firstScreen, launch, openPage, shootDevice, shootTour } from '
 import { DEVICE, deviceScreens, deviceYaw } from './lib/device.mjs';
 import { chooseStops, hookLines, shownUrl, TIMING, tourPlan, tourWords } from './lib/plan.mjs';
 import { previewPage } from './lib/preview.mjs';
+import { findProduct, measureBounds, productMarks } from './lib/product.mjs';
+import { frameName } from '../../src/render/film.js';
 import { coverFrame, previewFrames, videoList } from './lib/props.mjs';
 import { checkRemotion } from './lib/remotion.mjs';
 import { bundleVideos, composition, openRenderer, renderCover, renderVideo } from './lib/render.mjs';
@@ -76,6 +78,23 @@ function refuseSample(parts) {
     'Replace it in the composer and export the site again. To see what the videos will look like first, run again',
     'with --sample: every frame then says "Sample content", and those videos are not for publishing.',
   ].join('\n'));
+}
+
+const NO_PRODUCT = ['This site has no product film. In the composer, give a 3D scroll story a film under "What the scroll moves"',
+  '(or make one in the film studio), and export the site again.'].join('\n');
+
+/** The part of its frames the product uses, per shape, measured once and kept beside the photographs. */
+async function productBounds({ product, server, capDir, browserPath }) {
+  const file = join(capDir, 'product.json'), { film } = product, picks = productMarks(film, product.chapters), key = `${product.dir}:${picks}`;
+  try { const kept = JSON.parse(await readFile(file, 'utf8')); if (kept.key === key) return kept.bounds; } catch { /* not measured yet */ }
+  const browser = await launch(browserPath), bounds = {};
+  try {
+    const page = await browser.newPage();
+    await page.goto(`${server.url}site/${product.dir}film.json`);
+    for (const set of Object.keys(film.sets)) bounds[set] = await page.evaluate(measureBounds, picks.map((f) => `${server.url}site/${product.dir}${frameName(film, set, f)}`));
+  } finally { await browser.close(); }
+  await writeFile(file, JSON.stringify({ key, bounds }));
+  return bounds;
 }
 
 /** Photograph only the 3D phone, using the phone tour's existing screens and holds. */
@@ -158,8 +177,17 @@ async function prepare(o, say) {
   say(`Browser: ${browser.path} (${browser.from})`);
   const capDir = join(site.work, 'capture');
   const key = JSON.stringify({ v: VERSION, code: CODE_HASH, hash: site.hash, stops: o.stops, max: o.maxStops, seconds: o.seconds });
+  // The product's film (D-071): needed by the product style and --with-product; "all" leaves that style out without one.
+  let product = null;
+  if (o.styles.includes('product') || o.withProduct) {
+    product = await findProduct(site.site, site.dir);
+    if (!product) {
+      if (o.withProduct || !o.allStyles) throw new Error(NO_PRODUCT);
+      o = { ...o, styles: o.styles.filter((s) => s !== 'product') };
+    }
+  }
   // What the styles need photographed: the phone tour (2) or first screen (1), the computer and the 3D phone.
-  const need = { phone: o.styles.some((s) => s === 'combined' || s === 'phone' || s === 'device') ? 2 : o.styles.includes('kinetic') ? 1 : 0, desktop: o.styles.includes('camera'), device: o.styles.includes('device') };
+  const need = { phone: o.styles.some((s) => s === 'combined' || s === 'phone' || s === 'device') ? 2 : o.styles.includes('kinetic') || o.styles.includes('product') ? 1 : 0, desktop: o.styles.includes('camera'), device: o.styles.includes('device') };
   let meta = null;
   if (!o.fresh) {
     try { meta = JSON.parse(await readFile(join(capDir, 'meta.json'), 'utf8')); } catch { meta = null; }
@@ -182,9 +210,30 @@ async function prepare(o, say) {
       }
     }
     for (const p of meta.problems.slice(0, 6)) say(`  Note, the site in the browser: ${p}`);
-    const sample = meta.info.sample.length > 0, url = shownUrl(site.site.url);
+    let productSample = false;
+    if (product) {
+      const lang = meta.info.look.lang;
+      if (lang && lang !== site.site.lang) product = (await findProduct(site.site, site.dir, lang)) || product;
+      // The chapters' words are below the first screen, so the page's own check may not have read them.
+      const parts = sampleParts([{ name: 'the product film\'s chapters', text: [product.label, ...product.chapters.flatMap((c) => [c.title, c.body])].join(' ') }]);
+      if (parts.length && !o.sample) {
+        if (o.withProduct || !o.allStyles) throw refuseSample(parts);
+        say('Leaving out the product style: its chapters still have sample copy (--sample includes it).');
+        o = { ...o, styles: o.styles.filter((s) => s !== 'product') }; product = null;
+      } else {
+        productSample = parts.length > 0;
+        say(`Product film: ${product.film.frames} frames, ${product.chapters.length || product.film.chapters.length} chapters`);
+        product = { ...product, bounds: await productBounds({ product, server, capDir, browserPath: browser.path }) };
+      }
+    }
+    const sample = meta.info.sample.length > 0 || productSample, url = shownUrl(site.site.url);
     const hooks = hookLines({ look: meta.info.look, sections: meta.info.device.sections, title: meta.info.title }, o.hooks);
-    const videos = videoList({ site: site.name, styles: o.styles, formats: o.formats, hooks, info: meta.info, tours: meta.tours, sample, assets: server.url, url });
+    const common = { site: site.name, formats: o.formats, hooks, info: meta.info, tours: meta.tours, sample, assets: server.url, url };
+    const videos = o.styles.flatMap((style) => {
+      const withIt = !!product && (style === 'product' || !!o.withProduct);
+      // Without a product scene, a video is marked as sample only for what it shows.
+      return videoList({ ...common, styles: [style], product: withIt ? product : null, sample: withIt ? sample : meta.info.sample.length > 0 });
+    });
     return { site, browser, meta, server, sample, url, videos };
   } catch (e) {
     await server.close();

@@ -11,11 +11,14 @@ export const HELP = `Promo videos of a site exported by the FORM composer. Every
   --studio            open the videos in Remotion's Studio, to watch them and render each one there into
                       out/<site name>: every style in every format, unless --style or --formats says otherwise
   --no-open           with --studio: print the Studio's address instead of opening it in the browser
-  --style <list>      combined, phone, camera, kinetic, device, or all (default: combined; with --studio, all)
+  --style <list>      combined, phone, camera, kinetic, device, product, or all (default: combined; with --studio, all)
                       combined: the opening line, then the site in a phone, then the closing card
                       phone: the site in a phone; camera: the computer layout in a window the camera moves around;
                       kinetic: the opening line and the closing card only
                       device: the opening line, then the site on a 3D phone under studio light, then the closing card
+                      product: the opening line, the site's product film with its chapter titles, the closing card
+                      ("all" includes product only when a 3D story of the site shows a film)
+  --with-product      play a shorter cut of the product film before the tour, in the other styles too
   --formats <list>    9x16, status, 4x5, 1x1, 16x9, or all (default: all)
   --stops <list>      the parts the tour stops at, by type (hero3d, story, features...) or id (default: chosen)
   --max-stops <n>     at most this many stops when the tool chooses them, 1 to 8 (default: 5)
@@ -38,7 +41,7 @@ export function parseCli(argv) {
     args: argv, allowPositionals: true, options: {
       style: { type: 'string', default: '' }, formats: { type: 'string', default: 'all' }, stops: { type: 'string', default: '' },
       'max-stops': { type: 'string', default: '5' }, seconds: { type: 'string', default: '2' }, hooks: { type: 'string', default: '1' },
-      sample: { type: 'boolean', default: false }, preview: { type: 'boolean', default: false }, out: { type: 'string', default: '' }, browser: { type: 'string', default: '' },
+      sample: { type: 'boolean', default: false }, 'with-product': { type: 'boolean', default: false }, preview: { type: 'boolean', default: false }, out: { type: 'string', default: '' }, browser: { type: 'string', default: '' },
       scale: { type: 'string', default: '1' }, concurrency: { type: 'string', default: '' }, fresh: { type: 'boolean', default: false },
       studio: { type: 'boolean', default: false }, 'no-open': { type: 'boolean', default: false }, help: { type: 'boolean', default: false },
     },
@@ -58,9 +61,11 @@ export function parseCli(argv) {
     if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(`--${name} must be a number from ${lo} to ${hi}`);
     return n;
   };
+  const asked = values.style || (values.studio ? 'all' : 'combined');
   return {
+    allStyles: asked.trim() === 'all', withProduct: values['with-product'],
     input: positionals[0] || '', studio: values.studio, open: !values['no-open'],
-    styles: list(values.style || (values.studio ? 'all' : 'combined'), STYLES, 'style'), formats: list(values.formats, FORMAT_NAMES, 'formats'),
+    styles: list(asked, STYLES, 'style'), formats: list(values.formats, FORMAT_NAMES, 'formats'),
     stops: values.stops.split(',').map((x) => x.trim()).filter(Boolean), maxStops: Math.round(num(values['max-stops'], 'max-stops', 1, 8)),
     seconds: num(values.seconds, 'seconds', 1.2, 6), hooks: Math.round(num(values.hooks, 'hooks', 1, 3)), sample: values.sample, preview: values.preview,
     out: values.out, browser: values.browser, scale: num(values.scale, 'scale', 0.25, 1), fresh: values.fresh,

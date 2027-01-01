@@ -83,3 +83,21 @@ export function deviceRect(body) {
   const h = Math.round((body.h * 0.95) / DEVICE_SHOT.fill), w = Math.round((h * DEVICE_SHOT.w) / DEVICE_SHOT.h);
   return { left: Math.round(body.x + body.w / 2 - w / 2), top: Math.round(body.y + body.h / 2 - h / 2), width: w, height: h };
 }
+
+/** The room a product's film has in a format (D-071): below the words, or beside them in the wide format. */
+export function productArea(g) {
+  if (g.wide) {
+    const b = g.phone.body, cx = b.x + b.w / 2, w = Math.round(g.W * 0.5);
+    return { x: Math.round(Math.min(g.W - w - 40, Math.max(40, cx - w / 2))), y: 70, w, h: g.H - 140 };
+  }
+  const k = g.W / 1080, top = g.phone.body.y + Math.round(20 * k), side = Math.round(90 * k);
+  return { x: side, y: top + Math.round(20 * k), w: g.W - 2 * side, h: g.H - top - Math.round((g.H / g.W > 1.5 ? 300 : 110) * k) };
+}
+/** Where a film's frame goes at `at` (between chapters) so that the part its product uses fills `area`. */
+export function productRect(p, area, at = 0) {
+  const i = Math.min(p.boxes.length - 1, Math.floor(at)), a = p.boxes[i], b = p.boxes[Math.min(p.boxes.length - 1, i + 1)], t = at - i;
+  const v = (k) => a[k] + (b[k] - a[k]) * t;
+  const bw = v('w') * p.w, bh = v('h') * p.h, k = Math.min(area.w / bw, area.h / bh);
+  return { left: Math.round(area.x + (area.w - bw * k) / 2 - v('x') * p.w * k), top: Math.round(area.y + (area.h - bh * k) / 2 - v('y') * p.h * k),
+    width: Math.round(p.w * k), height: Math.round(p.h * k) };
+}

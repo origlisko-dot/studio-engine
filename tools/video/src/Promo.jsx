@@ -10,6 +10,7 @@ import { Backdrop, SafeCheck, SampleTag, useFonts } from './parts.jsx';
 import { scenes, wordsOf } from './timeline.js';
 import { Device } from './Device.jsx';
 import { Tour } from './Tour.jsx';
+import { Product } from './Product.jsx';
 
 export const Promo = (props) => {
   useFonts(props.look && props.look.fonts);
@@ -24,7 +25,7 @@ export const Promo = (props) => {
   const p = { ...props, scale: Math.min(W, H) / 1080 };
   const g = geometry(p.format, p.dir, { sample: p.sample });
   const list = scenes(p).scenes;
-  const phoneTour = !!(p.tour && (p.tour.device === 'phone' || p.tour.device === 'device'));
+  const phoneTour = !p.product && !!(p.tour && (p.tour.device === 'phone' || p.tour.device === 'device'));
   // The tour's first words, when they are the opening's own line: the opening hands its line over to them.
   const first = phoneTour && p.hook && p.tour.words[0];
   const handoff = first && first.from === 0 && wordsOf(first.text).join(' ') === wordsOf(p.hook.text).join(' ') ? first : null;
@@ -34,6 +35,7 @@ export const Promo = (props) => {
       {list.map((s) => (
         <Sequence key={s.kind} from={s.from} durationInFrames={s.frames} name={s.kind}>
           {s.kind === 'hook' ? <Hook props={p} g={g} scene={s} toPhone={phoneTour} handoff={handoff} />
+            : s.kind === 'product' ? <Product props={p} g={g} afterHook={!!p.hook} />
             : s.kind === 'tour' ? (p.tour.device === 'device'
               ? <Device props={p} g={g} afterHook={!!p.hook && phoneTour} handoff={handoff} />
               : <Tour props={p} g={g} afterHook={!!p.hook && phoneTour} handoff={handoff} />)
