@@ -13,8 +13,9 @@ import { validateSite } from './share.js';
 import { imageRef, imageFiles, refsIn, withFocus, IMG_ID_RE, SMALL_WIDTH } from './imageref.js';
 import { getImage, importImage } from './images.js';
 import { allSections } from './pages.js';
-import { filmOf, ownFilmsIn } from './sections.js';
+import { filmOf, ownFilmsIn, modelOf, modelsIn } from './sections.js';
 import { getFilm, filmEntries, importFilm } from './films.js';
+import { getModel, modelEntries, importModel } from './models.js';
 
 export const PROJECT_JSON = 'form-project.json';
 export const MAX_FILE = 300 * 1024 * 1024;
@@ -81,9 +82,14 @@ export async function buildProject(site, { version = '', date = new Date() } = {
     const rec = await getFilm(id);
     if (rec) { files.push(...await filmEntries(rec, { withSource: true })); films++; } else filmsMissing++;
   }
+  let models = 0, modelsMissing = 0;
+  for (const id of modelsIn(allSections(site))) {
+    const rec = await getModel(id);
+    if (rec) { files.push(...await modelEntries(rec, { withFacts: true })); models++; } else modelsMissing++;
+  }
   const manifest = { format: 'form-project', version: 1, app: version, saved: date.toISOString(), site, images };
   const data = zipFiles([{ name: PROJECT_JSON, data: JSON.stringify(manifest, null, 2) }, ...files, { name: 'README.txt', data: readme(site, images.length, version, date) }], date);
-  return { data, photos: images.length, missing, films, filmsMissing };
+  return { data, photos: images.length, missing, films, filmsMissing, models, modelsMissing };
 }
 
 /** The site in a parsed file: a project manifest's `site`, or the object itself (a site.json). */
@@ -125,7 +131,12 @@ async function readArchive(file) {
     const dir = at.prefix + filmOf(id).src;
     if (byName.has(`${dir}film.json`)) films.set(id, (name, max) => { const e = byName.get(dir + name); return e ? e.read(max) : null; });
   }
-  return { kind: at.want === PROJECT_JSON && r.project ? 'project' : 'export', site: r.site, photos, films, used: r.used, saved: r.saved, app: r.app };
+  const models = new Map();
+  for (const id of modelsIn(allSections(r.site))) {
+    const at2 = `${at.prefix}assets/models/${id}.`;
+    if (byName.has(`${at2}glb`)) models.set(id, (ext, max) => { const e = byName.get(at2 + ext); return e ? e.read(max) : null; });
+  }
+  return { kind: at.want === PROJECT_JSON && r.project ? 'project' : 'export', site: r.site, photos, films, models, used: r.used, saved: r.saved, app: r.app };
 }
 
 /**
@@ -175,5 +186,10 @@ export async function importProject(r, onProgress) {
     try { kept.set(id, await importFilm(id, read)); } catch { /* counted below */ }
   }
   for (const s of allSections(site)) if (s.type === 'story' && s.params && kept.has(s.params.film)) s.params.film = kept.get(s.params.film);
-  return { site, stored: map.size, failed, missing: r.used - r.photos.size, films: kept.size, filmsLost: ownFilmsIn(allSections(r.site)).length - kept.size };
+  const keptModels = new Map();
+  for (const [id, read] of r.models || []) {
+    try { keptModels.set(id, await importModel(id, read)); } catch { /* counted below */ }
+  }
+  for (const s of allSections(site)) if (keptModels.has(modelOf(s))) s.params.model = keptModels.get(modelOf(s));
+  return { models: keptModels.size, modelsLost: modelsIn(allSections(r.site)).length - keptModels.size, site, stored: map.size, failed, missing: r.used - r.photos.size, films: kept.size, filmsLost: ownFilmsIn(allSections(r.site)).length - kept.size };
 }

@@ -3,6 +3,7 @@
 // component's params. Text that a visitor reads lives in `copy[lang]`; everything else in `params`.
 
 const STUDIO_UI_HE = {
+  stillOnly: 'תמונה קבועה: תצוגת התלת-ממד אינה זמינה כאן.',
   hud: 'גררו לסיבוב · גלגלת או צביטה לזום', loading: 'טוען את מנוע הרינדור…', fallback: 'מוצג הרנדרר הקל',
   pause: 'עצירת סיבוב', resume: 'פטיפון', final: 'רינדור סופי', finalOn: 'רינדור סופי פעיל', exportPng: 'ייצוא PNG', exportVideo: 'ייצוא וידאו', recording: 'מקליט סיבוב {pct}%', videoDone: 'הווידאו נשמר: {s} שנ׳, {fps} פריימים לשנייה', videoUnsupported: 'הדפדפן הזה לא יכול להקליט וידאו', videoFailed: 'ייצוא הווידאו נכשל', load: 'טעינת glb',
   drop: 'גררו לכאן קובץ glb', badFile: 'לא ניתן לקרוא את הקובץ כמודל glb.', loaded: 'המודל נטען',
@@ -49,6 +50,31 @@ export const isOwnFilm = (id) => typeof id === 'string' && FILM_ID_RE.test(id);
 const ownFilm = (id) => ({ own: true, src: `assets/films/${id}/`, name: ['A film made in the film studio', 'סרט שנוצר בסטודיו הסרטים'], label: ['A film of the product that moves as the page scrolls', 'סרט של המוצר שזז בזמן הגלילה'] });
 /** The ids of the studio films these sections use, each once. */
 export const ownFilmsIn = (sections) => [...new Set(sections.filter((s) => s && s.type === 'story' && s.params && isOwnFilm(s.params.film)).map((s) => s.params.film))];
+/** 3D models chosen for the live 3D opening or the configurator (v0.28, D-076). The id alone makes their file names. */
+export const MODEL_ID_RE = /^model-[a-z0-9]{8,16}$/;
+export const MODEL_TYPES = ['hero3d', 'configurator'];
+/** The id of the model a section shows, or ''. */
+export const modelOf = (sec) => (sec && MODEL_TYPES.includes(sec.type) && sec.params && typeof sec.params.model === 'string' && MODEL_ID_RE.test(sec.params.model) ? sec.params.model : '');
+export const modelsIn = (sections) => [...new Set(sections.map(modelOf).filter(Boolean))];
+export const MODEL_KEYS = ['model', 'modelDress', 'modelPart', 'modelOriginal'];
+/** A section's params as the 3D component takes them. */
+function modelParams(type, p) {
+  const out = { ...p };
+  for (const k of [...MODEL_KEYS, 'modelUse', 'still']) delete out[k];
+  const id = modelOf({ type, params: p });
+  if (!id) return out;
+  Object.assign(out, { shape: 'model', modelSrc: `assets/models/${id}.glb`, still: `assets/models/${id}.png`, applyMaterialToModel: false, allowDrop: false });
+  if (type === 'configurator') Object.assign(out, { modelUse: 'finish', modelPart: Number.isInteger(p.modelPart) && p.modelPart >= 0 ? p.modelPart : -1 });
+  else out.modelUse = p.modelDress === true ? 'dress' : 'own';
+  return out;
+}
+/** A configurator's options; with a model of its own, the model's original look can come first. */
+export function finishOptions(c, p, lang) {
+  const list = configOptions(c);
+  return modelOf({ type: 'configurator', params: p }) && p.modelOriginal === true ? [{ label: lang === 'he' ? 'מקורי' : 'Original', color: '', material: '', original: true }, ...list] : list;
+}
+const modelHidden = (p) => (modelOf({ type: 'hero3d', params: p }) ? ['shape', 'modelSrc', 'allowDrop', 'applyMaterialToModel', ...(p.modelDress === true ? [] : ['material', 'color'])] : []);
+
 /** Where a call-to-action may lead: a web address, mailto:, tel:, an #anchor, a path, or a page of the site (contact.html, D-043). */
 export const LINK_RE = /^(https?:|mailto:|tel:|#|\/|\.)|^[\w-]+\.html(#[\w-]+)?$/i;
 
@@ -116,8 +142,9 @@ export const SECTION_TYPES = {
     type: 'hero3d', label: 'Hero 3D', labelHe: 'פתיח תלת-ממד', component: 'studio3d',
     copy: [{ name: 'eyebrow', kind: 'text', label: 'Eyebrow' }, { name: 'heading', kind: 'text', label: 'Heading' }, { name: 'body', kind: 'textarea', label: 'Body' }],
     // A site's visitors get the view and its pause button, not the studio's render and export tools (D-044).
-    copyParams: ['label', 'ui', 'tools'],
-    toParams: (c, p, lang) => ({ controls: false, allowDrop: false, ...p, tools: false, label: c.heading || '3D product view', ...(lang === 'he' ? { ui: STUDIO_UI_HE } : {}) }),
+    copyParams: ['label', 'ui', 'tools', 'modelUse', 'modelPart', 'still'],
+    hideParams: modelHidden,
+    toParams: (c, p, lang) => ({ controls: false, allowDrop: false, ...modelParams('hero3d', p), tools: false, label: c.heading || '3D product view', ...(lang === 'he' ? { ui: STUDIO_UI_HE } : {}) }),
   },
   // v0.15 (D-051): the same opening with a photo instead of the 3D view. It ships no 3D code, and the
   // photo is loaded first (it is the page's largest image). The editor switches between the two.
@@ -164,11 +191,12 @@ export const SECTION_TYPES = {
       { name: 'askLabel', kind: 'text', label: 'Button (empty = "Ask about this one on WhatsApp")' },
       { name: 'askText', kind: 'text', label: 'Message ({product} and {option} are filled in; empty = a standard sentence)' },
     ],
-    copyParams: ['label', 'ui', 'color', 'material', 'controls', 'allowDrop', 'tools'],
+    copyParams: ['label', 'ui', 'color', 'material', 'controls', 'allowDrop', 'tools', 'modelUse', 'modelPart', 'still'],
+    hideParams: (p) => (modelOf({ type: 'configurator', params: p }) ? ['shape', 'modelSrc', 'applyMaterialToModel'] : []),
     toParams: (c, p, lang) => {
-      const o = configOptions(c)[0] || {};
+      const o = finishOptions(c, p, lang)[0] || {};
       const name = String(c.product || c.heading || '3D product').trim();
-      return { turntable: true, ...p, controls: false, allowDrop: false, tools: false, label: o.label ? `${name}: ${o.label}` : name,
+      return { turntable: true, ...modelParams('configurator', p), controls: false, allowDrop: false, tools: false, label: o.label ? `${name}: ${o.label}` : name,
         ...(o.color ? { color: o.color } : {}), ...(o.material ? { material: o.material } : {}), ...(lang === 'he' ? { ui: STUDIO_UI_HE } : {}) };
     },
   },

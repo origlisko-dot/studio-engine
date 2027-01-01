@@ -286,3 +286,9 @@
 .fe-device3d[data-device=laptop] .fe-device3d__body{position:relative;height:auto;width:min(78cqw,calc(76cqh * 1.6));aspect-ratio:16/10;border:6px solid #0b0c0c;border-bottom-width:10px;border-radius:12px 12px 4px 4px;overflow:visible}
 .fe-device3d[data-device=laptop] .fe-device3d__body img{border-radius:4px}
 .fe-device3d[data-device=laptop] .fe-device3d__body::after{content:"";position:absolute;left:-7%;right:-7%;top:calc(100% + 10px);height:clamp(8px,2cqw,14px);border-radius:2px 2px 14px 14px;background:linear-gradient(#d5d8dc,#8d9095)}
+/* v0.28 (D-076): a picture of a site's own model, while it loads and where 3D is unavailable */
+.fe-studio3d__stillbox{position:relative;flex:1;min-height:inherit;background:radial-gradient(ellipse at 50% 45%,#3a3d3a,#161816 70%)}
+[data-theme=light] .fe-studio3d__stillbox{background:radial-gradient(ellipse at 50% 45%,#f4f2ec,#cfccc4 70%)}
+.fe-studio3d__still{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.fe-studio3d__still[hidden]{display:none}
+.fe-studio3d__stillnote{position:absolute;inset-inline:16px;bottom:12px;margin:0;text-align:center;font:13px/1.4 Arial,Helvetica,sans-serif}

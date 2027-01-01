@@ -251,3 +251,4 @@
 /* Group headings are set for Latin capitals; Hebrew reads better without the spacing, a little larger. */
 [dir=rtl] .cx-grouphead h3{font:700 12.5px/1.3 Arial,Helvetica,sans-serif;letter-spacing:0}[data-phone]>[data-phone-steel]{justify-self:start}[data-phone]>[data-phone-steel][hidden]{display:none}[data-phone] input[type=checkbox]{justify-self:start;width:18px;height:18px;margin:0;accent-color:var(--accent)}
 .cx-film>[data-film-make],.cx-film>[data-film-edit]{justify-self:start;text-decoration:none;line-height:1.2}
+.cx-modelpick .cx-imgfield__thumb{object-fit:contain;background:#8883}.cx-modelpick.is-drop{outline:2px dashed var(--accent);outline-offset:4px}.cx-modelpick input[type=checkbox]{justify-self:start;width:18px;height:18px;margin:0;accent-color:var(--accent)}

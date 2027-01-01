@@ -20,7 +20,7 @@ export const STANDARD = M('SI 5568 part 1 (2023 edition), level AA: WCAG 2.0 wit
 // Page chrome and the keyword ticker are not content sections for 2.4.10.
 const NO_HEADING_NEEDED = new Set(['header', 'footer', 'marquee']);
 // Text drawn over 3D views or images: its background is a picture, so contrast is checked by eye.
-const OVER_PICTURE = '.fe-studio3d__stage, .fe-story3d, .fe-compare, canvas, .cx-poster';
+const OVER_PICTURE = '.fe-studio3d__stage, .fe-studio3d__stillbox, .fe-story3d, .fe-compare, canvas, .cx-poster';
 const INTERACTIVE = 'a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=link], [role=slider], [role=tab], [role=checkbox], [role=switch], [tabindex]:not([tabindex="-1"])';
 const SAMPLE_RE = /\b(sample|placeholder|lorem ipsum|example)\b|לדוגמה|לדוגמא|להחלפה|ממלא/i;
 const GENERIC_LINK_RE = /^(click here|here|read more|more|learn more|לחצו כאן|לחץ כאן|כאן|קראו עוד|קרא עוד|עוד|לפרטים)$/i;
@@ -241,6 +241,11 @@ export function auditSite(site, root, { lang = site.lang || 'en', site: whole = 
   const lostFilms = byUid('[data-film-missing]');
   if (lostFilms.length) items.push(item('film-files', 'content', '', 'fail', M('Every film is in this browser', 'כל הסרטים נמצאים בדפדפן הזה'),
     M('A 3D story uses a film from the film studio that is not in this browser, so the export uses the live 3D view instead. Open the project file that holds the film, or choose another.', 'סיפור תלת-ממד משתמש בסרט מסטודיו הסרטים שלא נמצא בדפדפן הזה, ולכן הייצוא ישתמש בתצוגה החיה. פתחו את קובץ הפרויקט שמכיל את הסרט, או בחרו סרט אחר.'), lostFilms));
+  const lostModels = byUid('[data-model-missing]'), heavyModels = byUid('[data-model-heavy]');
+  if (lostModels.length) items.push(item('model-files', 'content', '', 'fail', M('Every 3D model is in this browser', 'כל מודלי התלת-ממד נמצאים בדפדפן הזה'),
+    M('A section uses a 3D model that is not in this browser, so the export uses a ready shape instead. Open the project file that holds the model, or choose it again.', 'מקטע משתמש במודל תלת-ממד שלא נמצא בדפדפן הזה, ולכן הייצוא ישתמש בצורה מוכנה במקומו. פתחו את קובץ הפרויקט שמכיל את המודל, או בחרו אותו שוב.'), lostModels));
+  if (heavyModels.length) items.push(item('model-weight', 'perf', '', 'warn', M('3D models are light enough for phones', 'מודלי התלת-ממד קלים מספיק לטלפונים'),
+    M('Every visitor downloads this model, which is over 8 MB or 300,000 triangles. A lighter model, or a film from the film studio, loads faster.', 'כל מבקר מוריד את המודל הזה, שגדול מ-8 מגה-בייט או מ-300,000 משולשים. מודל קל יותר, או סרט מסטודיו הסרטים, ייטען מהר יותר.'), heavyModels));
   if (missingImgs.length) items.push(item('image-files', 'content', '', 'fail', M('Every image is on this device', 'כל התמונות נמצאות במכשיר הזה'),
     M('These images are not stored on this device (they came in a shared link, or in a file without photos), so the export leaves them out. Open the project file that has them, or choose them again.', 'התמונות האלה לא שמורות במכשיר הזה (הן הגיעו בקישור שיתוף, או בקובץ בלי תמונות), ולכן הייצוא משמיט אותן. פתחו את קובץ הפרויקט שבו הן נמצאות, או בחרו אותן שוב.'), missingImgs));
   if (emptyImgs.length) items.push(item('image-empty', 'content', '', 'warn', M('Image sections have their images', 'למקטעי התמונות יש תמונות'),

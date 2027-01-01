@@ -2,7 +2,7 @@
 // and component params, preview live, and export a standalone static site as a ZIP.
 // v0.9 (D-040): a site can have several pages; the composer edits one page at a time.
 import { registry } from './composer/registry-lite.js';
-import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES, isHero, FILMS, filmOf, isOwnFilm, isDeviceType, deviceChoices, PHONE_STEEL, phoneChoices } from './composer/sections.js';
+import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES, isHero, FILMS, filmOf, isOwnFilm, modelOf, MODEL_TYPES, MODEL_KEYS, isDeviceType, deviceChoices, PHONE_STEEL, phoneChoices } from './composer/sections.js';
 import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue, markPieces, enterNow, sectionLook, splitTitle, unsplitTitle, syncProgress, coverWords, wordsAway } from './composer/render.js';
 import { lookFields, lookOptions, motionOf, progressOf, autoEnter, autoTitle, autoScroll } from './composer/look.js';
 import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
@@ -14,6 +14,7 @@ import { styleOf } from './composer/styles.js';
 import { addImage, imageUrls, listImages, deleteImages } from './composer/images.js';
 import { imageRef, focusOf, refsIn } from './composer/imageref.js';
 import { listFilms, serveFilms, onFilmsChange } from './composer/films.js';
+import { addModel, listModels, deleteModel, modelUrls, serveModels, MODEL_LIMITS } from './composer/models.js';
 import { MARKS, MARK_INFO, reviewOf, setMark, addNote, addReply, setDone, deleteNote, deleteReply, reviewSummary, withoutReview, cleanReply, mergeReply, replyFits, forClient, SITE_ID_RE, newSiteId, siteIdFor } from './composer/review.js';
 import { buildProject, readProject, importProject, projectFileName, siteName } from './composer/project.js';
 import { VERSION } from './registry.js';
@@ -214,7 +215,7 @@ function mountItem(it, before) {
   const part = it.key === PAGEHEAD ? renderPageHead(it.view.pageName, site.lang)
     : renderSection(it.sec, site.lang, { preview: true, business: site.business, imageUrls, motion: motionOf(site), theme: site.theme, ...(it.sec.type === 'header' ? { nav: it.view.nav } : {}) });
   parts.set(it.key, part);
-  markFilm(part, it.sec);
+  markFilm(part, it.sec); markModel(part, it.sec);
   preview().insertBefore(part.el, before || null);
   if (it.shared) part.el.dataset.shared = 'true';
   else if (it.sec) part.el.addEventListener('click', () => { if (selected !== it.sec.uid) select(it.sec.uid, false); }, true);
@@ -1107,7 +1108,7 @@ function paramsEditor(sec) {
     const f = field(s.name, ctrl, id); f.title = s.description; box.append(f);
   }
   const reset = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-reset-params': '' }, T('cx.resetParams'));
-  reset.addEventListener('click', () => { const tpl = Object.values(TEMPLATES).map((t) => t.sections.find((x) => x.type === sec.type)).find(Boolean); sec.params = tpl ? clone(tpl.params) : {}; renderEditor(); changed(sec.uid, true); });
+  reset.addEventListener('click', () => { const tpl = Object.values(TEMPLATES).map((t) => t.sections.find((x) => x.type === sec.type)).find(Boolean); const keep = Object.fromEntries(MODEL_KEYS.filter((k) => k in sec.params).map((k) => [k, sec.params[k]])); sec.params = { ...(tpl ? clone(tpl.params) : {}), ...keep }; renderEditor(); changed(sec.uid, true); });
   box.append(reset);
   return box;
 }
@@ -1202,6 +1203,108 @@ function filmPicker(sec) {
   const group = h('div', { class: 'cx-group cx-film' }, field(T('cx.film'), sel, id), hint, change, make);
   group.refresh = describe;
   return group;
+}
+
+// ------------------------------------------------------------------ a 3D model of one's own (D-076)
+const MODEL_WORDS = {
+  head: ['Your own 3D model', 'מודל תלת-ממד משלכם'], none: ['A ready shape (chosen under the settings below)', 'צורה מוכנה (נבחרת בהגדרות למטה)'],
+  which: ['What the 3D view shows', 'מה מוצג בתצוגת התלת-ממד'], untitled: ['3D model', 'מודל תלת-ממד'], gone: ['A model that is not in this browser', 'מודל שלא נמצא בדפדפן הזה'],
+  goneHint: ['This model is not in this browser. Open the project file that holds it, or choose the file again.', 'המודל הזה לא נמצא בדפדפן. פתחו את קובץ הפרויקט שמכיל אותו, או בחרו את הקובץ שוב.'],
+  choose: ['Choose a 3D model (.glb)…', 'בחירת מודל תלת-ממד בקובץ GLB'], hint: ['Or drop it here. Up to 25 MB.', 'או גררו אותו לכאן. עד 25 מגה-בייט.'],
+  working: ['Reading the model…', 'קורא את המודל…'], added: ['Model added', 'המודל נוסף'],
+  facts: ['{size} · {n} triangles', '{size} · {n} משולשים'],
+  heavy: ['This is a heavy model for phones. A lighter one, or a film from the film studio, loads faster.', 'זה מודל כבד לטלפונים. מודל קל יותר, או סרט מסטודיו הסרטים, ייטען מהר יותר.'],
+  rights: ['The model file goes out with the exported site, and visitors can download it. Use only a model you have the rights to publish.', 'קובץ המודל יוצא עם האתר המיוצא, ומבקרים יכולים להוריד אותו. השתמשו רק במודל שיש לכם זכות לפרסם.'],
+  look: ['Materials', 'חומרים'], own: ["The model's own materials", 'החומרים של המודל'], dress: ['The material and colour chosen below', 'החומר והצבע שנבחרו למטה'],
+  part: ['What the finishes change', 'מה הגימורים משנים'], whole: ['The whole model', 'כל המודל'], partN: ['Part {n}', 'חלק {n}'],
+  partHint: ['An option with a colour only recolours that part and keeps its finish. An option with a finish replaces it.', 'אפשרות עם צבע בלבד צובעת את החלק ושומרת על הגימור שלו. אפשרות עם גימור מחליפה אותו.'],
+  original: ['Offer the model\'s original look first', 'להציע קודם את המראה המקורי של המודל'],
+  del: ['Delete from this browser', 'מחיקה מהדפדפן הזה'], sure: ['Delete the model "{name}" from this browser? Sections that use it will have no model.', 'למחוק את המודל "{name}" מהדפדפן הזה? מקטעים שמשתמשים בו יישארו בלי מודל.'],
+  deleted: ['The model was deleted.', 'המודל נמחק.'],
+  big: ['That file is larger than 25 MB. Make it lighter, or turn it into a film in the film studio.', 'הקובץ גדול מ-25 מגה-בייט. הקטינו אותו, או הפכו אותו לסרט בסטודיו הסרטים.'],
+  bad: ['That file could not be read as a .glb model.', 'לא ניתן לקרוא את הקובץ כמודל GLB.'],
+  outside: ['That model points to files outside itself. Export it again as one self-contained .glb.', 'המודל מפנה לקבצים שמחוץ לו. ייצאו אותו שוב כקובץ GLB אחד שכולל הכול.'],
+  packed: ['That model is compressed (Draco, Meshopt or KTX2). Export it again without compression.', 'המודל דחוס (Draco,‏ Meshopt או KTX2). ייצאו אותו שוב בלי דחיסה.'],
+  nogl: ['Adding a model needs 3D (WebGL 2), which this browser cannot draw.', 'הוספת מודל דורשת תלת-ממד (WebGL 2), והדפדפן הזה לא יכול לצייר אותו.'],
+  store: ['The model could not be kept in this browser.', 'לא ניתן לשמור את המודל בדפדפן הזה.'],
+};
+const MW = (k, o = {}) => fillIn(MODEL_WORDS[k][L() === 'he' ? 1 : 0], o);
+let ownModels = new Map();
+const loadOwnModels = async () => { ownModels = new Map((await listModels()).map((r) => [r.id, r])); };
+const heavyModel = (r) => !!r && (r.bytes > MODEL_LIMITS.heavy || r.triangles > MODEL_LIMITS.heavyTriangles);
+function markModel(part, sec) {
+  const id = modelOf(sec);
+  part.el.toggleAttribute('data-model-missing', !!id && !ownModels.has(id));
+  part.el.toggleAttribute('data-model-heavy', heavyModel(ownModels.get(id)));
+}
+function modelPicker(sec) {
+  const id = `cx-model-${sec.uid}`, cur = modelOf(sec), rec = ownModels.get(cur), cfg = sec.type === 'configurator';
+  const box = h('div', { class: 'cx-group cx-modelpick', 'data-model-pick': '' }, h('div', { class: 'cx-grouphead' }, h('h3', {}, MW('head'))));
+  const apply = (change, focus) => {
+    const live = allSections(site).find((s) => s.uid === sec.uid) || sec;
+    const p = { ...(live.params || {}), ...change };
+    for (const k of Object.keys(change)) if (change[k] === undefined) delete p[k];
+    live.params = p; changed(live.uid, true); renderEditor();
+    const n = focus && document.getElementById(focus); if (n) n.focus();
+  };
+  const choose = (m) => {
+    const r = ownModels.get(m), change = Object.fromEntries(MODEL_KEYS.map((k) => [k, undefined]));
+    if (m) Object.assign(change, { model: m }, cfg ? { modelPart: r && r.parts.length > 1 ? 0 : -1, modelOriginal: true } : {});
+    apply(change, `${id}-which`);
+  };
+  const picker = (key, label, opts, value, on) => {
+    const s = h('select', { id: `${id}-${key}`, 'data-model-key': key }, ...opts.map(([v, t]) => h('option', { value: String(v) }, t)));
+    s.value = String(value); s.addEventListener('change', () => on(s.value));
+    box.append(field(MW(label), s, s.id)); return s;
+  };
+  if (ownModels.size || cur) {
+    picker('which', 'which', [['', MW('none')], ...[...ownModels.values()].map((r) => [r.id, r.name || MW('untitled')]), ...(cur && !rec ? [[cur, MW('gone')]] : [])], cur, choose);
+  }
+  const note = h('small', { class: 'cx-hint', id: `${id}-note`, 'data-model-note': '', role: 'status' }, cur && !rec ? MW('goneHint') : rec ? MW('facts', { size: bytesText(rec.bytes), n: rec.triangles.toLocaleString('en') }) : MW('hint'));
+  const file = h('input', { id, type: 'file', accept: '.glb,model/gltf-binary', class: 'cx-sr', 'aria-describedby': note.id, 'data-model-input': '' });
+  const thumb = h('img', { class: 'cx-imgfield__thumb', alt: '', hidden: true });
+  if (rec) modelUrls(cur).then((u) => { if (u) { thumb.src = u.still; thumb.hidden = false; } });
+  const take = async (f) => {
+    if (!f || file.disabled) return;
+    file.disabled = true; note.textContent = MW('working');
+    try {
+      if (!/\.glb$/i.test(f.name)) throw Object.assign(new Error('bad'), { code: 'bad' });
+      if (f.size > MODEL_LIMITS.bytes) throw Object.assign(new Error('big'), { code: 'big' });
+      const r = await addModel(await f.arrayBuffer(), f.name);
+      await loadOwnModels();
+      choose(r.id); page.report(`${MW('added')}: ${r.name}`);
+    } catch (e) {
+      file.disabled = false; file.value = '';
+      const msg = MW(MODEL_WORDS[e && e.code] ? e.code : 'bad'); note.textContent = msg; page.report(msg);
+    }
+  };
+  file.addEventListener('change', () => take(file.files[0]));
+  box.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); box.classList.add('is-drop'); } });
+  box.addEventListener('dragleave', () => box.classList.remove('is-drop'));
+  box.addEventListener('drop', (e) => { box.classList.remove('is-drop'); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) { e.preventDefault(); take(f); } });
+  const ctl = h('div', { class: 'cx-imgfield__ctl' }, file, h('label', { for: id, class: 'cx-btn' }, MW('choose')));
+  box.append(h('div', { class: 'cx-imgfield' }, h('div', { class: 'cx-imgfield__row' }, thumb, ctl), note));
+  if (!rec) return box;
+  if (heavyModel(rec)) box.append(h('p', { class: 'cx-muted', 'data-model-warn': '' }, MW('heavy')));
+  if (cfg) {
+    if (rec.parts.length > 1) picker('part', 'part', [...rec.parts.map((n, i) => [i, n || MW('partN', { n: i + 1 })]), [-1, MW('whole')]], Number.isInteger(sec.params.modelPart) ? sec.params.modelPart : -1, (v) => apply({ modelPart: Number(v) }, `${id}-part`));
+    const orig = h('input', { id: `${id}-original`, type: 'checkbox', 'data-model-key': 'original' });
+    orig.checked = sec.params.modelOriginal === true;
+    orig.addEventListener('change', () => apply({ modelOriginal: orig.checked }, orig.id));
+    box.append(field(MW('original'), orig, orig.id), h('p', { class: 'cx-muted' }, MW('partHint')));
+  } else picker('look', 'look', [['own', MW('own')], ['dress', MW('dress')]], sec.params.modelDress === true ? 'dress' : 'own', (v) => apply({ modelDress: v === 'dress' }, `${id}-look`));
+  box.append(h('p', { class: 'cx-muted' }, MW('rights')));
+  const del = h('button', { type: 'button', class: 'cx-btn cx-btn--ghost', 'data-model-delete': '' }, MW('del'));
+  del.addEventListener('click', async () => {
+    if (!confirm(MW('sure', { name: rec.name || MW('untitled') }))) return;
+    await deleteModel(cur); await loadOwnModels();
+    choose('');
+    for (const s of secs()) if (modelOf(s) === cur) refreshSection(s.uid, true);
+    const n = document.getElementById(id); if (n) n.focus();
+    page.report(MW('deleted'));
+  });
+  ctl.append(del);
+  return box;
 }
 
 // ------------------------------------------------------------------ the 3D phone (D-069)
@@ -1388,6 +1491,7 @@ function renderEditor() {
   const filmBox = sec.type === 'story' ? filmPicker(sec) : null;
   if (filmBox) box.append(filmBox);
   if (isDeviceType(sec.type)) box.append(phoneEditor(sec, 'place'));
+  if (MODEL_TYPES.includes(sec.type)) box.append(modelPicker(sec));
   const copyBox = copyEditor(sec);
   box.append(reviewPanel(sec), copyBox);
   // Typing the story's chapters updates the line under the film choice (how they match the film's parts).
@@ -1470,7 +1574,7 @@ async function heroPosters() {
       await part.ready;
       for (let i = 0; i < 200; i++) {
         const fe = part.el.querySelector('[data-fe=studio3d]');
-        if (fe && ['three', 'basic', 'error'].includes(fe.dataset.engine)) break;
+        if (fe && ['three', 'basic', 'error', 'still'].includes(fe.dataset.engine)) break;
         await new Promise((r) => setTimeout(r, 100));
       }
       const handle = part.handle();
@@ -1741,10 +1845,10 @@ function saveProjectFile() {
     const json = JSON.stringify(site), snap = JSON.parse(json), date = new Date();
     page.report(T('cx.savingFile'));
     try {
-      const { data, photos, missing, films, filmsMissing } = await buildProject(snap, { version: VERSION, date });
+      const { data, photos, missing, films, filmsMissing, modelsMissing } = await buildProject(snap, { version: VERSION, date });
       const name = projectFileName(snap, L(), date);
       download(new Blob([data], { type: 'application/zip' }), name);
-      markFile('saved', name, json, [['cx.photosNotHere', missing], ['cx.filmsLost', filmsMissing]]);
+      markFile('saved', name, json, [['cx.photosNotHere', missing], ['cx.filmsLost', filmsMissing], ['cx.modelsLost', modelsMissing]]);
       window.studioComposer.lastProject = { name, bytes: data.length, photos, missing };
       page.report(`${T('cx.fileSaved')}: ${name} · ${T('cx.photos')}: ${photos}${missing ? ` · ${T('cx.photosNotHere')}: ${missing}` : ''}${films ? ` · ${T('cx.films')}: ${films}` : ''}${filmsMissing ? ` · ${T('cx.filmsLost')}: ${filmsMissing}` : ''}`);
       return name;
@@ -1761,6 +1865,7 @@ function confirmOpen(fileName, r) {
   const rows = [[T('cx.oSite'), siteName(s) || T('cx.oUntitled')], [T('cx.oPages'), list.length], [T('cx.oSections'), allSections(s).length], [T('cx.oPhotos'), r.photos.size]];
   if (r.used > r.photos.size) rows.push([T('cx.oPhotosOut'), r.used - r.photos.size]);
   if (r.films && r.films.size) rows.push([T('cx.films'), r.films.size]);
+  if (r.models && r.models.size) rows.push([T('cx.models'), r.models.size]);
   if (notes) rows.push([T('cx.openNotes'), notes]);
   if (r.saved) rows.push([T('cx.oSaved'), `${fmtWhen(Date.parse(r.saved), true)}${r.app ? ` · FORM ${r.app}` : ''}`]);
   $('cx-opendlg-sum').replaceChildren(...rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', { dir: 'auto' }, String(v))]));
@@ -1793,9 +1898,11 @@ async function openFile(file) {
     if (res.missing) msg.push(`${T('cx.photosOut')}: ${res.missing}`);
     if (res.films) msg.push(`${T('cx.films')}: ${res.films}`);
     if (res.filmsLost) msg.push(`${T('cx.filmsLost')}: ${res.filmsLost}`);
-    await loadOwnFilms();
+    await loadOwnFilms(); await loadOwnModels();
+    if (res.models) msg.push(`${T('cx.models')}: ${res.models}`);
+    if (res.modelsLost) msg.push(`${T('cx.modelsLost')}: ${res.modelsLost}`);
     loadSite(res.site, [...msg, T('cx.openUndo')].join(' · '));
-    markFile('opened', file.name, undefined, [['cx.photosBad', res.failed], ['cx.photosOut', res.missing], ['cx.filmsLost', res.filmsLost]]);
+    markFile('opened', file.name, undefined, [['cx.photosBad', res.failed], ['cx.photosOut', res.missing], ['cx.filmsLost', res.filmsLost], ['cx.modelsLost', res.modelsLost]]);
     window.studioComposer.lastOpen = { kind: r.kind, stored: res.stored, failed: res.failed, missing: res.missing };
     renderStored();
   } catch (e) { console.error(e); page.report(T('cx.openBad')); fileError('cx.openBad'); }
@@ -1983,9 +2090,9 @@ function fillAddTypes() {
   if (v && order.includes(v)) sel.value = v;
 }
 
-serveFilms();
+serveFilms(); serveModels();
 // A browser whose storage does not answer must not hold the composer up.
-await Promise.race([loadOwnFilms(), new Promise((r) => setTimeout(r, 1500))]);
+await Promise.race([Promise.all([loadOwnFilms(), loadOwnModels()]), new Promise((r) => setTimeout(r, 1500))]);
 /** Back from the film studio (composer.html?for=<section>&film=<id>): that story takes the film, as one Undo step. */
 function takeStudioFilm() {
   const q = new URLSearchParams(location.search), film = q.get('film'), u = q.get('for');

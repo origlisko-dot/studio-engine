@@ -6679,6 +6679,124 @@ def test_film_clip(browser):
     ctx.close()
 
 
+def make_two_part_glb():
+    """Two cubes side by side: a wide red 'Body' and a narrow grey 'Trim'."""
+    glb = make_cube_glb(); n = struct.unpack_from('<I', glb, 12)[0]
+    doc = json.loads(glb[20:20 + n]); rest = glb[20 + n:]
+    prim = doc['meshes'][0]['primitives'][0]
+    doc['materials'] = [{'name': 'Trim', 'pbrMetallicRoughness': {'baseColorFactor': [0.5, 0.5, 0.5, 1], 'metallicFactor': 0, 'roughnessFactor': 0.6}},
+                        {'name': 'Body', 'pbrMetallicRoughness': {'baseColorFactor': [0.8, 0.02, 0.02, 1], 'metallicFactor': 0, 'roughnessFactor': 0.6}}]
+    doc['meshes'] = [{'primitives': [{**prim, 'material': 0}]}, {'primitives': [{**prim, 'material': 1}]}]
+    doc['nodes'] = [{'mesh': 0, 'translation': [0, 0.75, 0], 'scale': [0.4, 0.3, 0.4]}, {'mesh': 1, 'scale': [1.2, 1.2, 1.2]}]
+    doc['scenes'] = [{'nodes': [0, 1]}]
+    js = json.dumps(doc).encode(); js += b' ' * ((4 - len(js) % 4) % 4)
+    return struct.pack('<III', 0x46546C67, 2, 20 + len(js) + len(rest)) + struct.pack('<II', len(js), 0x4E4F534A) + js + rest
+
+
+def test_live_model(browser):
+    """v0.28: a 3D model of one's own in the live opening and the configurator (D-076)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (!['header', 'hero3d'].includes(s.type)) studioComposer.remove(s.uid); studioComposer.site.sections[1].params.turntable = false; studioComposer.select('s2'); })()")
+    shown = lambda sel: f"!!document.querySelector('{sel} [data-fe=studio3d][data-model]')"
+    HERO, CFG = '.cx-sec--hero3d', '.cx-sec--configurator'
+    glb = make_two_part_glb()
+    up = lambda name, data: page.locator('[data-model-input]').set_input_files(files=[{'name': name, 'mimeType': 'model/gltf-binary', 'buffer': data}])
+    # The share of strongly red and strongly blue pixels in a view.
+    HUES = """async (b64) => { const i = new Image(); i.src = 'data:image/png;base64,' + b64; await i.decode(); const c = new OffscreenCanvas(i.width, i.height), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(i, 0, 0);
+      const d = g.getImageData(0, 0, i.width, i.height).data; let r = 0, b = 0; for (let k = 0; k < d.length; k += 16) { if (d[k] > d[k + 2] + 70 && d[k] > d[k + 1] + 70) r++; if (d[k + 2] > d[k] + 70) b++; } return [r, b]; }"""
+    def hues(pg, sel):
+        pg.locator(f'{sel} [data-fe=studio3d]').scroll_into_view_if_needed(); pg.wait_for_timeout(900)
+        return pg.evaluate(HUES, png_b64(pg.locator(f'{sel} [data-fe=studio3d]')))
+
+    up('broken.glb', b'not a model at all, sorry')
+    refused = wait_js(page, "document.querySelector('[data-model-note]').textContent.includes('could not be read')", 10000)
+    up('Chair.glb', glb)
+    ok = wait_js(page, shown(HERO), 60000)
+    st = page.evaluate("[studioComposer.site.sections[1].params.model, document.querySelector('[data-model-key=which]').selectedOptions[0].textContent, document.querySelector('[data-model-note]').textContent, [...document.querySelectorAll('#cx-editor [data-param]')].map((n) => n.dataset.param).filter((k) => ['shape', 'material', 'modelSrc', 'still', 'modelUse'].includes(k))]")
+    mid = st[0]; red = hues(page, HERO)
+    check('live model: a broken file is refused; a GLB chosen for the opening is shown in its own colours', refused and ok and mid.startswith('model-') and st[1] == 'Chair' and '24 triangles' in st[2] and st[3] == [] and red[0] > 200, f'{refused} {ok} {st} {red}')
+    page.locator('[data-model-key=look]').select_option('dress')
+    page.locator('#cx-editor [data-param=material]').select_option('satin')
+    page.locator('#cx-editor [data-param=color]').fill('#1030ff')
+    wait_js(page, f"document.querySelector('{HERO} [data-fe]').dataset.color === '#1030ff'", 10000); wait_js(page, shown(HERO), 30000)
+    blue = hues(page, HERO)
+    page.locator('[data-model-key=look]').select_option('own'); wait_js(page, shown(HERO), 30000)
+    check('live model: the opening\'s model can take the chosen material and colour', blue[1] > 200 and blue[0] < 20, str(blue))
+
+    page.evaluate("studioComposer.add('configurator')")
+    cuid = page.evaluate("(() => { const s = studioComposer.site.sections.find((x) => x.type === 'configurator'); s.params.turntable = false; s.copy.en.options = [{ label: 'Blue', color: '#1030ff' }, { label: 'Navy', color: '#1030ff', material: 'satin' }]; s.copy.he = {}; return s.uid; })()")
+    page.locator('[data-model-key=which]').select_option(mid)
+    wait_js(page, shown(CFG), 30000)
+    cfg = page.evaluate("[[...document.querySelectorAll('[data-model-key=part] option')].map((o) => o.textContent), [...document.querySelectorAll('.cx-config__opt label')].map((l) => l.textContent), document.querySelector('.cx-config [data-fe]').dataset.material]")
+    c0 = hues(page, CFG)
+    page.locator('.cx-config__opt label').nth(1).click(); c1 = hues(page, CFG)
+    page.locator('.cx-config__opt label').nth(0).click(); c2 = hues(page, CFG)
+    check('live model: the configurator reuses the model, offers its parts largest first and its original look, and recolours one part', cfg == [['Body', 'Trim', 'The whole model'], ['Original', 'Blue', 'Navy'], 'own'] and c0[0] > 200 and c1[1] > 200 and c1[0] < 20 and c2[0] > 200, f'{cfg} {c0} {c1} {c2}')
+    page.locator('[data-model-key=part]').select_option('1'); wait_js(page, shown(CFG), 30000)
+    page.locator('.cx-config__opt label').nth(2).click(); c3 = hues(page, CFG)
+    check('live model: with another part chosen, the rest of the model keeps its look', c3[0] > 200 and 0 < c3[1] < c1[1] / 2, str(c3))
+    page.locator('[data-model-key=part]').select_option('0')
+
+    with page.expect_download(timeout=90000) as dl:
+        page.locator('#cx-export').click()
+    zbytes = Path(dl.value.path()).read_bytes(); z = zipfile.ZipFile(io.BytesIO(zbytes)); names = z.namelist()
+    root = 'studio-site/'
+    check('live model export: the GLB ships once with its still and the opening\'s poster, without the composer\'s store', z.read(f'{root}assets/models/{mid}.glb') == glb and f'{root}assets/models/{mid}.png' in names and any('assets/poster-s2' in n for n in names)
+          and not any(n.endswith(f'{mid}.json') or 'composer/models.js' in n for n in names) and 'visitors can download' in z.read(root + 'README.txt').decode().lower() and not zip_relative_imports_ok(z, root), str([n for n in names if 'assets' in n]))
+
+    trip = page.evaluate("""(async ([mid, b64]) => { const P = await import('/src/composer/project.js'), M = await import('/src/composer/models.js'), E = await import('/src/composer/export.js'), R = await import('/src/composer/render.js');
+      const site = JSON.parse(JSON.stringify(studioComposer.site)), built = await P.buildProject(site), file = new File([built.data], 'p.zip');
+      const root = document.createElement('main'); document.body.append(root);
+      const cl = R.renderSite(root, site, { client: true, posterFirst: true }); const client = [root.querySelectorAll('.cx-model-standin').length, root.querySelectorAll('[data-fe]').length]; cl.destroy(); root.remove();
+      await M.deleteModel(mid);
+      const gone = await E.collectSite(site, { lang: 'en' }), out = JSON.parse(gone.find((f) => f.name === 'site.json').data);
+      const back = await P.importProject(await P.readProject(file)), r = await M.getModel(mid);
+      await M.deleteModel(mid);
+      const again = await P.importProject(await P.readProject(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], 'e.zip'))), r2 = await M.getModel(mid);
+      return { built: built.models, client, gone: ['model' in out.sections[1].params, gone.some((f) => f.name.includes(mid))], back: [back.models, back.modelsLost, r.name, r.parts], again: [again.models, r2.parts, r2.triangles] }; })([%s, %s])""" % (json.dumps(mid), json.dumps(base64.b64encode(zbytes).decode())))
+    check('live model: project files and exported sites bring the model back; a missing one is left out of the export', trip['built'] == 1 and trip['back'] == [1, 0, 'Chair', ['Body', 'Trim']] and trip['again'] == [1, ['Body', 'Trim'], 24] and trip['gone'] == [False, False], str(trip))
+    check('live model: the client page shows a stand-in', trip['client'] == [2, 0], str(trip['client']))
+
+    page.evaluate("(() => { studioComposer.site.sections[1].params.model = 'model-zzzzzzzzzz'; studioComposer.rebuildPreview(); studioComposer.select('s2'); })()")
+    a = page.evaluate(AUDIT_JS)['by']
+    check('live model: a model that is not in this browser is named in the editor and fails the quality check', a.get('model-files', {}).get('status') == 'fail' and 'not in this browser' in page.locator('[data-model-note]').inner_text(), str(a.get('model-files')))
+    page.locator('[data-model-key=which]').select_option(mid)
+    page.locator('[data-model-delete]').click()
+    left = wait_js(page, "!('model' in studioComposer.site.sections[1].params) && !!document.querySelector('.cx-sec--configurator[data-model-missing]')", 10000)
+    check('live model: deleting it clears this section and marks the others that used it', left)
+
+    tmp = tempfile.mkdtemp(prefix='studio-model-'); z.extractall(tmp)
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(Path(tmp) / 'studio-site'), **k)
+        def log_message(self, *a): pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    serrors = []
+    c1, p1 = new_page(browser, 1280, 800, serrors); p1.goto(url)
+    live = wait_js(p1, shown(HERO) + " && document.querySelector('.cx-slot--poster').dataset.poster === 'live'", 60000)
+    p1.locator(CFG).scroll_into_view_if_needed(); wait_js(p1, shown(CFG), 30000)
+    p1.locator('.cx-config__opt label').nth(1).click(); e1 = hues(p1, CFG)
+    check('live model exported: the opening shows the model after its poster, and the configurator recolours it', live and e1[1] > 200, f'{live} {e1}')
+    c1.close()
+    c2, p2 = new_page(browser, 1280, 800, [])
+    p2.route('**/vendor/three/three.module.js', lambda r: r.abort()); p2.goto(url)
+    kept = wait_js(p2, "document.querySelector('.cx-slot--poster').dataset.poster === 'failed'", 30000)
+    p2.locator(CFG).scroll_into_view_if_needed()
+    still = wait_js(p2, "(i => !!i && i.naturalWidth > 0)(document.querySelector('.cx-config .fe-studio3d__still'))", 30000)
+    check('live model exported, no 3D: the opening keeps its poster and the configurator shows a still of the model', kept and still and p2.locator('.cx-config .fe-studio3d__stillnote').count() == 1, f'{kept} {still}')
+    c2.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    errs = [e for e in errors + serrors if not (e.startswith('requestfailed:') and e.endswith('(net::ERR_ABORTED)'))]
+    check('live model: no console errors', not errs, str(errs[:4]))
+    ctx.close()
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -6700,7 +6818,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('device3d', lambda: test_device3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('laptop', lambda: test_laptop(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('filmclip', lambda: test_film_clip(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('laptop', lambda: test_laptop(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('filmclip', lambda: test_film_clip(browser)), ('livemodel', lambda: test_live_model(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()
