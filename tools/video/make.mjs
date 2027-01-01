@@ -20,7 +20,8 @@ import { findProduct, measureBounds, productMarks } from './lib/product.mjs';
 import { frameName } from '../../src/render/film.js';
 import { coverFrame, previewFrames, videoList } from './lib/props.mjs';
 import { checkRemotion } from './lib/remotion.mjs';
-import { bundleVideos, composition, openRenderer, renderCover, renderVideo } from './lib/render.mjs';
+import { bundleVideos, composition, openRenderer, renderCover, renderGif, renderVideo, renderWebp } from './lib/render.mjs';
+import { ANIM, animScale } from './lib/anim.mjs';
 import { sampleParts } from './lib/sample.mjs';
 import { serve } from './lib/serve.mjs';
 import { newestExport, openSite } from './lib/site.mjs';
@@ -264,6 +265,8 @@ export async function makeVideos(o, say = (...a) => console.log(...a)) {
     await mkdir(outDir, { recursive: true });
     const made = [];
     const renderer = await openRenderer(browser.path);
+    const outputs = o.outputs || ['mp4'];
+    let encoder = null, encoderPage = null;
     try {
       for (const { name: base, style, format, props } of videos) {
         const comp = await composition(serveUrl, props, browser.path, renderer);
@@ -282,14 +285,37 @@ export async function makeVideos(o, say = (...a) => console.log(...a)) {
           made.push({ name: base, ...video });
           continue;
         }
-        say(`Rendering ${base}.mp4: ${seconds.toFixed(1)} s, ${video.width} x ${video.height}`);
-        const out = join(outDir, `${base}.mp4`), cover = join(outDir, `${base}.png`), t0 = Date.now();
-        await renderVideo({ serveUrl, comp, props, out, browserExecutable: browser.path, renderer, concurrency: o.concurrency, scale: o.scale, onProgress: ((m) => (p) => m(p, 1))(meter(say, 'frames')) });
+        const cover = join(outDir, `${base}.png`);
+        const job = { serveUrl, comp, props, browserExecutable: browser.path, renderer, concurrency: o.concurrency };
+        const progress = () => ((m) => (p) => m(Math.min(1, p), 1))(meter(say, 'frames'));
+        const files = [];
+        for (const kind of outputs) {
+          const file = `${base}.${kind}`, out = join(outDir, file), t0 = Date.now();
+          if (kind === 'mp4') {
+            say(`Rendering ${file}: ${seconds.toFixed(1)} s, ${video.width} x ${video.height}`);
+            await renderVideo({ ...job, out, scale: o.scale, onProgress: progress() });
+            files.push({ kind, file, width: video.width, height: video.height, fps: FPS, bytes: (await stat(out)).size });
+          } else {
+            const scale = animScale(kind, comp.width, comp.height, o.scale), width = Math.round(comp.width * scale), height = Math.round(comp.height * scale);
+            say(`Rendering ${file}: ${seconds.toFixed(1)} s, ${width} x ${height}`);
+            if (kind === 'gif') await renderGif({ ...job, out, scale, onProgress: progress() });
+            else {
+              if (!encoder) { encoder = await launch(browser.path); encoderPage = await encoder.newPage(); }
+              await renderWebp({ ...job, out, scale, page: encoderPage, onProgress: progress() });
+            }
+            const bytes = (await stat(out)).size;
+            files.push({ kind, file, width, height, fps: FPS / ANIM.every, bytes });
+            if (bytes > ANIM.warnBytes[kind]) say(`  Note: ${file} is ${(bytes / 2 ** 20).toFixed(1)} MB, heavy for a message. Fewer stops (--max-stops) or a shorter rest (--seconds) make it lighter.`);
+          }
+          say(`  rendered in ${took(t0)}`);
+        }
         await renderCover({ serveUrl, comp, props, out: cover, frame: coverFrame(props), browserExecutable: browser.path, renderer, scale: o.scale });
-        say(`  rendered in ${took(t0)}`);
-        made.push({ name: base, file: `${base}.mp4`, cover: `${base}.png`, ...video, bytes: (await stat(out)).size });
+        const [main] = files;
+        made.push({ name: base, file: main.file, cover: `${base}.png`, ...video, width: main.width, height: main.height, fps: main.fps, bytes: main.bytes,
+          ...(outputs.some((k) => k !== 'mp4') ? { files } : {}) });
       }
     } finally {
+      if (encoder) await encoder.close();
       await renderer.close({ silent: true }).catch(() => {});
     }
     const info = meta.info;
@@ -303,7 +329,7 @@ export async function makeVideos(o, say = (...a) => console.log(...a)) {
       say('Nothing was rendered as video: run again without --preview to make them.');
     } else {
       say(`\nDone: ${made.length} video${made.length === 1 ? '' : 's'} in ${outDir}`);
-      for (const v of made) say(`  ${v.file}  ${v.seconds} s, ${v.width} x ${v.height}, ${(v.bytes / 2 ** 20).toFixed(1)} MB`);
+      for (const v of made) for (const f of v.files || [v]) say(`  ${f.file}  ${v.seconds} s, ${f.width} x ${f.height}, ${(f.bytes / 2 ** 20).toFixed(1)} MB`);
     }
     remind(say, sample);
     return summary;

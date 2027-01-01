@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import { FORMAT_NAMES } from '../src/formats.js';
 import { STYLES } from '../src/timeline.js';
+import { OUTPUTS } from './anim.mjs';
 
 export const HELP = `Promo videos of a site exported by the FORM composer. Everything runs on this computer.
 
@@ -19,6 +20,8 @@ export const HELP = `Promo videos of a site exported by the FORM composer. Every
                       product: the opening line, the site's product film with its chapter titles, the closing card
                       ("all" includes product only when a 3D story of the site shows a film)
   --with-product      play a shorter cut of the product film before the tour, in the other styles too
+  --output <list>     mp4, gif, webp, or all (default: mp4). gif and webp are smaller moving pictures for
+                      messages, 15 frames a second, looping
   --formats <list>    9x16, status, 4x5, 1x1, 16x9, or all (default: all)
   --stops <list>      the parts the tour stops at, by type (hero3d, story, features...) or id (default: chosen)
   --max-stops <n>     at most this many stops when the tool chooses them, 1 to 8 (default: 5)
@@ -39,7 +42,7 @@ export const HELP = `Promo videos of a site exported by the FORM composer. Every
 export function parseCli(argv) {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true, options: {
-      style: { type: 'string', default: '' }, formats: { type: 'string', default: 'all' }, stops: { type: 'string', default: '' },
+      style: { type: 'string', default: '' }, formats: { type: 'string', default: 'all' }, output: { type: 'string', default: 'mp4' }, stops: { type: 'string', default: '' },
       'max-stops': { type: 'string', default: '5' }, seconds: { type: 'string', default: '2' }, hooks: { type: 'string', default: '1' },
       sample: { type: 'boolean', default: false }, 'with-product': { type: 'boolean', default: false }, preview: { type: 'boolean', default: false }, out: { type: 'string', default: '' }, browser: { type: 'string', default: '' },
       scale: { type: 'string', default: '1' }, concurrency: { type: 'string', default: '' }, fresh: { type: 'boolean', default: false },
@@ -51,6 +54,7 @@ export function parseCli(argv) {
   if (values['no-open'] && !values.studio) throw new Error('--no-open goes with --studio.');
   if (values.studio && values.preview) throw new Error('--studio and --preview do not go together: the Studio shows every frame.');
   if (values.studio && (values.out || values.scale !== '1' || values.concurrency)) throw new Error('--out, --scale and --concurrency are for rendering here; in the Studio they are set in its Render dialog.');
+  if (values.studio && values.output !== 'mp4') throw new Error('--output is for rendering here; in the Studio the kind of file is chosen in its Render dialog.');
   const list = (v, all, name) => {
     const xs = v.trim() === 'all' ? all : v.split(',').map((x) => x.trim()).filter(Boolean), bad = xs.filter((x) => !all.includes(x));
     if (bad.length || !xs.length) throw new Error(`--${name}: "${bad.join(', ') || v}" is not one of ${all.join(', ')}, all`);
@@ -63,7 +67,7 @@ export function parseCli(argv) {
   };
   const asked = values.style || (values.studio ? 'all' : 'combined');
   return {
-    allStyles: asked.trim() === 'all', withProduct: values['with-product'],
+    allStyles: asked.trim() === 'all', outputs: list(values.output, OUTPUTS, 'output'), withProduct: values['with-product'],
     input: positionals[0] || '', studio: values.studio, open: !values['no-open'],
     styles: list(asked, STYLES, 'style'), formats: list(values.formats, FORMAT_NAMES, 'formats'),
     stops: values.stops.split(',').map((x) => x.trim()).filter(Boolean), maxStops: Math.round(num(values['max-stops'], 'max-stops', 1, 8)),

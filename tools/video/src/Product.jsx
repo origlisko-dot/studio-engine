@@ -37,7 +37,7 @@ export const Product = ({ props, g, afterHook }) => {
   const leave = interpolate(frame, [n - EXIT, n], [0, 1], { ...CLAMP, easing: Easing.in(Easing.cubic) });
   const arrive = afterHook ? 1 : rise(frame, 0, 20);
   // A slow push in over the whole scene keeps the rests alive.
-  const push = 0.96 + 0.06 * (i / Math.max(1, n - 1));
+  const push = 0.96 + (props.calm ? 0 : 0.06 * (i / Math.max(1, n - 1)));
   return (
     <>
       <ProductShot props={props} area={productArea(g)} i={i} style={{ opacity: Math.min(arrive, 1 - leave),

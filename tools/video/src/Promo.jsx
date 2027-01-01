@@ -31,7 +31,7 @@ export const Promo = (props) => {
   const handoff = first && first.from === 0 && wordsOf(first.text).join(' ') === wordsOf(p.hook.text).join(' ') ? first : null;
   return (
     <AbsoluteFill data-promo-root style={{ overflow: 'hidden' }}>
-      <Backdrop look={p.look} W={W} H={H} />
+      <Backdrop look={p.look} W={W} H={H} still={!!p.calm} />
       {list.map((s) => (
         <Sequence key={s.kind} from={s.from} durationInFrames={s.frames} name={s.kind}>
           {s.kind === 'hook' ? <Hook props={p} g={g} scene={s} toPhone={phoneTour} handoff={handoff} />
