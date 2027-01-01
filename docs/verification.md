@@ -1,5 +1,29 @@
 # Verification
 
+## v0.28 (branch `cursor/v0.28-four-features-1607`): D-075 to D-078
+
+Run on 1 Jan 2027 on Linux, Chrome 157 via `CHROMIUM_PATH` with SwiftShader, Node 22.
+
+| Run | Result |
+|---|---|
+| `python3 tests/smoke.py`, the whole suite | **956/956**, in 1148 s. New: `filmclip` (9 checks: sizes and paths, the GIF writer, GIF, transparent WebP and video decoded in the browser, Stop, 390 px, a browser without a video encoder), `livemodel` (12: refused and accepted models, materials, recolouring one part, export, project files, the client page, a missing model, deleting, the exported page with and without 3D) and `mysites` (13: keeping, switching, duplicating, renaming by keyboard, reloading, replies, project files, a second tab, full storage, deleting, share links, Hebrew at 390 px) |
+| `node --test "test/*.test.mjs"` in `tools/video` | **103/103** |
+| The v0.28 test of `test/e2e.test.mjs`, with `FORM_VIDEO_E2E=1` | Passed in 114 s, with the earlier tests' renders left out of its setup. A tour of two pages and a reel of two sites were rendered and checked with ffprobe; the same site twice and sample copy were refused; four more formats were previewed from kept photographs. CI runs the whole file |
+| Clips of 6 s, square, from the 240-frame sample film | MP4 (H.264) 720 × 720 at 30 fps, 1.6 MB in 10 s. GIF 360 × 360, 1.5 MB in 7 s. WebP 480 × 480, 0.3 MB in 8 s |
+| `--reel` of four sites | 150 photographs a site, 24 to 52 s each. The 9x16 reel is 25.6 s; at half size it rendered in 25 s, 3.2 MB |
+| `--pages all` on the five-page template | Four pages visited, the accessibility page left out. Six stops: 291 phone frames and 282 computer frames |
+| Looked at | The reel in all five formats, in Hebrew and with long English words; `camera` and `device` reels in three formats; the wipe and the page slide mid-way; a reel open in Remotion's Studio; the clip panel, the configurator with a recoloured model, and My sites in Hebrew |
+
+### Found and fixed
+- Sites in the friendly style named a spare font their export does not ship, which stopped every render of them.
+- A reel without `--lang` lost its language.
+- In 1x1 and 4x5 a site's name in a reel was cut short; those formats now give the words more room.
+- On the computer a second stop on a short inner page repeated the first view; it is now skipped there.
+
+### Not verified (v0.28)
+- The WebM fallback for clips; clips in messaging apps; reels in the `laptop` style and of ten sites; real graphics cards and phones; Safari and Firefox; screen readers.
+
+
 ## v0.27 (branch `cursor/v0.27-four-features-1607`): D-071 to D-074
 
 Run on 1 Jan 2027 on Linux, Chrome 157 via `CHROMIUM_PATH` with SwiftShader, Node 22.
