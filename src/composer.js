@@ -1291,11 +1291,13 @@ function modelPicker(sec) {
   const take = async (f) => {
     if (!f || file.disabled) return;
     file.disabled = true; note.textContent = MW('working');
+    const at = slotNow.slot;
     try {
       if (!/\.glb$/i.test(f.name)) throw Object.assign(new Error('bad'), { code: 'bad' });
       if (f.size > MODEL_LIMITS.bytes) throw Object.assign(new Error('big'), { code: 'big' });
       const r = await addModel(await f.arrayBuffer(), f.name);
       await loadOwnModels();
+      if (at !== slotNow.slot) { renderEditor(); return; } // another site was opened meanwhile; the model is kept for choosing
       choose(r.id); page.report(`${MW('added')}: ${r.name}`);
     } catch (e) {
       file.disabled = false; file.value = '';

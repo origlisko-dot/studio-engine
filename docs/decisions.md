@@ -1081,3 +1081,56 @@ Three things D-070 left out.
 **Considered and left out:** a separate component and section implementation (nearly all of it would repeat the phone's); a tablet; a phone and a laptop together in one shot.
 
 **Not done, and not tested:** real graphics cards and phones; screen readers.
+
+## D-075 - Downloading a film as video, GIF or animated WebP (v0.28)
+On 1 Jan 2027 the owner was offered five next steps and chose four. They ship together as v0.28 (D-075 to D-078). A control screen for the video tool was the one left. [Design](superpowers/specs/2027-01-01-v0.28-design.md).
+
+- **"Video or GIF"** beside each kept film in the film studio makes a clip from the film's own frames, in the browser. Nothing is rendered in 3D again, so films made before v0.27 work too.
+- **Choices:** square, 16:9 or 9:16; 4, 6 or 10 seconds; forward and back, or forward only; a dark, light, chosen or transparent background. A preview shows the framing. The file is made with progress and Stop, shown, and then downloaded.
+- **Sizes:** video 720 px on its shorter side at 30 fps, GIF 360 px at 12 fps, WebP 480 px at 15 fps.
+- **Looping.** Forward and back is the default, so the clip loops without a jump. A film that ends where it began, such as a full turn, defaults to forward only.
+- **Framing.** The product fills most of the clip. An edge the product runs off in the film stays at the clip's edge; other edges of the film's frame fade. Between two film frames the two are mixed.
+- **Files, with no dependency.** Video uses WebCodecs: H.264 in an MP4 where the browser has it, else VP9 or VP8 in WebM, and the panel says which. GIF has one palette of up to 255 colours and stores only changed pixels. WebP frames come from the browser's encoder. A file type the browser cannot make is not offered.
+
+**Considered and left out:** MediaRecorder (real time, and frames drop on a busy machine); an FFmpeg build in WebAssembly (large, and another licence); text over the clip; rendering the 3D scene again at the clip's size.
+
+**Not done, and not tested:** Safari and Firefox; the files in messaging apps. A transparent GIF loses the soft shadow, and the panel says so.
+
+## D-076 - A client's 3D model in the live opening and the configurator (v0.28)
+- **Choosing.** The editors of the 3D opening and the configurator take a `.glb` file, chosen or dropped. It is checked as in the film studio (D-070) and kept in IndexedDB. A kept model can be chosen again in other sections; the same file is kept once.
+- **Weight.** Visitors download the model, so the limit is 25 MB, and over 8 MB or 300,000 triangles the editor and the quality check warn. The editor also says that visitors can download the file.
+- **The opening** shows the model's own materials, or the preset material and colour.
+- **The configurator** changes one part of the model or all of it. Parts are the model's materials, the largest surface first, and the largest is chosen at first. A colour alone recolours the part; a finish replaces its material. "Original" can come first among the options.
+- **Loading and fallback.** A still of the model is made when it is added. It shows while the model loads and where 3D is unavailable or the model fails; no stand-in shape appears. The configurator then notes that the picture is still.
+- **Where it goes.** The export ships `assets/models/<id>.glb` and `.png` once. Project files add its name and parts. A model missing from this browser fails the quality check and is left out of the export. The client page shows a stand-in.
+
+**Considered and left out:** Draco, Meshopt and KTX2 (their decoders are not vendored); simplifying heavy models in the browser; a finish per part; live models in 3D stories, which take films.
+
+**Not done, and not tested:** animations inside a GLB are not played. Real phones and large textured client models.
+
+## D-077 - Several sites in the composer (v0.28)
+- **"My sites"** at the top of the panel lists the sites kept in this browser, with when each was left, its pages and open notes. A site can be opened, duplicated, renamed in the list, or deleted after asking.
+- **Opening beside.** A new site, a project file of another site and a share link to another site open in a place of their own, and the current site stays in the list. The same site's file or link replaces it as before, with Undo; if that site waits in the list, it is opened first. An untouched demo is replaced. "Apply template" still replaces the current site.
+- **Duplicating** gives the copy a new id, so clients' replies stay apart, and leaves notes and marks behind. Photos, films and models are shared.
+- **Storage.** The open site stays under `studio-composer:v1`, so everything that reads it works unchanged. Each other site has a key of its own with its project-file state. A switch that storage refuses changes nothing and says why. Where storage is blocked, opening replaces as before.
+- **Across sites.** Photos and films used by any site count as in use, and deleting a model names the other sites that use it. A client's reply, and a film coming back from the studio, open the site they are for. A tab left on a site that another tab put away saves into that site's place.
+- Switching starts a fresh Undo history and waits for an export, a check or a save to finish.
+
+**Considered and left out:** IndexedDB for sites (the composer reads its site synchronously at start); Undo across a switch; syncing between computers, which project files serve.
+
+**Not done, and not tested:** how many sites fit depends on the browser's local storage, usually about 5 MB. Two tabs editing the same site still overwrite each other, as before.
+
+## D-078 - Portfolio reels and tours through inner pages (v0.28)
+- **`--pages all`**, or a list such as `--pages home,services,about`, takes the tour through several pages in that order. Without it the tour stays on the home page, so earlier commands give the same videos. `all` leaves out empty pages and the accessibility page.
+- **Stops.** Two a page and ten in all by default, at least one on every page; `--max-stops` sets the total, up to 16. An inner page is entered at its top, captioned with its name; later stops there carry the page's name beside their number. In the flat phone and the window the next page slides in; on the 3D devices it cross-fades. The window's address follows the page.
+- The look, the opening line and the closing card come from the home page. Contact details it lacks are taken from the pages visited. Sample copy is checked on every chosen page. One page is open at a time.
+- **`--reel a.zip b.zip …`** makes one video of 2 to 10 sites, in the order given. It is asked for by name, so two files given by mistake are still refused.
+- **Its scenes.** An opening line over a fan of the sites; a short stretch of each site (two stops of 1.6 s) in that site's colours and fonts, with its number, name, main heading and address; a closing card with every site's first screen. Each site wipes in over the one before. Four sites make about 26 s.
+- **Whose words.** The closing card never takes a client's details. `--brand`, `--cta` and `--contact` give the studio's own, `--title` the opening line and `--accent` the colour. The only words of the tool's own are "Selected work" / "עבודות נבחרות". The reel's language is that of most of its sites, or `--lang`.
+- **Styles:** `combined`, `phone`, `camera`, `device`, `laptop`. The default is `combined` in the Studio too, so the 3D devices are not photographed for every site unasked. Formats, `--output`, `--preview`, `--sample` and `--studio` work as for one site.
+- Each site's reel photographs are kept apart from its single-site photographs. Two different sites of one name get separate work folders; the same site twice is refused.
+- **Fixed on the way:** a site in the friendly style names a spare font its export does not ship, which stopped the render. Fonts the export does not hold are now passed over.
+
+**Considered and left out:** visiting inner pages by default (longer videos and captures unasked); clicking through the menu on camera; a phone and a computer together in one reel shot; a saved profile of the studio's details; music.
+
+**Not done, and not tested:** reels of ten sites were checked in layout tests only; reels on the 3D laptop.
