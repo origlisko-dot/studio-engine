@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.25
+# FORM / Studio Engine v0.26
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The fourteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d`, the scroll story `form/story3d` and the phone `form/device3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -41,6 +41,7 @@ git push -u origin main
 - `device.html`: the page the video tool opens to photograph `form/device3d` on a transparent ground (D-068).
 - `src/core/timeline.js`: keyframes, easing library (including spring), time- and scroll-linked playback.
 - `src/components/story3d.js`: scroll-driven 3D chapters (camera path, lighting, material, exploded parts, text) on the studio3d renderer.
+- `films.html`, `src/filmstudio.js`, `src/filmstudio/` and `src/composer/films.js`: the film studio, and the films it keeps in this browser (D-070).
 - `src/composer/phone.js`: the composer's 3D phone section, its screen buttons and its scroll (D-069).
 - `src/components/device3d.js` + `src/render/phone.js`: the phone on the same stage, with an image on the screen and a flat CSS phone when WebGL 2 is unavailable.
 - `tools/perf/measure.py`: synthetic performance measurements (see `docs/performance.md`).
@@ -104,6 +105,13 @@ node make.mjs path/to/studio-site.zip --style device # the opening, the site in 
 `--style` takes `combined`, `phone`, `camera`, `kinetic`, `device` or `all`. The command defaults to `combined`; the Studio shows all five styles. `tools/video/README.md` explains the formats and options, the Studio (with a how-to in Hebrew), and the licences (Remotion's Free License covers companies of up to 3 people; no licence key is set, so its renderer sends nothing).
 
 ## Status / limitations
+v0.26 adds the film studio (D-070), at `films.html`:
+- **Make a scroll film of your own product** in the browser: choose a GLB model or a ready shape, its material and light, and a camera move you can adjust chapter by chapter.
+- **Render** it for computers and phones, with progress and a Stop button. Nothing is uploaded.
+- **Use it** in any 3D scroll story in the composer. Project files carry the films a site uses, and the export ships only their frames.
+
+v0.26 מוסיפה את סטודיו הסרטים (D-070): בוחרים מודל GLB של המוצר או צורה מוכנה, קובעים חומר, תאורה ותנועת מצלמה, ומרנדרים בדפדפן סרט גלילה. בבונה העמודים, במקטע "סיפור גלילה בתלת-ממד", לוחצים "יצירת סרט בסטודיו הסרטים".
+
 v0.25 brings the 3D phone into the composer (D-069):
 - **3D phone (`phone`):** words and an optional button beside a phone that shows one to five screenshots. Use it as the page's opening or anywhere in the page, with the phone on either side.
 - **Changing screens:** as the page scrolls, the phone stays in view and shows the next screen; numbered buttons and the arrow keys work too. Under reduced motion only the buttons change screens.

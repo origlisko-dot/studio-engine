@@ -1,4 +1,4 @@
-# Component registry v0.25
+# Component registry v0.26
 
 Source of truth: `src/registry.js` (list) and `meta` in each `src/components/<key>.js` (params, fallback, cleanup, limitation). The catalog page (`catalog.html`) renders this registry, so docs and demos cannot drift; `tests/smoke.py` checks that every JSDoc typedef matches `meta.params`.
 
@@ -262,6 +262,15 @@ Handle extras: `info()`, `setScreen(url, { from, fade })` (waits for the image a
 - **Composer:** `FILMS` in `src/composer/sections.js` (id → folder, the choice's name, the stage's description, in English and Hebrew); the story's `params.film` is an id, read only through `filmOf(id)` (FILMS' own entries, or null). "What the scroll moves" (`filmPicker()`, `[data-film]`, the line `[data-film-hint]` that describes it) in the story's editor; a section type may hide params that do not apply (`hideParams`). The export ships a chosen film whole; the quality check's `engine-film` line.
 - **Fallback:** reduced motion or Save-Data → the chapter frames as pictures; a film that does not load, or no 2D canvas (`createFilmPlayer` throws) → the chapters as text.
 - **Tests:** the `film` step, and the static check that every frame each `film.json` lists is there with its shape's size and transparency.
+
+## Film studio (v0.26, D-070)
+- **Page:** `films.html` (`?for=<section>&chapters=<n>` from a 3D story), `src/filmstudio.js`, `src/styles/filmstudio.css`.
+- **`src/filmstudio/plan.js`:** choices, ready moves (`MOVES`), `QUALITIES`, `shotAt()`, `chapterFrames()`, `timeAt()`. **`bake.js`:** `checkGlb()`, `openStage()` → `{setLook, size, show, bake, dispose}`. **`strings.js`:** English and Hebrew.
+- **`src/composer/films.js`:** IndexedDB `studio-films`; `saveFilm`, `getFilm`, `listFilms`, `deleteFilm`, `importFilm`, `filmEntries`, `serveFilms`, `onFilmsChange`.
+- **Ids:** `film-[a-z0-9]{8,16}` in a story's `params.film`; `filmOf()` maps it to `assets/films/<id>/`. `provideFilms()` in `src/render/film.js` lets the composer play kept films.
+- **Stage:** `capture({samples, type, quality})` and `dressModel(on)`.
+- **Fallback:** without WebGL 2 the studio says so and still lists kept films.
+- **Tests:** the `filmstudio` step.
 
 ## Promo videos (`tools/video/`, D-066; the Studio, D-067; the 3D phone, D-068)
 A Node tool beside the site; nothing in the composer or the exported pages uses it. `tools/video/README.md` has the commands, and a how-to in Hebrew.

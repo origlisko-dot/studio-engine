@@ -2,7 +2,7 @@
 // and component params, preview live, and export a standalone static site as a ZIP.
 // v0.9 (D-040): a site can have several pages; the composer edits one page at a time.
 import { registry } from './composer/registry-lite.js';
-import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES, isHero, FILMS, filmOf, PHONE_CHOICES, PHONE_STEEL, phoneChoices } from './composer/sections.js';
+import { SECTION_TYPES, SECTION_ORDER, PAGE_SECTION_ORDER, HERO_TYPES, isHero, FILMS, filmOf, isOwnFilm, PHONE_CHOICES, PHONE_STEEL, phoneChoices } from './composer/sections.js';
 import { renderSection, renderPageHead, copyOf, applyLook, BUSINESS_FIELDS, businessValue, markPieces, enterNow, sectionLook, splitTitle, unsplitTitle, syncProgress, coverWords, wordsAway } from './composer/render.js';
 import { lookFields, lookOptions, motionOf, progressOf, autoEnter, autoTitle, autoScroll } from './composer/look.js';
 import { DEMO_TEMPLATE, TEMPLATES, SECTION_SAMPLES, PAGE_TEMPLATES } from './composer/template.js';
@@ -13,6 +13,7 @@ import { HOME, MAX_PAGES, pagesOf, pageView, nameOf, slugify, slugProblem, freeS
 import { styleOf } from './composer/styles.js';
 import { addImage, imageUrls, listImages, deleteImages } from './composer/images.js';
 import { imageRef, focusOf, refsIn } from './composer/imageref.js';
+import { listFilms, serveFilms, onFilmsChange } from './composer/films.js';
 import { MARKS, MARK_INFO, reviewOf, setMark, addNote, addReply, setDone, deleteNote, deleteReply, reviewSummary, withoutReview, cleanReply, mergeReply, replyFits, forClient, SITE_ID_RE, newSiteId, siteIdFor } from './composer/review.js';
 import { buildProject, readProject, importProject, projectFileName, siteName } from './composer/project.js';
 import { VERSION } from './registry.js';
@@ -213,6 +214,7 @@ function mountItem(it, before) {
   const part = it.key === PAGEHEAD ? renderPageHead(it.view.pageName, site.lang)
     : renderSection(it.sec, site.lang, { preview: true, business: site.business, imageUrls, motion: motionOf(site), theme: site.theme, ...(it.sec.type === 'header' ? { nav: it.view.nav } : {}) });
   parts.set(it.key, part);
+  markFilm(part, it.sec);
   preview().insertBefore(part.el, before || null);
   if (it.shared) part.el.dataset.shared = 'true';
   else if (it.sec) part.el.addEventListener('click', () => { if (selected !== it.sec.uid) select(it.sec.uid, false); }, true);
@@ -1132,8 +1134,15 @@ function heroSwitch(sec) {
 
 // ------------------------------------------------------------------ the 3D story: live 3D or a film (D-060)
 const fillIn = (s, o) => String(s).replace(/\{(\w+)\}/g, (_, k) => (o[k] ?? ''));
+// Films made in the film studio (D-070), kept in this browser: id → record.
+let ownFilms = new Map();
+const loadOwnFilms = async () => { ownFilms = new Map((await listFilms()).map((r) => [r.id, r])); };
+const filmGone = (sec) => !!sec && sec.type === 'story' && !!sec.params && isOwnFilm(sec.params.film) && !ownFilms.has(sec.params.film);
+function markFilm(part, sec) { part.el.toggleAttribute('data-film-missing', filmGone(sec)); }
+const storyChapters = (sec) => { const c = copyOf(sec, site.lang, site.business); return (Array.isArray(c.chapters) && c.chapters.length ? c.chapters : registry.story3d.params.find((s) => s.name === 'chapters').default).length; };
 const filmJson = new Map(); // film id → its film.json, read once
 function readFilm(key) {
+  if (isOwnFilm(key)) return ownFilms.has(key) ? Promise.resolve(ownFilms.get(key).manifest) : Promise.reject(new Error('missing'));
   if (!filmJson.has(key)) {
     const p = fetch(new URL('film.json', new URL(filmOf(key).src, location.href)).href).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
     filmJson.set(key, p); p.catch(() => filmJson.delete(key));
@@ -1148,22 +1157,26 @@ function readFilm(key) {
 function filmPicker(sec) {
   const id = `cx-film-${sec.uid}`, hint = h('p', { class: 'cx-muted', id: `${id}-hint`, 'data-film-hint': '' });
   const sel = h('select', { id, 'data-film': '', 'aria-describedby': hint.id }, h('option', { value: '' }, T('cx.filmLive')),
-    ...Object.entries(FILMS).map(([k, f]) => h('option', { value: k }, f.name[L() === 'he' ? 1 : 0])));
+    ...Object.entries(FILMS).map(([k, f]) => h('option', { value: k }, f.name[L() === 'he' ? 1 : 0])),
+    ...[...ownFilms.values()].map((r) => h('option', { value: r.id }, fillIn(T('cx.filmOwn'), { name: r.name || T('cx.filmUntitled') }))),
+    ...(filmGone(sec) ? [h('option', { value: sec.params.film }, T('cx.filmGone'))] : []));
   sel.value = filmOf(sec.params && sec.params.film) ? sec.params.film : '';
   const describe = () => {
     const key = sel.value;
     if (!filmOf(key)) { setNote(hint, T('cx.filmLiveHint')); return; }
-    if (!hint.textContent) setNote(hint, T('cx.filmHint'));
+    if (isOwnFilm(key) && !ownFilms.has(key)) { setNote(hint, T('cx.filmGoneHint')); return; }
+    const about = T(isOwnFilm(key) ? 'cx.filmOwnHint' : 'cx.filmHint');
+    if (!hint.textContent) setNote(hint, about);
     readFilm(key).then((m) => {
       if (sel.value !== key || !sel.isConnected) return;
       const mb = (set) => (m.sets && m.sets[set] ? (m.sets[set].bytes / 1048576).toFixed(1) : '?');
       const parts = Array.isArray(m.chapters) ? m.chapters.length : 0;
       const c = copyOf(sec, editLang, site.business), def = registry.story3d.params.find((s) => s.name === 'chapters').default;
       const story = (Array.isArray(c.chapters) && c.chapters.length ? c.chapters : def).length;
-      const lines = [T('cx.filmHint'), fillIn(T('cx.filmSize'), { frames: m.frames, wide: mb('wide'), tall: mb('tall'), chapters: parts })];
+      const lines = [about, fillIn(T('cx.filmSize'), { frames: m.frames, wide: mb('wide'), tall: mb('tall'), chapters: parts })];
       if (parts && story !== parts) lines.push(fillIn(T('cx.filmChapters'), { film: parts, story }));
       setNote(hint, lines.join(' '));
-    }, () => setNote(hint, T('cx.filmHint')));
+    }, () => setNote(hint, about));
   };
   sel.addEventListener('change', () => {
     sec.params = sec.params || {};
@@ -1175,7 +1188,12 @@ function filmPicker(sec) {
     page.report(fillIn(T('cx.filmTo'), { name: sel.selectedOptions[0].textContent }));
   });
   describe();
-  const group = h('div', { class: 'cx-group cx-film' }, field(T('cx.film'), sel, id), hint);
+  const make = h('a', { class: 'cx-btn', 'data-film-make': '', href: 'films.html' }, T('cx.filmMake'));
+  const aim = () => { make.href = `films.html?for=${encodeURIComponent(sec.uid)}&chapters=${storyChapters(sec)}${L() === 'he' ? '&dir=rtl' : ''}`; };
+  aim();
+  // The studio sends the film back to the site saved in this browser, so that site must be there.
+  make.addEventListener('click', () => { aim(); writeSite(); });
+  const group = h('div', { class: 'cx-group cx-film' }, field(T('cx.film'), sel, id), hint, make);
   group.refresh = describe;
   return group;
 }
@@ -1705,12 +1723,12 @@ function saveProjectFile() {
     const json = JSON.stringify(site), snap = JSON.parse(json), date = new Date();
     page.report(T('cx.savingFile'));
     try {
-      const { data, photos, missing } = await buildProject(snap, { version: VERSION, date });
+      const { data, photos, missing, films, filmsMissing } = await buildProject(snap, { version: VERSION, date });
       const name = projectFileName(snap, L(), date);
       download(new Blob([data], { type: 'application/zip' }), name);
-      markFile('saved', name, json, [['cx.photosNotHere', missing]]);
+      markFile('saved', name, json, [['cx.photosNotHere', missing], ['cx.filmsLost', filmsMissing]]);
       window.studioComposer.lastProject = { name, bytes: data.length, photos, missing };
-      page.report(`${T('cx.fileSaved')}: ${name} · ${T('cx.photos')}: ${photos}${missing ? ` · ${T('cx.photosNotHere')}: ${missing}` : ''}`);
+      page.report(`${T('cx.fileSaved')}: ${name} · ${T('cx.photos')}: ${photos}${missing ? ` · ${T('cx.photosNotHere')}: ${missing}` : ''}${films ? ` · ${T('cx.films')}: ${films}` : ''}${filmsMissing ? ` · ${T('cx.filmsLost')}: ${filmsMissing}` : ''}`);
       return name;
     } catch (e) { console.error(e); page.report(`${T('cx.saveFileFailed')}: ${e.message}`); fileError('cx.saveFileFailed'); return ''; }
     finally { savingFile = null; }
@@ -1724,6 +1742,7 @@ function confirmOpen(fileName, r) {
   $('cx-opendlg-kind').textContent = T(r.kind === 'project' ? 'cx.kindProject' : r.kind === 'export' ? 'cx.kindExport' : 'cx.kindJson');
   const rows = [[T('cx.oSite'), siteName(s) || T('cx.oUntitled')], [T('cx.oPages'), list.length], [T('cx.oSections'), allSections(s).length], [T('cx.oPhotos'), r.photos.size]];
   if (r.used > r.photos.size) rows.push([T('cx.oPhotosOut'), r.used - r.photos.size]);
+  if (r.films && r.films.size) rows.push([T('cx.films'), r.films.size]);
   if (notes) rows.push([T('cx.openNotes'), notes]);
   if (r.saved) rows.push([T('cx.oSaved'), `${fmtWhen(Date.parse(r.saved), true)}${r.app ? ` · FORM ${r.app}` : ''}`]);
   $('cx-opendlg-sum').replaceChildren(...rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', { dir: 'auto' }, String(v))]));
@@ -1754,8 +1773,11 @@ async function openFile(file) {
     const msg = [`${T('cx.opened')}: ${siteName(res.site) || file.name}`, `${T('cx.photos')}: ${res.stored}`];
     if (res.failed) msg.push(`${T('cx.photosBad')}: ${res.failed}`);
     if (res.missing) msg.push(`${T('cx.photosOut')}: ${res.missing}`);
+    if (res.films) msg.push(`${T('cx.films')}: ${res.films}`);
+    if (res.filmsLost) msg.push(`${T('cx.filmsLost')}: ${res.filmsLost}`);
+    await loadOwnFilms();
     loadSite(res.site, [...msg, T('cx.openUndo')].join(' · '));
-    markFile('opened', file.name, undefined, [['cx.photosBad', res.failed], ['cx.photosOut', res.missing]]);
+    markFile('opened', file.name, undefined, [['cx.photosBad', res.failed], ['cx.photosOut', res.missing], ['cx.filmsLost', res.filmsLost]]);
     window.studioComposer.lastOpen = { kind: r.kind, stored: res.stored, failed: res.failed, missing: res.missing };
     renderStored();
   } catch (e) { console.error(e); page.report(T('cx.openBad')); fileError('cx.openBad'); }
@@ -1943,10 +1965,40 @@ function fillAddTypes() {
   if (v && order.includes(v)) sel.value = v;
 }
 
+serveFilms();
+// A browser whose storage does not answer must not hold the composer up.
+await Promise.race([loadOwnFilms(), new Promise((r) => setTimeout(r, 1500))]);
+/** Back from the film studio (composer.html?for=<section>&film=<id>): that story takes the film, as one Undo step. */
+function takeStudioFilm() {
+  const q = new URLSearchParams(location.search), film = q.get('film'), u = q.get('for');
+  if (!film) return;
+  q.delete('film'); q.delete('for');
+  history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+  const rec = ownFilms.get(film), sec = allSections(site).find((s) => s.uid === u && s.type === 'story');
+  if (!rec || !sec) return;
+  commitHist();
+  sec.params = { ...(sec.params || {}), film };
+  save(); commitHist();
+  const at = pageOfSection(site, u);
+  if (at && at !== currentPage) showPage(at, { quiet: true }); else refreshSection(u, true);
+  select(u, true);
+  page.report(fillIn(T('cx.filmTo'), { name: fillIn(T('cx.filmOwn'), { name: rec.name || T('cx.filmUntitled') }) }));
+}
+onFilmsChange(async () => {
+  const had = new Set(ownFilms.keys());
+  await loadOwnFilms();
+  for (const it of viewItems()) {
+    const id = it.sec && it.sec.type === 'story' && it.sec.params && it.sec.params.film;
+    if (isOwnFilm(id) && had.has(id) !== ownFilms.has(id)) refreshSection(it.key, true);
+  }
+  const cur = secs().find((s) => s.uid === selected);
+  if (cur && cur.type === 'story') renderEditor();
+});
 page = initControls({ onDir: () => { fillAddTypes(); fillPageTypes(); renderPages(); renderPageSettings(); renderList(); renderEditor(); renderAudit(); renderSaved(); renderFileState(); renderStored(); }, onTheme: () => {} });
 fillAddTypes(); fillPageTypes(); wireSettings(); wirePages(); wireList(); wirePreviewLinks(); wireBusiness(); wireWizard(); wireProject(); fillBusiness(); renderPages(); renderPageSettings(); renderList(); renderEditor(); rebuildPreview(); histButtons(); renderFileState();
 $('cx-stored').addEventListener('toggle', () => { if ($('cx-stored').open) renderStored(); });
 renderStored();
+takeStudioFilm();
 if (linkState === 'loaded') { save(); page.report(T('cx.shareLoaded')); }
 else if (linkState === 'bad') page.report(T('cx.shareBad'));
 if (replyLink) applyReply(replyIn);

@@ -1,4 +1,4 @@
-"""Studio Engine v0.25 browser tests.
+"""Studio Engine v0.26 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -6127,6 +6127,194 @@ def test_phone_section(browser):
     ctx.close()
 
 
+def test_film_studio(browser):
+    """v0.26: the film studio renders a scroll film in the browser, and the composer, project files and export carry it (D-070)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    uid = page.evaluate("studioComposer.site.sections.find((s) => s.type === 'story').uid")
+    # Only the story, so the export is quick and holds no other 3D.
+    page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (s.type !== 'story') studioComposer.remove(s.uid); })()")
+    page.evaluate(f"studioComposer.select('{uid}')")
+    chapters = 4
+    page.evaluate("(() => { const c = studioComposer.site.sections[0].copy; c.en.chapters = ['One', 'Two', 'Three', 'Four'].map((title) => ({ title, body: 'Sample copy.' })); })()")
+    page.locator('[data-film-make]').click()
+    page.wait_for_url('**/films.html?**'); page.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=60000)
+    st = page.evaluate("({ n: filmStudio.state.shots.length, ctx: document.getElementById('fs-for').textContent, none: !!document.getElementById('fs-none'), q: document.getElementById('fs-quality').value })")
+    check('film studio: opened from a 3D story, it starts with as many chapters and an empty library', st['n'] == chapters and f'{chapters} chapters' in st['ctx'] and st['none'], str(st))
+
+    plan = page.evaluate("""(async () => { const P = await import('/src/filmstudio/plan.js'), { WORDS } = await import('/src/filmstudio/strings.js');
+      const turn = P.moveShots('turn', 5), marks = P.chapterFrames(5, 90);
+      const inRange = Object.keys(P.MOVES).every((m) => [2, 3, 5, 8].every((n) => { const s = P.moveShots(m, n); return s.length === n && s.every((x) => JSON.stringify(P.cleanShot(x)) === JSON.stringify(x)); }));
+      const keys = [...P.SHAPES.map((k) => 's_' + k), ...P.MATERIALS.map((k) => 'm_' + k), ...P.LIGHTINGS.map((k) => 'l_' + k), ...Object.keys(P.MOVES), ...Object.keys(P.QUALITIES), ...Object.keys(P.RANGES)];
+      return { turn: turn.map((s) => s.az), mid: P.shotAt(turn, 0.5).az, marks, exact: marks.map((f) => P.timeAt(f, marks)), inRange, count: [P.countOf(1), P.countOf(40), P.countOf('x')],
+        words: keys.every((k) => WORDS[k]) && Object.values(WORDS).every((w) => w.length === 2 && w[0] && w[1] && (w[0].match(/\\{\\w+\\}/g) || []).sort().join() === (w[1].match(/\\{\\w+\\}/g) || []).sort().join()) }; })()""")
+    check('film studio: a full turn goes all the way round, each chapter falls on its own frame, and every move stays in range',
+          plan['turn'] == [0, 90, 180, 270, 360] and plan['mid'] == 45 and plan['marks'] == [0, 22, 45, 67, 89] and plan['exact'] == [0, 1, 2, 3, 4] and plan['inRange'] and plan['count'] == [2, 8, 5], str(plan))
+    check('film studio: every word is there in English and Hebrew, with the same blanks', plan['words'])
+
+    # The model: a broken file and one that points outside are refused; a good one loads with its own materials.
+    glb = make_cube_glb()
+    n = struct.unpack_from('<I', glb, 12)[0]
+    doc = json.loads(glb[20:20 + n]); doc['images'] = [{'uri': 'https://example.com/x.png'}]
+    js = json.dumps(doc).encode(); js += b' ' * ((4 - len(js) % 4) % 4)
+    rest = glb[20 + n:]
+    outside = struct.pack('<III', 0x46546C67, 2, 20 + len(js) + len(rest)) + struct.pack('<II', len(js), 0x4E4F534A) + js + rest
+    said = []
+    for name, data in (('broken.glb', b'not a model at all, sorry'), ('outside.glb', outside)):
+        page.locator('#fs-file').set_input_files(files=[{'name': name, 'mimeType': 'model/gltf-binary', 'buffer': data}])
+        page.wait_for_function("(prev) => { const e = document.getElementById('fs-error'); return e && e.textContent !== prev; }", arg=said[-1] if said else '', timeout=10000)
+        said.append(page.locator('#fs-error').inner_text())
+    check('film studio: a broken file and a model that points to another address are refused, each with its reason', 'could not be read' in said[0] and 'outside itself' in said[1], str(said))
+    page.locator('#fs-file').set_input_files(files=[{'name': 'Red cube.glb', 'mimeType': 'model/gltf-binary', 'buffer': glb}])
+    ok = wait_js(page, "document.getElementById('status').textContent.includes('Red cube.glb loaded (12 triangles)')", 20000)
+    m = page.evaluate("[document.getElementById('fs-source').value, document.getElementById('fs-material').value, !!document.getElementById('fs-color'), !!document.getElementById('fs-explode'), document.getElementById('fs-name').value, !!document.getElementById('fs-error')]")
+    check('film studio: a GLB loads with its own materials and names the film', ok and m == ['model', '', False, False, 'Red cube', False], str(m))
+    centre = lambda: page.evaluate(STRIP_RGB, [png_b64(page.locator('.fs-box')), .47, .53, .47, .53])
+    page.wait_for_timeout(600); red = centre()
+    page.locator('#fs-material').select_option('satin')
+    page.evaluate("(() => { const c = document.getElementById('fs-color'); c.value = '#1040ff'; c.dispatchEvent(new Event('input')); })()")
+    page.wait_for_timeout(800); blue = centre()
+    page.locator('#fs-material').select_option('')
+    page.wait_for_timeout(800); again = centre()
+    check('film studio: another material and colour go on the model, and its own come back', red[0] > red[2] + 40 and blue[2] > blue[0] + 30 and again[0] > again[2] + 40, f'{red} {blue} {again}')
+
+    # The camera.
+    page.locator('#fs-move').select_option('turn'); page.locator('#fs-count').select_option('3')
+    page.locator('.fs-tab').nth(1).click()
+    page.locator('#fs-el').focus(); page.keyboard.press('ArrowRight'); page.keyboard.press('ArrowRight')
+    cam = page.evaluate("[filmStudio.state.shots.map((s) => s.az), filmStudio.state.shots[1].el, document.getElementById('fs-move').value, document.querySelector('.fs-sliders legend').textContent]")
+    b = page.locator('.fs-box').bounding_box(); x, y = b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
+    page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x - 40, y, steps=4); page.mouse.up()
+    dragged = page.evaluate("[filmStudio.state.shots[1].az, Number(document.getElementById('fs-az').value)]")
+    check('film studio: sliders (by keyboard) and dragging set the chosen chapter\'s camera, and the move becomes one\'s own', cam == [[0, 180, 360], 14, 'custom', 'Chapter 2'] and dragged == [200, 200], f'{cam} {dragged}')
+    page.locator('#fs-play').click()
+    moving = wait_js(page, "filmStudio.state.t > 1.05", 8000)
+    page.locator('#fs-play').click()
+    check('film studio: Play runs the preview and Pause stops it', moving and page.evaluate("!filmStudio.state.playing && document.getElementById('fs-play').textContent") == 'Play')
+    page.locator('#fs-set-tall').click()
+    tb = page.locator('.fs-box').bounding_box()
+    page.locator('#fs-set-wide').click()
+    check('film studio: the preview switches to the phone\'s tall shape', tb['height'] > tb['width'] * 1.6, str(tb))
+
+    # Stop keeps nothing; a whole render keeps both shapes.
+    count = "(async () => (await (await import('/src/composer/films.js')).listFilms()).length)()"
+    page.evaluate("filmStudio.quality = { wide: [160, 90], tall: [90, 160], frames: 200, tier: 'low', samples: 1 }")
+    page.locator('#fs-start').click()
+    wait_js(page, "document.getElementById('fs-bar').value > 0", 30000)
+    locked = page.evaluate("document.activeElement.id === 'fs-stop' && document.getElementById('fs-move').matches(':disabled')")
+    page.locator('#fs-stop').click()
+    stopped = wait_js(page, "document.getElementById('status').textContent === 'Stopped. Nothing was kept.'", 20000)
+    check('film studio: while rendering the settings are locked; Stop keeps nothing', locked and stopped and page.evaluate(count) == 0)
+    page.evaluate("filmStudio.quality = { wide: [160, 90], tall: [90, 160], frames: 9, tier: 'low', samples: 2 }")
+    page.locator('#fs-start').click()
+    made = wait_js(page, "!!document.getElementById('fs-made') && document.querySelectorAll('.fs-film').length === 1", 90000)
+    rec = page.evaluate("""(async () => { const [r] = await (await import('/src/composer/films.js')).listFilms();
+      const look = async (n) => { const b = await createImageBitmap(r.frames[n]), c = new OffscreenCanvas(b.width, b.height), g = c.getContext('2d'); g.drawImage(b, 0, 0);
+        const d = g.getImageData(0, 0, b.width, b.height).data; let rows = 0, sum = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 200) { rows++; sum += Math.floor(i / 4 / b.width); }
+        return { w: b.width, h: b.height, corner: d[3], mid: sum / rows / b.height }; };
+      return { id: r.id, name: r.name, files: Object.keys(r.frames).length, m: r.manifest, wide: await look('wide/0000.webp'), tall: await look('tall/0000.webp'), focus: document.activeElement.id }; })()""")
+    fid = rec['id']
+    check('film studio: a render keeps every frame of both shapes, transparent around the product, with the product higher in the tall one',
+          made and rec['name'] == 'Red cube' and rec['files'] == 18 and [c['frame'] for c in rec['m']['chapters']] == [0, 4, 8] and rec['m']['sets']['wide']['bytes'] > 0
+          and (rec['wide']['w'], rec['wide']['h'], rec['tall']['w'], rec['tall']['h']) == (160, 90, 90, 160) and rec['wide']['corner'] == 0 and rec['tall']['mid'] < rec['wide']['mid'] - 0.05 and rec['focus'] == 'fs-use', str(rec))
+    page.locator('[data-act=watch]').click()
+    seen = wait_js(page, "Number((document.querySelector('.fs-host input') || {}).value) > 0", 8000)
+    with page.expect_download(timeout=20000) as dl:
+        page.locator('[data-act=download]').click()
+    zf = zipfile.ZipFile(io.BytesIO(Path(dl.value.path()).read_bytes()))
+    check('film studio: a kept film can be watched and downloaded as a ZIP of film.json and its frames', seen and len(zf.namelist()) == 19 and json.loads(zf.read('film.json'))['frames'] == 9)
+
+    # Back to the composer.
+    page.locator('#fs-use').click()
+    page.wait_for_url('**/composer.html'); page.wait_for_function("document.documentElement.dataset.ready === 'true'", timeout=30000)
+    plays = wait_js(page, "(s => !!s && s.dataset.engine === 'film' && s.dataset.filmFrame !== undefined)(document.querySelector('#cx-site .fe-story3d'))", 30000)
+    c = page.evaluate(FILM_PICKER_JS, uid)
+    check('film studio: "Use it in the 3D story" puts the film in that story, and the preview plays it', plays and c['value'] == fid and c['stored'] == fid and ['Red cube (film studio)'] == [o[1] for o in c['options'][2:]]
+          and c['hint'].startswith('A film made in the film studio') and '9 frames' in c['hint'], str(c))
+    a = page.evaluate(AUDIT_JS)['by']
+    check('film studio: the quality check counts the story as no 3D view', '0 3D section(s)' in a['webgl']['detail'] and 'engine-own-film' in a and 'film-files' not in a, str(a['webgl']))
+    page.evaluate("studioComposer.undo()")
+    undone = page.evaluate("studioComposer.site.sections[0].params.film || ''")
+    page.evaluate("studioComposer.redo()")
+    check('film studio: Undo takes the film out of the story again', undone == '' and page.evaluate("studioComposer.site.sections[0].params.film") == fid)
+
+    with page.expect_download(timeout=60000) as dl:
+        page.locator('#cx-export').click()
+    zbytes = Path(dl.value.path()).read_bytes()
+    z = zipfile.ZipFile(io.BytesIO(zbytes)); names = z.namelist()
+    shipped = [n for n in names if n.startswith(f'studio-site/assets/films/{fid}/')]
+    readme = z.read('studio-site/README.txt').decode()
+    check('film studio export: the film ships whole, without the model or the studio, and the README names it',
+          len(shipped) == 19 and not any(n.endswith('.glb') or 'filmstudio' in n or 'composer/films.js' in n for n in names) and 'FORM film studio' in readme and 'rendered in Blender' not in readme and not zip_relative_imports_ok(z, 'studio-site/'), str(len(shipped)))
+
+    trip = page.evaluate("""(async ([fid, b64]) => { const P = await import('/src/composer/project.js'), F = await import('/src/composer/films.js'), E = await import('/src/composer/export.js');
+      const site = JSON.parse(JSON.stringify(studioComposer.site)), built = await P.buildProject(site), file = new File([built.data], 'p.zip');
+      const again = await P.importProject(await P.readProject(file));
+      const same = [again.site.sections[0].params.film === fid, (await F.listFilms()).length];
+      await F.deleteFilm(fid);
+      const gone = await E.collectSite(site, { lang: 'en' }), out = JSON.parse(gone.find((f) => f.name === 'site.json').data);
+      const back = await P.importProject(await P.readProject(file));
+      const restored = [back.films, back.filmsLost, back.site.sections[0].params.film === fid, Object.keys((await F.getFilm(fid)).frames).length];
+      // Another film under the same id is never replaced.
+      const r = await F.getFilm(fid); await F.saveFilm({ id: fid, name: 'Other', manifest: r.manifest, frames: { ...r.frames, 'wide/0003.webp': r.frames['tall/0003.webp'] } });
+      const other = await P.importProject(await P.readProject(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], 'e.zip')));
+      const moved = other.site.sections[0].params.film;
+      const clash = [moved !== fid && /^film-/.test(moved), (await F.getFilm(fid)).name];
+      let bad = 0; for (const read of [() => null, (n) => (n === 'film.json' ? new TextEncoder().encode(JSON.stringify(r.manifest)) : new Uint8Array(40))]) { try { await F.importFilm('film-aaaaaaaaaa', read); } catch { bad++; } }
+      await F.deleteFilm(moved); await F.deleteFilm(fid);
+      await P.importProject(await P.readProject(file));
+      return { built: built.films, same, gone: ['film' in out.sections[0].params, gone.some((f) => f.name.includes(fid))], restored, clash, bad }; })([%s, %s])""" % (json.dumps(fid), json.dumps(base64.b64encode(zbytes).decode())))
+    check('film studio: a project file carries the film and brings it back; opening it twice keeps one copy', trip['built'] == 1 and trip['same'] == [True, 1] and trip['restored'] == [1, 0, True, 18], str(trip))
+    check('film studio: a film from an exported site comes back too, under a new id when another film has its id; broken films are refused', trip['clash'] == [True, 'Other'] and trip['bad'] == 2, str(trip))
+    check('film studio: a film that is not in this browser is left out of the export, and the story keeps its live view', trip['gone'] == [False, False], str(trip))
+    page.evaluate("(() => { studioComposer.site.sections[0].params.film = 'film-zzzzzzzzzz'; studioComposer.rebuildPreview(); studioComposer.select(studioComposer.site.sections[0].uid); })()")
+    lost = page.evaluate(AUDIT_JS)['by'].get('film-files', {})
+    c = page.evaluate(FILM_PICKER_JS, uid)
+    check('film studio: the composer and the quality check say when a film is not in this browser', lost.get('status') == 'fail' and c['options'][-1][1] == 'A film that is not in this browser' and 'not in this browser' in c['hint'], f'{lost} {c}')
+    page.evaluate(f"(() => {{ studioComposer.site.sections[0].params.film = '{fid}'; studioComposer.rebuildPreview(); }})()")
+    page.evaluate(f"(() => {{ studioComposer.select('{uid}'); }})()")
+    page.locator('#cx-editor [data-film]').select_option(''); page.locator('#cx-editor [data-film]').select_option(fid)
+    page.evaluate("studioComposer.flushSave()")
+
+    open_page(page, 'films.html?dir=rtl')
+    wait_js(page, "!!document.querySelector('.fs-film')", 10000)
+    he = page.evaluate("[document.getElementById('fs-h1').textContent, document.title, (document.querySelector('.fs-used') || {}).textContent, document.querySelector('header nav a[href^=composer]').getAttribute('href')]")
+    page.set_viewport_size({'width': 390, 'height': 844}); page.wait_for_timeout(300)
+    wide = page.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
+    page.locator('[data-act=del]').click()
+    gone = wait_js(page, "!!document.getElementById('fs-none')", 8000)
+    check('film studio in Hebrew at 390 px: its words are Hebrew, a film in use is marked, nothing overflows, and Delete removes it', he == ['סטודיו סרטים', 'FORM / סטודיו סרטים', 'בשימוש באתר שלכם', 'composer.html?dir=rtl'] and not wide and gone, f'{he} {wide} {gone}')
+    errors[:] = [e for e in errors if not (e.startswith('requestfailed:') and e.endswith('(net::ERR_ABORTED)'))]
+    check('film studio: no console errors', not errors, str(errors[:4]))
+    ctx.close()
+
+    nctx, np_ = new_page(browser, 1000, 700, [])
+    np_.route('**/vendor/three/three.module.js', lambda r: r.abort())
+    open_page(np_, 'films.html')
+    check('film studio without 3D: it says so, and the library is still there', np_.locator('#fs-nogl').count() == 1 and wait_js(np_, "!!document.getElementById('fs-none')", 5000))
+    nctx.close()
+
+    tmp = tempfile.mkdtemp(prefix='studio-fs-'); z.extractall(tmp)
+    root = str(Path(tmp) / 'studio-site')
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=root, **k)
+        def log_message(self, *a): pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    serrors, reqs = [], []
+    sctx, sp = new_page(browser, 390, 844, serrors)
+    sp.on('request', lambda r: reqs.append(r.url))
+    sp.goto(f'http://127.0.0.1:{srv.server_address[1]}/')
+    ok = wait_js(sp, "(s => !!s && s.dataset.filmFrame !== undefined && s.dataset.filmSet === 'tall')(document.querySelector('.fe-story3d'))", 30000)
+    check("film studio exported: the film plays on a phone-sized page in its tall shape, and no 3D code is loaded", ok and not [u for u in reqs if 'three.module' in u] and not serrors, str(serrors[:3]))
+    sctx.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -6148,7 +6336,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('device3d', lambda: test_device3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

@@ -1,5 +1,21 @@
 # Verification
 
+## v0.26 (branch `cursor/film-studio-v0.26-1607`): the film studio (D-070)
+
+Run on 31 Dec 2026 on Linux, Chrome 157 via `CHROMIUM_PATH` with SwiftShader.
+
+| Run | Result |
+|---|---|
+| `python3 tests/smoke.py`, the whole suite | **889/890**, in 877 s. The one failure was in the new test's own setup: the demo story has no English chapters to cut down. The test now writes four |
+| `ONLY=filmstudio python3 tests/smoke.py` | **32/32** (8 static checks and 24 of the studio): opening from a 3D story; camera moves and ranges; both languages; refused and accepted models; changing a model's material and back; sliders by keyboard and dragging; play and pause; Stop keeping nothing; a whole render of both shapes with transparency; watching and downloading; putting the film in the story, and Undo; the quality check; export; project files there and back, a clashing id, broken and missing films; Hebrew at 390 px; deleting; no 3D; the exported page |
+| Render cost with the sample GLB (45,424 triangles), software GL | Draft about 0.4 s a frame, so under a minute for its 96 frames. Standard about 6.6 s a frame, which would be some 20 minutes for 180. A run of 80 frames at draft size with 2 samples took 34 s and 0.74 MB |
+| By hand, in Hebrew: from a story in the composer to the studio, a GLB loaded, a film rendered and put back in the story | Looked at in screenshots. The film played beside the chapter's words |
+
+### Not verified (v0.26)
+- Render times on a real graphics card; Fine quality was not rendered at full size.
+- Client models with textures, Safari, Firefox, real phones, a full disk.
+
+
 ## v0.25 (branch `cursor/device-section-v0.25-1607`): the 3D phone in the composer (D-069)
 
 Run on 31 Dec 2026 on Linux, Chrome 157 via `CHROMIUM_PATH` with SwiftShader, and Node 22.

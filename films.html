@@ -1,0 +1,13 @@
+<!doctype html><html lang="en" dir="ltr" ><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FORM / Film studio</title><link rel="icon" href="data:,"><link rel="stylesheet" href="src/styles/lab.css"><link rel="stylesheet" href="src/styles/components.css"><link rel="stylesheet" href="src/styles/filmstudio.css"></head><body><div id="filebanner" class="banner" role="alert" hidden><p lang="en" dir="ltr">This page uses ES modules, which browsers block when opened as a file (file://). Start a local server in this folder: <code>python3 -m http.server 8000</code>, then open <code>http://localhost:8000/</code></p><p lang="he" dir="rtl">הדף משתמש במודולי ES, ודפדפנים חוסמים אותם בפתיחה כקובץ (file://). הפעילו שרת מקומי בתיקייה הזו: <code>python3 -m http.server 8000</code> ואז פתחו את <code>http://localhost:8000/</code></p></div><script>if(location.protocol==='file:')document.getElementById('filebanner').hidden=false</script><header><div class="mark">FORM<i>/</i></div><span class="micro" data-i18n="brand.tag">Independent creative systems · R01</span><nav aria-label="Pages"><a href="index.html" data-i18n="nav.lab">Lab</a><a href="catalog.html" data-i18n="nav.catalog">Catalog</a><a href="composer.html" data-i18n="nav.composer">Composer</a><a href="films.html" aria-current="page" data-i18n="nav.films">Film studio</a></nav><span class="toolbar fs-tools"><button id="reduce" type="button" aria-pressed="false" data-i18n="toolbar.reduce">Reduce motion</button><button id="dir" type="button" aria-pressed="false" data-i18n="toolbar.dir">עברית (RTL)</button><button id="theme" type="button" aria-pressed="false" data-i18n="toolbar.theme">Light theme</button></span></header>
+<main class="shell fs">
+<h1 id="fs-h1">Film studio</h1>
+<p id="fs-intro" class="fs-muted"></p>
+<p id="fs-for" class="fs-for" hidden></p>
+<div id="status" class="status" role="status" aria-live="polite"></div>
+<div id="fs-app" class="fs-app"></div>
+<section class="fs-library" aria-labelledby="fs-lib-h">
+<div class="sectiontitle"><h2 id="fs-lib-h" tabindex="-1">Films in this browser</h2></div>
+<p id="fs-kept" class="fs-muted"></p>
+<ul id="fs-lib" class="fs-lib"></ul>
+</section>
+</main><noscript><div class="banner">JavaScript is required for the film studio.</div></noscript><script type="module" src="src/filmstudio.js"></script></body></html>

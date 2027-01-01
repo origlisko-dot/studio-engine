@@ -31,6 +31,7 @@
 - v0.24 (branch `cursor/device3d-v0.24-1607`, from `main`): a 3D phone on the studio's renderer and the `device` video style (D-068).
 - v0.25 (branch `cursor/device-section-v0.25-1607`, from `main`): the 3D phone as a composer section, with up to five screenshots that change as the page scrolls or by buttons (D-069).
 - After those (the owner, 20 Dec 2026): a 3D studio inside FORM, made for sites rather than a full Blender, that makes a scroll film of each client's product in the browser. Today each film takes hours of rendering in Blender, so the film in v0.19 serves mainly the sample product.
+- v0.26 (branch `cursor/film-studio-v0.26-1607`, from `main`): the first version of that studio (D-070). `films.html` renders a scroll film of a GLB model or a ready shape in the browser; the composer plays it in 3D stories, project files carry it and the export ships its frames.
 - Seven working demonstrations, local preview, fallback, basic browser tests, and role contracts.
 - Keep cost at zero for local development; commercial hosting and client assets are separately approved.
 

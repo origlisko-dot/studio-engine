@@ -1,0 +1,392 @@
+// The film studio page (films.html, v0.26, D-070): choose a product, set its camera chapter by chapter, and
+// render a scroll film that the composer's 3D stories can play. Opened from a story with
+// ?for=<section id>&chapters=<n>, it offers to put the finished film in that story.
+import { h, motion } from './core.js';
+import { initControls } from './controls.js';
+import { WORDS } from './filmstudio/strings.js';
+import { SHAPES, PARTS, MATERIALS, LIGHTINGS, MIN_CHAPTERS, MAX_CHAPTERS, RANGES, QUALITIES, MOVES, cleanShot, countOf, spread, moveShots, shotAt, secondsLeft } from './filmstudio/plan.js';
+import { saveFilm, listFilms, deleteFilm, openFilm, filmEntries, onFilmsChange, cleanName } from './composer/films.js';
+import { checkFilm, createFilmPlayer, frameName } from './render/film.js';
+import { zipFiles } from './composer/zip.js';
+import { ownFilmsIn } from './composer/sections.js';
+import { allSections } from './composer/pages.js';
+
+const $ = (id) => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+const forStory = /^[\w-]{1,24}$/.test(qs.get('for') || '') ? qs.get('for') : '';
+const MAX_MODEL = 60 * 1024 * 1024, HEAVY = 500000, SECONDS_PER_CHAPTER = 2.2;
+const DEFAULT_COLOR = { carpaint: '#a3141c', metal: '#e3e5e8', brushed: '#c9ccd0', gold: '#f2c27a', pearl: '#f3efe8', obsidian: '#0b0c0e', ceramic: '#f1eee7', rubber: '#1d1e20', fabric: '#3d4a63', iridescent: '#9aa1a8', satin: '#3d5a4c', clay: '#c47a5a' };
+
+const S = {
+  shape: 'cylinder', model: null, modelName: '', material: 'carpaint', color: '', lighting: 'softbox',
+  move: 'descend', shots: moveShots('descend', countOf(qs.get('chapters') || 5)), at: 0, t: 0, set: 'wide',
+  name: '', quality: 'standard', playing: false, job: null, made: null, note: null, error: '',
+};
+let mod = null, stage = null, ui = {}, raf = 0, drawRaf = 0, last = 0, watching = null, libUrls = [];
+
+const page = initControls({ onDir: () => build() });
+const W = (k, o = {}) => String((WORDS[k] || [k, k])[page.lang() === 'he' ? 1 : 0]).replace(/\{(\w+)\}/g, (_, x) => String(o[x] ?? ''));
+const mb = (b) => (b / 1048576).toFixed(b < 1048576 ? 2 : 1);
+const hasParts = () => !S.model && PARTS.includes(S.shape);
+const composerHref = (film) => {
+  const q = new URLSearchParams();
+  if (page.lang() === 'he') q.set('dir', 'rtl');
+  if (film && forStory) { q.set('film', film); q.set('for', forStory); }
+  const s = q.toString();
+  return `composer.html${s ? `?${s}` : ''}`;
+};
+
+// ------------------------------------------------------------------ small builders
+const field = (label, ctrl) => h('div', { class: 'fs-field' }, h('label', { for: ctrl.id }, label), ctrl);
+function select(id, options, value, onChange) {
+  const s = h('select', { id }, ...options.map(([v, text]) => h('option', { value: v }, text)));
+  s.value = String(value);
+  s.addEventListener('change', () => onChange(s.value));
+  return s;
+}
+function button(text, onClick, attrs = {}) {
+  const b = h('button', { type: 'button', class: 'fs-btn', ...attrs }, text);
+  b.addEventListener('click', onClick);
+  return b;
+}
+const group = (title, ...kids) => h('fieldset', { class: 'fs-group' }, h('legend', {}, title), ...kids);
+const say = (key, o) => { S.note = key ? [key, o] : null; page.report(key ? W(key, o) : ''); };
+
+// ------------------------------------------------------------------ the view
+const box = h('div', { class: 'fs-box', role: 'img' });
+function fit() {
+  if (!stage || S.job) return;
+  const r = box.getBoundingClientRect();
+  // The preview is drawn at most 960 px on its long side; CSS stretches it to the box.
+  const k = Math.min(1, (stage.software ? 640 : 960) / Math.max(r.width, r.height, 1));
+  if (r.width && r.height) stage.size(Math.max(1, Math.round(r.width * k)), Math.max(1, Math.round(r.height * k)));
+  draw();
+}
+function draw() {
+  if (!stage || S.job || drawRaf) return;
+  drawRaf = requestAnimationFrame(() => { drawRaf = 0; if (stage && !S.job) stage.show(shotAt(S.shots, S.t)); });
+}
+function seek(t) {
+  S.t = Math.min(S.shots.length - 1, Math.max(0, t));
+  S.at = Math.round(S.t);
+  syncView(); draw();
+}
+function tick(now) {
+  raf = 0;
+  if (!S.playing) return;
+  const end = S.shots.length - 1, next = S.t + (Math.min(100, now - last) / 1000) / SECONDS_PER_CHAPTER;
+  last = now;
+  if (next >= end) { seek(end); play(false); return; }
+  seek(next); raf = requestAnimationFrame(tick);
+}
+function play(on) {
+  S.playing = on; cancelAnimationFrame(raf); raf = 0;
+  if (on) { if (S.t >= S.shots.length - 1) S.t = 0; last = performance.now(); raf = requestAnimationFrame(tick); }
+  syncView();
+}
+async function applyLook() {
+  if (!stage) return null;
+  const info = await stage.setLook({ shape: S.shape, model: S.model, modelName: S.modelName, material: S.material, color: S.color, lighting: S.lighting });
+  draw();
+  return info;
+}
+
+async function takeModel(file) {
+  if (!file || !stage || S.job) return;
+  S.error = '';
+  const before = { model: S.model, modelName: S.modelName, material: S.material, color: S.color };
+  try {
+    if (file.size > MAX_MODEL) throw Object.assign(new Error('big'), { code: 'big' });
+    if (!/\.glb$/i.test(file.name)) throw Object.assign(new Error('bad'), { code: 'bad' });
+    const buf = await file.arrayBuffer();
+    mod.checkGlb(buf);
+    Object.assign(S, { model: buf, modelName: cleanName(file.name), material: '', color: '' });
+    const info = await applyLook();
+    if (!S.name) S.name = cleanName(file.name.replace(/\.glb$/i, ''));
+    if (S.move === 'apart') { S.move = 'descend'; S.shots = moveShots(S.move, S.shots.length); }
+    say('modelOk', { name: S.modelName, n: info ? info.triangles.toLocaleString('en') : '' });
+    S.heavy = !!info && info.triangles > HEAVY;
+  } catch (e) {
+    Object.assign(S, before);
+    S.error = { big: 'errBig', outside: 'errOutside', packed: 'errPacked' }[e && e.code] || 'errBad';
+  }
+  build('fs-source');
+}
+
+// Dragging the view turns the camera of the chapter shown.
+let drag = null;
+box.addEventListener('pointerdown', (e) => {
+  if (!stage || S.job || e.button !== 0) return;
+  play(false); seek(S.at);
+  drag = { x: e.clientX, y: e.clientY, ...S.shots[S.at] };
+  box.setPointerCapture(e.pointerId);
+});
+box.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  edit({ az: Math.round(drag.az - (e.clientX - drag.x) * 0.5), el: Math.round(drag.el + (e.clientY - drag.y) * 0.3) });
+});
+for (const ev of ['pointerup', 'pointercancel']) box.addEventListener(ev, () => { drag = null; });
+box.addEventListener('dragover', (e) => { e.preventDefault(); box.classList.add('is-drop'); });
+box.addEventListener('dragleave', () => box.classList.remove('is-drop'));
+box.addEventListener('drop', (e) => { e.preventDefault(); box.classList.remove('is-drop'); takeModel(e.dataTransfer && e.dataTransfer.files[0]); });
+
+function edit(change) {
+  play(false);
+  S.shots[S.at] = cleanShot({ ...S.shots[S.at], ...change });
+  S.t = S.at;
+  if (S.move !== 'custom') { S.move = 'custom'; ui.move.prepend(h('option', { value: 'custom' }, W('custom'))); ui.move.value = 'custom'; }
+  syncView(); draw();
+}
+
+// ------------------------------------------------------------------ rendering
+const span = (s) => (s < 90 ? W('sec', { n: Math.max(1, s) }) : W('min', { n: Math.round(s / 60) }));
+async function render() {
+  if (!stage || S.job) return;
+  play(false);
+  const name = cleanName(S.name) || W('nameDefault');
+  const q = window.filmStudio.quality || QUALITIES[S.quality];
+  const job = S.job = { ac: new AbortController(), done: 0, total: q.frames * 2, t0: performance.now(), url: '' };
+  S.made = null; S.error = '';
+  build('fs-stop'); say('started');
+  let result = null, problem = '';
+  try {
+    await applyLook();
+    result = await stage.bake(S.shots.map((s) => ({ ...s })), q, {
+      signal: job.ac.signal,
+      onFrame: (done, total, blob) => {
+        job.done = done; job.total = total;
+        if (done === 1 || done % 4 === 0 || done === total) {
+          const old = job.url; job.url = URL.createObjectURL(blob);
+          if (ui.shot) ui.shot.src = job.url;
+          if (old) URL.revokeObjectURL(old);
+        }
+        syncJob();
+      },
+    });
+  } catch (e) { problem = e && e.code === 'stopped' ? 'stopped' : 'errRender'; if (problem === 'errRender') console.error(e); }
+  if (result) {
+    job.saving = true; syncJob();
+    try {
+      const id = await saveFilm({ name, manifest: result.manifest, frames: result.frames });
+      S.made = { id, name, bytes: Object.values(result.frames).reduce((a, b) => a + b.size, 0) };
+    } catch { problem = 'errStore'; }
+  }
+  if (job.url) URL.revokeObjectURL(job.url);
+  S.job = null;
+  if (S.made) say('done', { name, mb: mb(S.made.bytes) }); else say(problem);
+  S.problem = problem === 'stopped' ? '' : problem;
+  build(S.made ? 'fs-use' : 'fs-start');
+}
+function syncJob() {
+  const j = S.job; if (!j || !ui.bar) return;
+  ui.bar.max = j.total || 1; ui.bar.value = j.done;
+  const left = j.done > 2 ? ` · ${W('left', { t: span(secondsLeft(performance.now() - j.t0, j.done, j.total)) })}` : '';
+  ui.jobText.textContent = j.saving ? W('saving') : W('progress', { done: j.done, total: j.total }) + left;
+  ui.stop.disabled = !!j.saving || j.ac.signal.aborted;
+}
+window.addEventListener('beforeunload', (e) => { if (S.job) { e.preventDefault(); e.returnValue = ''; } });
+
+// ------------------------------------------------------------------ the panel
+const shown = (k, v) => (k === 'az' || k === 'el' ? `${Math.round(v)}°` : k === 'explode' ? `${Math.round(v * 100)}%` : v.toFixed(2));
+function syncView() {
+  if (!ui.scrub) return;
+  ui.scrub.max = String(S.shots.length - 1); ui.scrub.value = String(S.t);
+  ui.scrub.setAttribute('aria-valuetext', W('chapter', { n: S.at + 1 }));
+  ui.play.textContent = W(S.playing ? 'pause' : 'play');
+  ui.tabs.forEach((b, i) => b.setAttribute('aria-pressed', String(i === S.at)));
+  ui.legend.textContent = W('chapter', { n: S.at + 1 });
+  for (const [k, { input, out }] of Object.entries(ui.sliders)) {
+    const v = S.shots[S.at][k];
+    if (Number(input.value) !== v) input.value = String(v);
+    out.textContent = shown(k, v); input.setAttribute('aria-valuetext', shown(k, v));
+  }
+}
+
+function productGroup() {
+  const file = h('input', { id: 'fs-file', type: 'file', accept: '.glb,model/gltf-binary', class: 'fs-sr', 'aria-describedby': 'fs-file-note' });
+  file.addEventListener('change', () => { const f = file.files[0]; file.value = ''; takeModel(f); });
+  const sources = [...(S.model ? [['model', W('ownModel', { name: S.modelName })]] : []), ...SHAPES.map((s) => [s, W(`s_${s}`)])];
+  const source = select('fs-source', sources, S.model ? 'model' : S.shape, (v) => {
+    if (v === 'model') return;
+    Object.assign(S, { shape: v, model: null, modelName: '', heavy: false, error: '' });
+    if (!S.material) S.material = 'carpaint';
+    if (S.move === 'apart' && !hasParts()) { S.move = 'descend'; S.shots = moveShots(S.move, S.shots.length); }
+    applyLook(); build('fs-source');
+  });
+  const mats = [...(S.model ? [['', W('own')]] : []), ...MATERIALS.map((m) => [m, W(`m_${m}`)])];
+  const material = select('fs-material', mats, S.material, (v) => { S.material = v; S.color = ''; applyLook(); build('fs-material'); });
+  const kids = [field(W('source'), source),
+    h('div', { class: 'fs-file' }, file, h('label', { for: 'fs-file', class: 'fs-btn' }, W('choose')), h('small', { id: 'fs-file-note' }, W('drop')))];
+  if (S.error) kids.push(h('p', { class: 'fs-error', role: 'alert', id: 'fs-error' }, W(S.error)));
+  if (S.heavy) kids.push(h('p', { class: 'fs-muted' }, W('heavy')));
+  kids.push(field(W('material'), material));
+  if (S.material) {
+    const color = h('input', { id: 'fs-color', type: 'color', value: S.color || DEFAULT_COLOR[S.material] });
+    const reset = button(W('colorReset'), () => { S.color = ''; color.value = DEFAULT_COLOR[S.material]; reset.hidden = true; color.focus(); applyLook(); }, { id: 'fs-color-reset', hidden: !S.color });
+    color.addEventListener('input', () => { S.color = color.value; reset.hidden = false; applyLook(); });
+    kids.push(h('div', { class: 'fs-field' }, h('label', { for: 'fs-color' }, W('color')), h('div', { class: 'fs-row' }, color, reset)));
+  }
+  kids.push(field(W('lighting'), select('fs-light', LIGHTINGS.map((l) => [l, W(`l_${l}`)]), S.lighting, (v) => { S.lighting = v; applyLook(); })));
+  const g = group(W('product'), ...kids); g.classList.add('fs-pairs'); return g;
+}
+
+function cameraGroup() {
+  const moves = [...(S.move === 'custom' ? [['custom', W('custom')]] : []), ...Object.keys(MOVES).filter((m) => m !== 'apart' || hasParts()).map((m) => [m, W(m)])];
+  ui.move = select('fs-move', moves, S.move, (v) => { if (v === 'custom') return; S.move = v; S.shots = moveShots(v, S.shots.length); play(false); S.t = S.at = 0; build('fs-move'); });
+  const counts = Array.from({ length: MAX_CHAPTERS - MIN_CHAPTERS + 1 }, (_, i) => [i + MIN_CHAPTERS, String(i + MIN_CHAPTERS)]);
+  const count = select('fs-count', counts, S.shots.length, (v) => {
+    S.shots = S.move === 'custom' ? spread(S.shots, v) : moveShots(S.move, v);
+    play(false); S.t = S.at = Math.min(S.at, S.shots.length - 1); build('fs-count');
+  });
+  ui.tabs = S.shots.map((_, i) => button(String(i + 1), () => { play(false); seek(i); }, { class: 'fs-tab', 'aria-label': W('chapter', { n: i + 1 }) }));
+  ui.sliders = {};
+  ui.legend = h('legend', {});
+  const sliders = h('fieldset', { class: 'fs-sliders' }, ui.legend);
+  for (const [k, [lo, hi, step]] of Object.entries(RANGES)) {
+    if (k === 'explode' && !hasParts()) continue;
+    const input = h('input', { id: `fs-${k}`, type: 'range', min: String(lo), max: String(hi), step: String(step) });
+    const out = h('output', { for: input.id, dir: 'ltr' });
+    input.addEventListener('input', () => edit({ [k]: Number(input.value) }));
+    ui.sliders[k] = { input, out };
+    sliders.append(h('div', { class: 'fs-slider' }, h('label', { for: input.id }, W(k)), out, input));
+  }
+  return group(W('camera'), h('div', { class: 'fs-split' }, field(W('move'), ui.move), field(W('chapters'), count)),
+    h('div', { class: 'fs-tabs', role: 'group', 'aria-label': W('chapterList') }, ...ui.tabs), sliders, h('p', { class: 'fs-muted' }, W('drag')));
+}
+
+function renderGroup() {
+  const name = h('input', { id: 'fs-name', type: 'text', maxlength: '60', dir: 'auto', placeholder: W('nameDefault'), value: S.name });
+  name.addEventListener('input', () => { S.name = name.value; });
+  const q = select('fs-quality', Object.keys(QUALITIES).map((k) => [k, W(k)]), S.quality, (v) => { S.quality = v; });
+  const g = group(W('render'), field(W('name'), name), field(W('quality'), q));
+  if (stage && stage.software) g.append(h('p', { class: 'fs-muted' }, W('slow')));
+  g.append(button(W('start'), () => { S.problem = ''; render(); }, { id: 'fs-start', class: 'fs-btn fs-btn--main', disabled: !stage }));
+  if (S.problem) g.append(h('p', { class: 'fs-error', role: 'alert' }, W(S.problem)));
+  return g;
+}
+
+function stagePanel() {
+  box.dataset.set = S.set; box.setAttribute('aria-label', W('view'));
+  const frame = h('div', { class: 'fs-frame', 'data-set': S.set }, box, h('span', { class: 'fs-words', 'aria-hidden': 'true' }, W('words')));
+  if (S.job) {
+    frame.dataset.set = 'job';
+    ui.shot = h('img', { class: 'fs-shot', alt: '', ...(S.job.url ? { src: S.job.url } : {}) });
+    frame.replaceChildren(ui.shot);
+    ui.bar = h('progress', { id: 'fs-bar', 'aria-labelledby': 'fs-job' });
+    ui.jobText = h('p', { id: 'fs-job' });
+    ui.stop = button(W('stop'), () => { S.job.ac.abort(); syncJob(); }, { id: 'fs-stop' });
+    return h('div', { class: 'fs-stage' }, frame, h('div', { class: 'fs-job' }, ui.jobText, ui.bar, h('div', { class: 'fs-row' }, ui.stop, h('small', {}, W('keepOpen')))));
+  }
+  const sets = ['wide', 'tall'].map((k) => button(W(k), () => { S.set = k; build(`fs-set-${k}`); }, { id: `fs-set-${k}`, 'aria-pressed': String(S.set === k) }));
+  ui.play = button(W('play'), () => play(!S.playing), { id: 'fs-play' });
+  ui.scrub = h('input', { id: 'fs-scrub', type: 'range', min: '0', step: '0.01', 'aria-label': W('position') });
+  ui.scrub.addEventListener('input', () => { const v = Number(ui.scrub.value); play(false); seek(v); });
+  const panel = h('div', { class: 'fs-stage' }, h('div', { class: 'fs-row', role: 'group', 'aria-label': W('shapeOf') }, ...sets), frame, h('div', { class: 'fs-transport' }, ui.play, ui.scrub));
+  if (S.made) {
+    panel.prepend(h('div', { class: 'fs-made', id: 'fs-made' }, h('b', { dir: 'auto' }, W('done', { name: S.made.name, mb: mb(S.made.bytes) })),
+      forStory ? '' : h('p', {}, W('howTo')), h('a', { id: 'fs-use', class: 'fs-btn fs-btn--main', href: composerHref(S.made.id) }, W(forStory ? 'use' : 'toComposer'))));
+  }
+  return panel;
+}
+
+function build(focusId) {
+  document.title = W('title');
+  $('fs-h1').textContent = W('h1'); $('fs-intro').textContent = W('intro');
+  $('fs-lib-h').textContent = W('library'); $('fs-kept').textContent = W('kept');
+  const ctx = $('fs-for');
+  ctx.hidden = !forStory;
+  if (forStory) ctx.replaceChildren(W('forStory', { n: countOf(qs.get('chapters') || 5) }), ' ', h('a', { href: composerHref() }, W('back')));
+  for (const a of document.querySelectorAll('header nav a')) a.href = a.getAttribute('href').split('?')[0] + (page.lang() === 'he' ? '?dir=rtl' : '');
+  page.report(S.note ? W(...S.note) : '');
+  const app = $('fs-app');
+  ui = {};
+  if (S.failed) app.replaceChildren(h('p', { class: 'fs-error', role: 'alert', id: 'fs-nogl' }, W('noGl')));
+  else if (!stage) app.replaceChildren(h('p', { class: 'fs-muted', role: 'status' }, W('loading')));
+  else {
+    const side = h('div', { class: 'fs-side' }, productGroup(), cameraGroup(), renderGroup());
+    if (S.job) side.querySelectorAll('fieldset').forEach((f) => { f.disabled = true; });
+    app.replaceChildren(stagePanel(), side);
+    syncView(); syncJob(); fit();
+  }
+  library();
+  if (focusId && $(focusId)) $(focusId).focus();
+}
+
+// ------------------------------------------------------------------ the films kept here
+function usedFilms() {
+  try { const s = JSON.parse(localStorage.getItem('studio-composer:v1') || 'null'); return new Set(s && Array.isArray(s.sections) ? ownFilmsIn(allSections(s)) : []); } catch { return new Set(); }
+}
+function unwatch() { if (watching) { watching.stop(); watching = null; } }
+function watch(rec, host) {
+  unwatch();
+  const held = openFilm(rec), film = { ...checkFilm(held.manifest), url: held.url };
+  const view = h('div', { class: 'fs-watch' });
+  const range = h('input', { type: 'range', min: '0', max: String(film.frames - 1), value: '0', 'aria-label': W('position') });
+  host.append(view, range);
+  const player = createFilmPlayer(view, film);
+  let r = 0; const t0 = performance.now();
+  const run = (now) => {
+    const f = Math.min(film.frames - 1, Math.round(((now - t0) / 6000) * (film.frames - 1)));
+    range.value = String(f); player.seek(f);
+    r = f < film.frames - 1 ? requestAnimationFrame(run) : 0;
+  };
+  range.addEventListener('input', () => { cancelAnimationFrame(r); player.seek(Number(range.value)); });
+  if (!motion.reduced) r = requestAnimationFrame(run);
+  watching = { id: rec.id, stop: () => { cancelAnimationFrame(r); player.dispose(); held.drop(); host.replaceChildren(); host.dispatchEvent(new Event('fs-closed')); } };
+}
+async function download(rec) {
+  const dir = `assets/films/${rec.id}/`;
+  const data = zipFiles((await filmEntries(rec)).map((e) => ({ name: e.name.slice(dir.length), data: e.data })));
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/zip' }));
+  const a = h('a', { href: url, download: `${rec.id}.zip`, hidden: true });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+let libTurn = 0;
+async function library() {
+  const turn = ++libTurn, films = await listFilms();
+  if (turn !== libTurn) return;
+  unwatch(); libUrls.forEach((u) => URL.revokeObjectURL(u)); libUrls = [];
+  const list = $('fs-lib'), used = usedFilms();
+  if (!films.length) { list.replaceChildren(h('li', { class: 'fs-muted', id: 'fs-none' }, W('none'))); return; }
+  list.replaceChildren(...films.map((rec) => {
+    const film = checkFilm(rec.manifest), set = film.sets.wide ? 'wide' : 'tall', name = rec.name || W('untitled');
+    const thumb = URL.createObjectURL(rec.frames[frameName(film, set, film.chapters[0])]); libUrls.push(thumb);
+    const host = h('div', { class: 'fs-host' });
+    const named = (k) => ({ 'aria-label': `${W(k)}: ${name}`, 'data-act': k });
+    const see = button(W('watch'), () => {
+      if (watching && watching.id === rec.id) { unwatch(); return; }
+      watch(rec, host); see.textContent = W('close'); see.setAttribute('aria-expanded', 'true');
+    }, { ...named('watch'), 'aria-expanded': 'false' });
+    see.removeAttribute('aria-label'); see.setAttribute('aria-describedby', `n-${rec.id}`);
+    host.addEventListener('fs-closed', () => { see.textContent = W('watch'); see.setAttribute('aria-expanded', 'false'); });
+    const del = button(W('del'), async () => {
+      if (!confirm(W(used.has(rec.id) ? 'sureUsed' : 'sure', { name }))) return;
+      if (S.made && S.made.id === rec.id) { S.made = null; const m = $('fs-made'); if (m) m.remove(); }
+      await deleteFilm(rec.id); say('deleted', { name }); await library(); $('fs-lib-h').focus();
+    }, named('del'));
+    return h('li', { class: 'fs-film', 'data-film-id': rec.id },
+      h('img', { src: thumb, alt: '', width: String(film.sets[set].w), height: String(film.sets[set].h) }),
+      h('div', { class: 'fs-film__text' }, h('b', { id: `n-${rec.id}`, dir: 'auto' }, name),
+        h('span', { class: 'fs-muted' }, W('facts', { frames: film.frames, chapters: film.chapters.length, mb: mb(rec.bytes) })),
+        used.has(rec.id) ? h('span', { class: 'fs-used' }, W('inUse')) : ''),
+      h('div', { class: 'fs-row' }, see,
+        forStory ? h('a', { class: 'fs-btn', href: composerHref(rec.id), 'data-act': 'use', 'aria-label': `${W('use')}: ${name}` }, W('use')) : '',
+        button(W('download'), () => download(rec), named('download')), del),
+      host);
+  }));
+}
+onFilmsChange(() => library());
+
+// ------------------------------------------------------------------ start
+// `quality` lets the tests render a handful of small frames.
+window.filmStudio = { state: S, quality: null };
+build();
+if (typeof ResizeObserver === 'function') new ResizeObserver(() => fit()).observe(box);
+import('./filmstudio/bake.js').then(async (m) => {
+  mod = m;
+  stage = m.openStage(box);
+  if (stage.software) S.quality = 'draft';
+  await applyLook();
+}).catch((e) => { console.warn('film studio:', e && e.message); if (stage) stage.dispose(); stage = null; S.failed = true; })
+  .finally(() => { build(); document.documentElement.dataset.ready = 'true'; });
