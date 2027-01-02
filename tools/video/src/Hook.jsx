@@ -74,7 +74,7 @@ export const Hook = ({ props, g, scene, toPhone, handoff = null }) => {
     const s = lerp(1, cap.fit.size / fit.size, e), dy = lerp(0, cap.headingTop - box.y, e);
     words = { opacity: interpolate(e, [0.35, 0.85], [1, 0], CLAMP), transform: `translateY(${dy.toFixed(1)}px) scale(${s.toFixed(4)})` };
     const appear = interpolate(e, [0.3, 0.95], [0, 1], CLAMP);
-    caption = appear > 0 ? <Caption props={props} box={g.words} text={handoff.text} index={handoff.stop} count={handoff.count} appear={appear} center={g.wide} /> : null;
+    caption = appear > 0 ? <Caption props={props} box={g.words} text={handoff.text} index={handoff.stop} count={handoff.count} tag={handoff.tag} appear={appear} center={g.wide} /> : null;
   }
   return (
     <>

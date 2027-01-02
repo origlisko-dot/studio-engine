@@ -11,6 +11,7 @@ import { ON_DEVICE, scenes, wordsOf } from './timeline.js';
 import { Device } from './Device.jsx';
 import { Tour } from './Tour.jsx';
 import { Product } from './Product.jsx';
+import { Reel } from './Reel.jsx';
 
 export const Promo = (props) => {
   useFonts(props.look && props.look.fonts);
@@ -25,6 +26,15 @@ export const Promo = (props) => {
   const p = { ...props, scale: Math.min(W, H) / 1080 };
   const g = geometry(p.format, p.dir, { sample: p.sample });
   const list = scenes(p).scenes;
+  if (p.reel) {
+    return (
+      <AbsoluteFill data-promo-root style={{ overflow: 'hidden' }}>
+        <Reel props={p} g={g} list={list} />
+        {p.sample ? <SampleTag props={p} /> : null}
+        <SafeCheck format={p.format} />
+      </AbsoluteFill>
+    );
+  }
   const phoneTour = !p.product && !!(p.tour && (p.tour.device === 'phone' || ON_DEVICE.includes(p.tour.device)));
   // The tour's first words, when they are the opening's own line: the opening hands its line over to them.
   const first = phoneTour && p.hook && p.tour.words[0];

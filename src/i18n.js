@@ -5,7 +5,7 @@ export const LANGS = { ltr: 'en', rtl: 'he' };
 
 const ui = {
   en: {
-    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.27', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
+    'cx.title': 'FORM / Page composer', 'cx.tag': 'Page composer · v0.28', 'cx.panel': 'Composer', 'cx.site': 'Site', 'cx.lang': 'Page language', 'cx.theme': 'Theme', 'cx.dark': 'Dark', 'cx.light': 'Light', 'cx.accent': 'Accent',
     'cx.sections': 'Sections', 'cx.addType': 'Section type', 'cx.add': 'Add section', 'cx.export': 'Export site (.zip)', 'cx.json': 'Download site.json', 'cx.reset': 'Apply template', 'cx.template': 'Template', 'cx.tplDemo': 'Product page (demo)', 'cx.tplLaunch': 'Dark launch', 'cx.tplLocal': 'Local business (5 pages, Hebrew first)', 'cx.undo': 'Undo', 'cx.redo': 'Redo', 'cx.history': 'History', 'cx.undone': 'Undone', 'cx.redone': 'Redone', 'cx.share': 'Copy share link', 'cx.shareLabel': 'Share link (the whole page is inside the link; nothing is uploaded)', 'cx.shareCopied': 'Share link copied', 'cx.shareReady': 'Share link ready (copy it from the field)', 'cx.shareLoaded': 'Page loaded from a share link', 'cx.shareBad': 'The share link could not be read; your saved page was kept', 'cx.shareLong': 'The link is long; some apps may cut it',
     'cx.exportNote': 'The ZIP is a static folder: unzip it and serve it with any static server (python3 -m http.server). Nothing is uploaded or deployed.',
     'cx.preview': 'Live preview', 'cx.width': 'Preview width', 'cx.desktop': 'Desktop', 'cx.mobile': 'Mobile', 'cx.up': 'Move up', 'cx.down': 'Move down', 'cx.remove': 'Remove',
@@ -64,7 +64,7 @@ const ui = {
     'cx.filmOwn': '{name} (film studio)', 'cx.filmUntitled': 'Untitled film', 'cx.filmGone': 'A film that is not in this browser',
     'cx.filmOwnHint': 'A film made in the film studio; the scroll plays it. It loads only when the section comes near, its chapter pictures first.',
     'cx.filmGoneHint': 'This film is not in this browser. Open the project file that holds it, or choose something else. An export made now uses the live 3D view.',
-    'cx.filmMake': 'Make a film in the film studio', 'cx.filmEdit': 'Edit this film', 'cx.films': 'Films', 'cx.filmsLost': 'Films not found',
+    'cx.filmMake': 'Make a film in the film studio', 'cx.filmEdit': 'Edit this film', 'cx.films': 'Films', 'cx.filmsLost': 'Films not found', 'cx.models': '3D models', 'cx.modelsLost': '3D models not found',
     'cx.imgChoose': 'Choose an image…', 'cx.imgReplace': 'Replace the image…', 'cx.imgOwn': 'Choose one for this page…', 'cx.imgHint': 'JPEG, PNG or WebP. It is resized and kept in this browser only, so keep your original.',
     'cx.imgRemove': 'Remove image', 'cx.imgRemoved': 'Image removed', 'cx.imgWorking': 'Preparing the image…', 'cx.imgAdded': 'Image added', 'cx.imgBad': 'The browser cannot read this file as an image. Try a JPEG, PNG or WebP file.',
     'cx.imgBig': 'This file is larger than 40 MB. Choose a smaller photo.', 'cx.imgStore': 'The browser could not keep the image on this device (private browsing, or no space left).', 'cx.imgMissingHere': 'This image is not on this device. Open the project file that has it, or choose it again.', 'cx.imgInherited': 'From the English page',
@@ -75,7 +75,7 @@ const ui = {
     'cx.focusViews': 'What visitors see, about:', 'cx.focusPhone': 'Phone', 'cx.focusWide': 'Computer', 'cx.focusGallery': 'In the gallery',
     'cx.focusCover': 'The dark box is about where the words sit. They keep away from the point: on a computer they go to the other side when it is near an edge, and to the top when it is low.',
     'cx.stored': 'Photos in this browser', 'cx.storedList': 'Photos not in use', 'cx.storedUsed': 'In use', 'cx.storedSpare': 'not in use', 'cx.storedNone': 'Every photo here is in use.', 'cx.storedMore': '…and {n} more',
-    'cx.storedNote': 'The photos you choose are kept in this browser. A photo stays after it leaves the site, so Undo can bring it back. Here you can remove the photos that nothing uses: not the site, not a step of Undo or Redo, and not another open tab of the composer.',
+    'cx.storedNote': 'The photos you choose are kept in this browser. A photo stays after it leaves the site, so Undo can bring it back. Here you can remove the photos that nothing uses: none of your sites, not a step of Undo or Redo, and not another open tab of the composer.',
     'cx.storedRemove': 'Remove the photos not in use ({n})…', 'cx.storedFailed': 'The browser could not remove the photos.', 'cx.storedRemoved': 'Removed {n} photos not in use ({size})',
     'cx.storedConfirm': 'Remove {n} photos from this browser? The site does not use them, and Undo cannot bring them back. A share link made earlier that uses them will open here without them. A project file keeps its own copies of the photos in it.',
     'cx.storedBusy': 'A project file is opening, here or in another tab, so no photo was removed. Try again once it has opened.',
@@ -180,7 +180,7 @@ const ui = {
     'cl.linkThere': 'This link opens on the site itself, not in this review.',
   },
   he: {
-    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.27', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
+    'cx.title': 'FORM / בונה עמודים', 'cx.tag': 'בונה עמודים · גרסה 0.28', 'cx.panel': 'בונה עמודים', 'cx.site': 'אתר', 'cx.lang': 'שפת העמוד', 'cx.theme': 'ערכת צבע', 'cx.dark': 'כהה', 'cx.light': 'בהירה', 'cx.accent': 'צבע הדגשה',
     'cx.sections': 'מקטעים', 'cx.addType': 'סוג מקטע', 'cx.add': 'הוספת מקטע', 'cx.export': 'ייצוא אתר (zip)', 'cx.json': 'הורדת site.json', 'cx.reset': 'החלת תבנית', 'cx.template': 'תבנית', 'cx.tplDemo': 'עמוד מוצר (הדגמה)', 'cx.tplLaunch': 'השקה כהה', 'cx.tplLocal': 'עסק מקומי (5 עמודים, בעברית)', 'cx.undo': 'ביטול פעולה', 'cx.redo': 'חזרה על פעולה', 'cx.history': 'היסטוריה', 'cx.undone': 'הפעולה בוטלה', 'cx.redone': 'הפעולה שוחזרה', 'cx.share': 'העתקת קישור לשיתוף', 'cx.shareLabel': 'קישור לשיתוף (כל העמוד נמצא בתוך הקישור; שום דבר לא מועלה)', 'cx.shareCopied': 'הקישור הועתק', 'cx.shareReady': 'הקישור מוכן (אפשר להעתיק מהשדה)', 'cx.shareLoaded': 'העמוד נטען מקישור שיתוף', 'cx.shareBad': 'לא ניתן לקרוא את קישור השיתוף; העמוד השמור נשאר', 'cx.shareLong': 'הקישור ארוך; אפליקציות מסוימות עלולות לקצר אותו',
     'cx.exportNote': 'קובץ ה-ZIP הוא תיקייה סטטית: חלצו אותה והריצו עם כל שרת סטטי (python3 -m http.server). שום דבר לא מועלה או נפרס.',
     'cx.preview': 'תצוגה חיה', 'cx.width': 'רוחב תצוגה', 'cx.desktop': 'מחשב', 'cx.mobile': 'נייד', 'cx.up': 'הזזה למעלה', 'cx.down': 'הזזה למטה', 'cx.remove': 'הסרה',
@@ -239,7 +239,7 @@ const ui = {
     'cx.filmOwn': '{name} (סטודיו סרטים)', 'cx.filmUntitled': 'סרט ללא שם', 'cx.filmGone': 'סרט שלא נמצא בדפדפן הזה',
     'cx.filmOwnHint': 'סרט שנוצר בסטודיו הסרטים; הגלילה מנגנת אותו. הוא נטען רק כשהמקטע מתקרב, ותמונות הפרקים קודם.',
     'cx.filmGoneHint': 'הסרט הזה לא נמצא בדפדפן הזה. פתחו את קובץ הפרויקט שמכיל אותו, או בחרו אפשרות אחרת. ייצוא עכשיו ישתמש בתצוגת התלת-ממד החיה.',
-    'cx.filmMake': 'יצירת סרט בסטודיו הסרטים', 'cx.filmEdit': 'עריכת הסרט הזה', 'cx.films': 'סרטים', 'cx.filmsLost': 'סרטים שלא נמצאו',
+    'cx.filmMake': 'יצירת סרט בסטודיו הסרטים', 'cx.filmEdit': 'עריכת הסרט הזה', 'cx.films': 'סרטים', 'cx.filmsLost': 'סרטים שלא נמצאו', 'cx.models': 'מודלי תלת-ממד', 'cx.modelsLost': 'מודלי תלת-ממד שלא נמצאו',
     'cx.imgChoose': 'בחירת תמונה…', 'cx.imgReplace': 'החלפת התמונה…', 'cx.imgOwn': 'בחירת תמונה לעמוד הזה…', 'cx.imgHint': 'JPEG,\u200f PNG או WebP. התמונה מוקטנת ונשמרת רק בדפדפן הזה, אז שמרו את המקור.',
     'cx.imgRemove': 'הסרת התמונה', 'cx.imgRemoved': 'התמונה הוסרה', 'cx.imgWorking': 'מכינים את התמונה…', 'cx.imgAdded': 'התמונה נוספה', 'cx.imgBad': 'הדפדפן לא מצליח לקרוא את הקובץ כתמונה. נסו קובץ JPEG,\u200f PNG או WebP.',
     'cx.imgBig': 'הקובץ גדול מ-40MB. בחרו תמונה קטנה יותר.', 'cx.imgStore': 'הדפדפן לא הצליח לשמור את התמונה במכשיר הזה (גלישה בסתר, או שאין מקום).', 'cx.imgMissingHere': 'התמונה לא נמצאת במכשיר הזה. פתחו את קובץ הפרויקט שבו היא נמצאת, או בחרו אותה שוב.', 'cx.imgInherited': 'מהעמוד באנגלית',
@@ -250,7 +250,7 @@ const ui = {
     'cx.focusViews': 'מה המבקרים רואים, בערך:', 'cx.focusPhone': 'טלפון', 'cx.focusWide': 'מחשב', 'cx.focusGallery': 'בגלריה',
     'cx.focusCover': 'המלבן הכהה מראה בערך איפה יושב הטקסט. הוא מתרחק מהנקודה: במחשב הוא עובר לצד השני כשהנקודה קרובה לקצה, ולמעלה כשהנקודה נמוכה.',
     'cx.stored': 'תמונות בדפדפן הזה', 'cx.storedList': 'תמונות שלא בשימוש', 'cx.storedUsed': 'בשימוש', 'cx.storedSpare': 'לא בשימוש', 'cx.storedNone': 'כל התמונות כאן בשימוש.', 'cx.storedMore': '…ועוד {n}',
-    'cx.storedNote': 'התמונות שבוחרים נשמרות בדפדפן הזה. תמונה נשארת גם אחרי שהיא יוצאת מהאתר, כדי ש"ביטול פעולה" יוכל להחזיר אותה. כאן אפשר להסיר את התמונות שאף אחד לא משתמש בהן: לא האתר, לא שלב של ביטול או חזרה, ולא לשונית אחרת של הבונה שפתוחה עכשיו.',
+    'cx.storedNote': 'התמונות שבוחרים נשמרות בדפדפן הזה. תמונה נשארת גם אחרי שהיא יוצאת מהאתר, כדי ש"ביטול פעולה" יוכל להחזיר אותה. כאן אפשר להסיר את התמונות שאף אחד לא משתמש בהן: אף אחד מהאתרים שלכם, לא שלב של ביטול או חזרה, ולא לשונית אחרת של הבונה שפתוחה עכשיו.',
     'cx.storedRemove': 'הסרת התמונות שלא בשימוש ({n})…', 'cx.storedFailed': 'הדפדפן לא הצליח להסיר את התמונות.', 'cx.storedRemoved': 'הוסרו {n} תמונות שלא היו בשימוש ({size})',
     'cx.storedConfirm': 'להסיר {n} תמונות מהדפדפן הזה? האתר לא משתמש בהן, ו"ביטול פעולה" לא יחזיר אותן. קישור שיתוף שנוצר קודם ומשתמש בהן ייפתח כאן בלעדיהן. קובץ פרויקט שומר עותקים משלו של התמונות שבו.',
     'cx.storedBusy': 'קובץ פרויקט נפתח עכשיו, כאן או בלשונית אחרת, ולכן לא הוסרה אף תמונה. נסו שוב אחרי שהוא ייפתח.',

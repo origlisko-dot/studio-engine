@@ -77,7 +77,9 @@ async function hashFolder(dir, hash) {
  * below `workRoot`, and a fingerprint of everything read (so photographs of an older export are not reused).
  * @returns {Promise<{dir:string, site:Object, name:string, work:string, hash:string}>}
  */
-export async function openSite(input, workRoot) {
+export async function openSite(input, workRoot, taken = null) {
+  // `taken`: names other sites of the same run already have (D-078); a second of one name gets its own folder.
+  const free = (n) => { if (!taken) return n; let m = n; for (let i = 2; taken.has(m.toLowerCase()); i++) m = `${n}-${i}`; taken.add(m.toLowerCase()); return m; };
   const st = await stat(input).catch(() => null);
   if (!st) throw new Error(`Not found: ${input}`);
   const notSite = () => new Error('This is not a site exported by the composer: its site.json is missing or cannot be read.');
@@ -87,7 +89,7 @@ export async function openSite(input, workRoot) {
   if (st.isDirectory()) {
     dir = resolve(input);
     site = parse(await readFile(join(dir, 'site.json')).catch(() => { throw notSite(); }));
-    name = nameOf(input, siteTitle(site));
+    name = free(nameOf(input, siteTitle(site)));
     work = join(workRoot, name);
     await hashFolder(dir, hash);
   } else {
@@ -103,7 +105,7 @@ export async function openSite(input, workRoot) {
     const json = entries.find((e) => entryPath(e.name, top) === 'site.json');
     if (!json) throw notSite();
     site = parse(await json.read(MAX_FILE));
-    name = nameOf(input, siteTitle(site));
+    name = free(nameOf(input, siteTitle(site)));
     work = join(workRoot, name);
     dir = join(work, 'site');
     await rm(dir, { recursive: true, force: true });

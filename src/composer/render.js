@@ -1,6 +1,6 @@
 // Renders a composed site (from the composer or an exported site.json) into a root element.
 // Each section mounts its component lazily; destroy() releases every component.
-import { SECTION_TYPES, configOptions, LINK_RE, isHero, isDeviceType, phoneChoices, phoneScreens } from './sections.js';
+import { SECTION_TYPES, finishOptions, modelOf, LINK_RE, isHero, isDeviceType, phoneChoices, phoneScreens } from './sections.js';
 import { phoneSection } from './phone.js';
 import { accentVars, bandVars } from './color.js';
 import { styleOf, STYLE_BG } from './styles.js';
@@ -35,7 +35,7 @@ export const PAGE_UI = {
     privacyLink: 'Privacy policy', intro: 'New inquiry from the website', hp: 'Leave this field empty', notSet: 'This form is not set up yet: add a WhatsApp number, an email address or a form service address.',
     previewOpen: 'Preview only. In the exported site this opens', previewPost: 'Preview only. In the exported site the details are sent to',
     reviewOpen: 'In this review the form does not send. On the site it opens', reviewPost: 'In this review the form does not send. On the site the details go to', photo: 'Photo',
-    cfgLegend: 'Choose a finish', cfgChosen: 'Selected', cfgAsk: 'Ask about this one on WhatsApp', cfgText: 'Hello, I would like details about {product}: {option}.',
+    model: '3D model', cfgLegend: 'Choose a finish', cfgChosen: 'Selected', cfgAsk: 'Ask about this one on WhatsApp', cfgText: 'Hello, I would like details about {product}: {option}.',
     imgEmpty: 'Choose an image for this section in the editor.', imgMissing: 'This image is not on this device (it came in a shared link, or in a file without photos). Open the project file that has it, or choose it again.', viewPhoto: 'View full photo' },
   he: { skip: 'דילוג לתוכן העיקרי', statement: 'הצהרת נגישות', updated: 'עודכן לאחרונה:', adjustments: 'התאמות הנגישות באתר', limitations: 'מגבלות ידועות', arrangements: 'הסדרי נגישות במקום', contact: 'פנייה בנושא נגישות', phone: 'טלפון:', email: 'דוא״ל:', coordinator: 'רכז/ת נגישות:', view3d: 'תצוגה בתלת-ממד',
     whatsapp: 'וואטסאפ', call: 'חיוג', mail: 'דוא״ל', address: 'כתובת', directions: 'ניווט:', hours: 'שעות פתיחה', nav: 'עמודי האתר',
@@ -45,7 +45,7 @@ export const PAGE_UI = {
     privacyLink: 'מדיניות פרטיות', intro: 'פנייה חדשה מהאתר', hp: 'נא להשאיר שדה זה ריק', notSet: 'הטופס עדיין לא מוגדר: הוסיפו מספר וואטסאפ, כתובת דוא״ל או כתובת של שירות טפסים.',
     previewOpen: 'תצוגה מקדימה בלבד. באתר המיוצא זה פותח את', previewPost: 'תצוגה מקדימה בלבד. באתר המיוצא הפרטים נשלחים אל',
     reviewOpen: 'בתצוגה הזו הטופס לא נשלח. באתר עצמו הוא פותח את', reviewPost: 'בתצוגה הזו הטופס לא נשלח. באתר עצמו הפרטים נשלחים אל', photo: 'תמונה',
-    cfgLegend: 'בחרו גימור', cfgChosen: 'נבחר', cfgAsk: 'שאלו עליו בוואטסאפ', cfgText: 'שלום, אשמח לפרטים על {product}: {option}.',
+    model: 'מודל תלת-ממד', cfgLegend: 'בחרו גימור', cfgChosen: 'נבחר', cfgAsk: 'שאלו עליו בוואטסאפ', cfgText: 'שלום, אשמח לפרטים על {product}: {option}.',
     imgEmpty: 'בחרו תמונה למקטע הזה בעורך.', imgMissing: 'התמונה הזו לא נמצאת במכשיר הזה (היא הגיעה בקישור שיתוף, או בקובץ בלי תמונות). פתחו את קובץ הפרויקט שבו היא נמצאת, או בחרו אותה שוב.', viewPhoto: 'הצגת תמונה מלאה' },
 };
 export const STATEMENT_ID = 'accessibility';
@@ -548,7 +548,7 @@ export function renderSection(sec, lang, opts = {}) {
       // announced, and goes into the WhatsApp message. Without JavaScript: the list and the first option.
       if (!el.id) el.id = 'configure';
       const hd = head(); if (hd) inner.append(hd);
-      const options = configOptions(c);
+      const options = finishOptions(c, sec.params, lang), own = !!modelOf(sec);
       const product = txt(c.product).trim() || txt(c.heading).trim() || '3D';
       const wa = waNumber(c.whatsapp);
       const baseMaterial = (sec.params && sec.params.material) || undefined;
@@ -560,7 +560,7 @@ export function renderSection(sec, lang, opts = {}) {
       options.forEach((o, i) => {
         const id = `${group}-${i}`;
         fs.append(h('div', { class: 'cx-config__opt' }, h('input', { type: 'radio', name: group, id, value: String(i), checked: i === 0 }),
-          h('label', { for: id }, h('span', { class: 'cx-config__swatch', 'aria-hidden': 'true', style: o.color ? `background:${o.color}` : false }), o.label)));
+          h('label', { for: id }, h('span', { class: 'cx-config__swatch', 'aria-hidden': 'true', style: o.color ? `background:${o.color}` : false, 'data-original': !!o.original }), o.label)));
       });
       const chosen = h('p', { class: 'cx-config__chosen', 'aria-live': 'polite' });
       const ask = wa ? h('a', { class: 'cx-contact__btn cx-contact__btn--wa' }, txt(c.askLabel).trim() || ui.cfgAsk) : null;
@@ -572,11 +572,11 @@ export function renderSection(sec, lang, opts = {}) {
         chosen.textContent = `${ui.cfgChosen}: ${o.label}`;
         if (ask) ask.href = `https://wa.me/${wa}?text=${encodeURIComponent((txt(c.askText).trim() || ui.cfgText).replace(/\{product\}/g, product).replace(/\{option\}/g, o.label))}`;
         // setLook first: the lightweight renderer is remounted, and its new canvas needs the new description too.
-        if (handle && typeof handle.setLook === 'function') handle.setLook({ material: o.material || baseMaterial, color: o.color });
+        if (handle && typeof handle.setLook === 'function') handle.setLook({ material: own ? o.material : o.material || baseMaterial, color: o.color });
         slot.querySelectorAll('canvas[aria-label], [role="img"][aria-label]').forEach((n) => n.setAttribute('aria-label', `${product}: ${o.label}`));
       };
       show(0);
-      onMounted = () => { if (current) show(current); };
+      onMounted = () => { if (current || own) show(current); };
       fs.addEventListener('change', (e) => { if (e.target && e.target.name === group) show(Number(e.target.value)); });
       break;
     }
@@ -619,6 +619,9 @@ export function renderSection(sec, lang, opts = {}) {
   }
   let dead = false, io = null, mo = null, idleT = null;
   let params = def.component ? def.toParams(c, sec.params || {}, lang) : null;
+  // The client page has no files of the site, so a model of its own is a stand-in there (D-076).
+  const modelAway = !!opts.client && !!modelOf(sec);
+  const modelKey = (s) => `${modelOf(s)}|${!!(s.params && s.params.modelOriginal)}`, shownModel = modelKey(sec);
   // In the composer a call-to-action does not leave the page: it hands its link to the composer (D-043).
   // The client page (D-065) takes it the same way, to show another page of the site there.
   if ((opts.preview || opts.client) && sec.type === 'cta' && params && typeof params.onActivate === 'function') {
@@ -671,6 +674,10 @@ export function renderSection(sec, lang, opts = {}) {
     else if (sec.type === 'cta') { const href = txt(c.href).trim(); if (href && LINK_RE.test(href)) slot.append(h('a', { class: 'cx-contact__btn cx-contact__btn--wa', href }, txt(c.button))); }
     resolveReady();
   } else if (!def.component) resolveReady();
+  else if (modelAway) {
+    slot.append(h('div', { class: 'cx-img cx-img-standin cx-model-standin', role: 'img', 'aria-label': `${ui.model}: ${params.label}` }, h('span', {}, `${ui.model}: ${params.label}`)));
+    resolveReady();
+  }
   else if (poster) {
     // The poster is a real <img> (an LCP candidate, unlike a canvas) in a box of the same size as the
     // 3D view, so nothing moves when the view takes over. The view replaces it after its first frame.
@@ -688,7 +695,7 @@ export function renderSection(sec, lang, opts = {}) {
         if (dead) return;
         const check = () => {
           const eng = mountEl.dataset.engine;
-          if (eng === 'error') { slot.dataset.poster = 'failed'; if (mo) { mo.disconnect(); mo = null; } }
+          if (eng === 'error' || eng === 'still') { slot.dataset.poster = 'failed'; if (mo) { mo.disconnect(); mo = null; } }
           else if (eng === 'basic' || (eng === 'three' && Number(mountEl.dataset.feFrames || 0) >= 1)) { live(); if (mo) { mo.disconnect(); mo = null; } }
         };
         mo = new MutationObserver(check); mo.observe(mountEl, { attributes: true, attributeFilter: ['data-engine', 'data-fe-frames'] }); check();
@@ -725,6 +732,7 @@ export function renderSection(sec, lang, opts = {}) {
     if (dead || nextLang !== lang || !def.component || NO_PATCH.has(sec.type)) return false;
     const nc = copyOf(nextSec, nextLang, opts.business);
     // The configurator's panel is built from these fields, so a change to them needs a full render.
+    if (sec.type === 'configurator' && modelKey(nextSec) !== shownModel) return false;
     if (sec.type === 'configurator' && ['options', 'optionsLabel', 'askLabel', 'askText', 'whatsapp', 'product'].some((k) => JSON.stringify(nc[k]) !== JSON.stringify(c[k]))) return false;
     const np = def.toParams(nc, nextSec.params || {}, nextLang);
     if (phone) {

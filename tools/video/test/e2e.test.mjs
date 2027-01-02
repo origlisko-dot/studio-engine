@@ -22,7 +22,7 @@ const run = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = join(HERE, '..'), REPO = join(ROOT, '..', '..');
 const skip = process.env.FORM_VIDEO_E2E !== '1' && 'set FORM_VIDEO_E2E=1 to run (several minutes, after npm ci)';
 const SCALE = 0.25, NAME = 'form-video-e2e';
-let tmp = '', zip = '', small = '', summary = null, preview = null, refused = null;
+let tmp = '', zip = '', small = '', paged = '', reelDir = '', summary = null, preview = null, refused = null;
 const said = [];
 
 /** ffprobe or ffmpeg from Remotion's compositor, through Remotion's command line. */
@@ -93,6 +93,16 @@ before(async () => {
     small = join(tmp, `${NAME}-small.zip`);
     const [dl2] = await Promise.all([page.waitForEvent('download', { timeout: 300000 }), page.locator('#cx-export').click()]);
     await dl2.saveAs(small);
+    // A light site of two pages, for v0.28.
+    await page.evaluate(() => {
+      studioComposer.remove(studioComposer.site.sections.find((s) => s.type === 'story').uid);
+      studioComposer.addPage('services'); studioComposer.addPage('accessibility');
+      studioComposer.site.title = { ...studioComposer.site.title, he: 'מאפייה' };
+      studioComposer.site.sections.find((s) => s.type === 'header').copy.he.brand = 'מאפייה';
+    });
+    paged = join(tmp, `${NAME}-paged.zip`);
+    const [dl3] = await Promise.all([page.waitForEvent('download', { timeout: 300000 }), page.locator('#cx-export').click()]);
+    await dl3.saveAs(paged);
   } finally {
     await browser.close();
     await srv.close();
@@ -110,7 +120,7 @@ before(async () => {
 
 after(async () => {
   if (tmp) await rm(tmp, { recursive: true, force: true });
-  if (!skip) for (const d of [join(ROOT, '.work', NAME), join(ROOT, '.work', `${NAME}-small`), join(ROOT, 'out', NAME)]) await rm(d, { recursive: true, force: true });
+  if (!skip) for (const d of [join(ROOT, '.work', NAME), join(ROOT, '.work', `${NAME}-small`), join(ROOT, '.work', `${NAME}-paged`), join(ROOT, 'out', NAME), ...(reelDir ? [reelDir] : [])]) await rm(d, { recursive: true, force: true });
 });
 
 test('a site with sample copy is refused without --sample, and says what to do', { skip }, () => {
@@ -346,4 +356,36 @@ test('v0.27: the product film and the 3D laptop, as GIF and animated WebP', { sk
   const again = [];
   await makeVideos({ ...parseCli([...args, '--preview', '--with-product']), out: join(tmp, 'small2') }, (m) => again.push(m));
   assert.ok(again.some((m) => /Using the photographs made earlier/.test(m)) && !again.some((m) => /Photographing/.test(m)), again.join('\n'));
+});
+
+test('v0.28: a tour through inner pages, and a reel of two sites', { skip, timeout: 20 * 60000 }, async () => {
+  const { makeVideos } = await import('../make.mjs');
+  const quick = ['--sample', '--seconds', '1.2', '--scale', String(SCALE)];
+  const tour = await makeVideos({ ...parseCli([paged, '--pages', 'all', '--style', 'phone', '--formats', '9x16', ...quick]), out: join(tmp, 'paged') }, () => {});
+  assert.deepEqual(tour.problems, []);
+  assert.deepEqual([...new Set(tour.stops.map((s) => s.page))], ['home', 'services'], 'the accessibility page is left out');
+  assert.equal(tour.stops.find((s) => s.page === 'services').type, 'pagehead');
+  const meta = JSON.parse(await readFile(join(ROOT, '.work', `${NAME}-paged`, 'capture', 'meta.json'), 'utf8'));
+  const { files, plan } = meta.tours.phone;
+  assert.equal(plan.turns.length, 1);
+  assert.notDeepEqual(await readFile(join(ROOT, '.work', `${NAME}-paged`, 'capture', 'phone', files[plan.turns[0] - 1])), await readFile(join(ROOT, '.work', `${NAME}-paged`, 'capture', 'phone', files[plan.turns[0]])));
+  const [v] = tour.videos;
+  assertVideo(await probe(join(tmp, 'paged', v.file)), { w: v.width, h: v.height, frames: v.frames }, v.file);
+
+  const args = ['--reel', paged, small, '--max-stops', '1', '--brand', 'סטודיו', '--cta', 'נדבר על האתר הבא', '--contact', 'studio.co.il, 050-1234567, hi@studio.co.il', ...quick];
+  await assert.rejects(makeVideos({ ...parseCli(['--reel', paged, paged]), out: join(tmp, 'twice') }, () => {}), /same site/);
+  await assert.rejects(makeVideos({ ...parseCli(['--reel', paged, small, '--max-stops', '1']), out: join(tmp, 'no') }, () => {}), /paged\.zip: the site still has sample copy/);
+  const out = join(tmp, 'reel'), made = await makeVideos({ ...parseCli([...args, '--formats', '9x16']), out }, () => {});
+  reelDir = join(ROOT, '.work', '.reels', made.site.name);
+  assert.deepEqual(made.problems, []);
+  assert.deepEqual([made.reel.lang, made.reel.sites.length, made.reel.sites[0].shown], ['he', 2, 'מאפייה']);
+  assert.match(await readFile(join(out, 'post.txt'), 'utf8'), /סטודיו[\s\S]*מאפייה[\s\S]*studio\.co\.il/);
+  const [r] = made.videos;
+  assertVideo(await probe(join(out, r.file)), { w: r.width, h: r.height, frames: r.frames }, r.file);
+  for (const t of [0.05, r.seconds / 2, r.seconds - 0.2]) assert.ok(await labelShare(join(out, r.file), '9x16', SCALE, t) > 0.3, `the sample label at ${t} s`);
+  // The other formats, from the same photographs: every frame looked at passes the safe-area check.
+  const again = [];
+  const look = await makeVideos({ ...parseCli([...args, '--preview', '--formats', 'status,4x5,1x1,16x9']), out: join(tmp, 'reel2') }, (m) => again.push(m));
+  assert.equal(look.videos.length, 4);
+  assert.ok(!again.some((m) => /Photographing/.test(m)), again.join('\n'));
 });

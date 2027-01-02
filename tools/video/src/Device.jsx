@@ -30,7 +30,7 @@ export const Device = ({ props, g, afterHook, handoff = null }) => {
       <DeviceShot src={base + t.frames[i]} body={body} laptop={laptop} style={{ opacity: Math.min(arrive, 1 - leave),
         transform: `translateY(${Math.round((1 - arrive) * body.h * 0.3 + leave * 160)}px) scale(${(1 - leave * 0.1).toFixed(4)})` }} />
       {words && appear > 0 && leave < 1 ? (
-        <Caption props={props} box={g.words} text={words.text} index={words.stop} count={words.count} appear={appear * (1 - leave)} center={g.wide} />
+        <Caption props={props} box={g.words} text={words.text} index={words.stop} count={words.count} tag={words.tag} appear={appear * (1 - leave)} center={g.wide} />
       ) : null}
     </>
   );

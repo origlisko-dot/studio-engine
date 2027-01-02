@@ -1,4 +1,4 @@
-"""Studio Engine v0.27 browser tests.
+"""Studio Engine v0.28 browser tests.
 
 Serves the repo folder with a local http.server (ES modules do not load from
 file:// or set_content) and drives real Chromium through Playwright.
@@ -6591,6 +6591,321 @@ def test_laptop(browser):
     ctx.close()
 
 
+CLIP_SEED = """(async () => { const F = await import('/src/composer/films.js'), P = await import('/src/filmstudio/plan.js');
+  const frames = {}, n = 9;
+  for (const [set, w, h] of [['wide', 160, 90], ['tall', 90, 160]]) for (let f = 0; f < n; f++) {
+    const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.fillStyle = `rgb(${200 - f * 20},40,${40 + f * 20})`;
+    g.fillRect(w * 0.3 + f, h * 0.3, w * 0.3, h * 0.4); frames[`${set}/000${f}.webp`] = await c.convertToBlob({ type: 'image/webp', quality: 0.9 }); }
+  return F.saveFilm({ name: 'Clip/test', manifest: { format: 'studio-film', version: 1, frames: n, ext: 'webp', digits: 4, chapters: [{ frame: 0 }, { frame: 8 }], sets: { wide: { size: [160, 90], path: 'wide/' }, tall: { size: [90, 160], path: 'tall/' } } },
+    frames, recipe: { v: 1, shape: 'vase', model: '', material: 'clay', color: '', lighting: 'rim', move: 'sweep', quality: 'draft', shots: P.moveShots('sweep', 2) } }); })()"""
+CLIP_READ = """async ([b64, type]) => { const buf = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const px = (src, w, h) => { const g = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); return [[2, 2], [w >> 1, h >> 1]].map(([x, y]) => [...g.getImageData(x, y, 1, 1).data]); };
+  if (type.startsWith('video')) { const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(new Blob([buf], { type }));
+    await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('video')); });
+    await new Promise((ok) => { v.onseeked = ok; v.currentTime = 0.05; });
+    return { w: v.videoWidth, h: v.videoHeight, s: v.duration, px: px(v, v.videoWidth, v.videoHeight) }; }
+  const d = new ImageDecoder({ data: buf, type }); await d.tracks.ready; await d.completed; const t = d.tracks.selectedTrack; let us = 0, first;
+  for (let i = 0; i < t.frameCount; i++) { const { image } = await d.decode({ frameIndex: i }); us += image.duration; if (!i) first = { w: image.displayWidth, h: image.displayHeight, px: px(image, image.displayWidth, image.displayHeight) }; image.close(); }
+  return { ...first, s: us / 1e6, n: t.frameCount, loops: t.repetitionCount === Infinity }; }"""
+
+
+def test_film_clip(browser):
+    """v0.28: a kept film downloaded as a video, a GIF or an animated WebP (D-075)."""
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    open_page(page, 'films.html')
+    page.evaluate(CLIP_SEED)
+    pure = page.evaluate("""(async () => { const C = await import('/src/filmstudio/clip.js'), P = await import('/src/filmstudio/plan.js');
+      const r = (m) => ({ lighting: 'rim', shots: P.moveShots(m, 3) });
+      const near = C.clipFrame([{ x0: 0.4, y0: 0.25, x1: 0.6, y1: 0.75 }], 160, 90, 100, 100), cut = C.clipFrame([{ x0: 0.4, y0: 0.3, x1: 0.6, y1: 1 }], 160, 90, 100, 100);
+      return { sizes: ['square', 'wide', 'tall'].map((s) => C.clipSize('video', s)), bounce: C.clipPath(11, 4, 'bounce'), once: C.clipPath(11, 17, 'once').slice(-4), loop: C.clipPath(11, 4, 'once', true),
+        self: [C.loopsItself(r('turn')), C.loopsItself(r('sweep')), C.loopsItself(null)], near: [Math.round(near.x + near.w / 2), Math.round(near.h / 2)], cut: Math.round(cut.y + cut.h) }; })()""")
+    check('film clip: sizes, paths there and back, a full turn that loops by itself, and framing', pure == {'sizes': [[720, 720], [1280, 720], [720, 1280]], 'bounce': [0, 5, 10, 5], 'once': [13 / 15 * 10, 14 / 15 * 10, 10, 10], 'loop': [0, 2.5, 5, 7.5], 'self': [True, False, False], 'near': [50, 82], 'cut': 100}, str(pure))
+
+    # The GIF writer against the browser's own decoder: noise fills the code table, and equal frames merge.
+    gif = page.evaluate("""(async () => { const E = await import('/src/filmstudio/encode.js'), w = 120, h = 100; let s = 7; const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) >> 8) & 255;
+      const a = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < a.length; i += 4) { const v = rnd() & 0xe0; a[i] = v; a[i + 1] = rnd() & 0xc0; a[i + 2] = 255 - v; a[i + 3] = 255; }
+      const b = a.slice(); for (let i = 0; i < 400; i += 4) { b[i] = 224; b[i + 1] = 192; b[i + 2] = 31; }
+      const pb = E.paletteBuilder(); pb.add(a); const g = E.gifWriter(w, h, pb.palette(255)); g.add(a, 10); g.add(a, 10); g.add(b, 10);
+      const d = new ImageDecoder({ data: g.done(), type: 'image/gif' }); await d.tracks.ready; await d.completed;
+      const read = async (i) => { const { image } = await d.decode({ frameIndex: i }); const c = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true }); c.drawImage(image, 0, 0); return [image.duration / 1000, c.getImageData(0, 0, w, h).data]; };
+      const worst = (x, y) => { let m = 0; for (let i = 0; i < x.length; i++) m = Math.max(m, Math.abs(x[i] - y[i])); return m; };
+      const [t0, p0] = await read(0), [, p1] = await read(1);
+      return [d.tracks.selectedTrack.frameCount, t0, worst(a, p0), worst(b, p1)]; })()""")
+    check('film clip: the GIF writer\'s frames decode to the pixels given, and equal frames become one', gif[:2] == [2, 200] and gif[2] <= 8 and gif[3] <= 8, str(gif))
+
+    page.locator('[data-act=clip]').click()
+    wait_js(page, "!!document.querySelector('.fs-clip__view canvas')", 10000)
+    st = page.evaluate("[document.activeElement.id, document.getElementById('fs-clip-loop').value, [...document.getElementById('fs-clip-kind').options].map((o) => o.value), document.querySelector('[data-act=clip]').getAttribute('aria-expanded')]")
+    check('film clip: the panel opens with focus in it and offers the file types', st[0] == 'fs-clip-kind' and st[1] == 'bounce' and 'gif' in st[2] and 'webp' in st[2] and st[3] == 'true', str(st))
+    page.evaluate("filmStudio.clip = { side: 120, seconds: 1 }")
+    def make(kind, shape, ground):
+        page.locator('#fs-clip-kind').select_option(kind); page.locator('#fs-clip-shape').select_option(shape); page.locator('#fs-clip-ground').select_option(ground)
+        page.locator('#fs-clip-make').click()
+        page.wait_for_selector('#fs-clip-get', timeout=60000)
+        with page.expect_download(timeout=20000) as dl:
+            page.locator('#fs-clip-get').click()
+        name = dl.value.suggested_filename; data = Path(dl.value.path()).read_bytes()
+        mime = {'gif': 'image/gif', 'webp': 'image/webp', 'mp4': 'video/mp4', 'webm': 'video/webm'}[name.rsplit('.', 1)[1]]
+        return name, page.evaluate(CLIP_READ, [base64.b64encode(data).decode(), mime])
+    name, r = make('gif', 'square', 'light')
+    check('film clip: a square GIF of the right length, looping, the product on a light ground', name == 'Clip test.gif' and (r['w'], r['h']) == (120, 120) and abs(r['s'] - 1) < 0.02 and r['loops'] and r['px'][0][0] > 220 and r['px'][1][0] > r['px'][1][1] + 80, f'{name} {r}')
+    name, r = make('webp', 'tall', 'clear')
+    check('film clip: a tall animated WebP with a transparent ground', name.endswith('.webp') and r['h'] > r['w'] * 1.7 and abs(r['s'] - 1) < 0.02 and r['loops'] and r['px'][0][3] == 0 and r['px'][1][3] > 250, f'{name} {r}')
+    if 'video' in st[2]:
+        page.locator('#fs-clip-kind').select_option('video')
+        off = page.evaluate("[document.getElementById('fs-clip-ground').value, document.querySelector('#fs-clip-ground [value=clear]').disabled, !document.getElementById('fs-clip-get')]")
+        name, r = make('video', 'wide', 'dark')
+        check('film clip: a wide video that plays, always on a ground; changing a choice drops the earlier file', off == ['dark', True, True] and r['w'] > r['h'] * 1.7 and abs(r['s'] - 1) < 0.1 and r['px'][0][0] < 50 and r['px'][1][0] > r['px'][1][1] + 80, f'{off} {name} {r}')
+    page.evaluate("filmStudio.clip = { side: 300, seconds: 10 }")
+    page.locator('#fs-clip-kind').select_option('gif'); page.locator('#fs-clip-make').click()
+    wait_js(page, "document.getElementById('fs-clip-bar').value > 0", 20000)
+    page.locator('#fs-clip-stop').click()
+    stopped = wait_js(page, "document.activeElement.id === 'fs-clip-make' && !document.getElementById('fs-clip-get') && document.getElementById('status').textContent === 'Stopped.'", 10000)
+    page.locator('[data-act=watch]').click()
+    swapped = page.evaluate("[!document.querySelector('.fs-clip'), !!document.querySelector('.fs-watch'), document.querySelector('[data-act=clip]').getAttribute('aria-expanded')]")
+    check('film clip: Stop ends the work, and Watch takes the panel\'s place', stopped and swapped == [True, True, 'false'], f'{stopped} {swapped}')
+    page.set_viewport_size({'width': 390, 'height': 844}); page.locator('[data-act=clip]').click(); wait_js(page, "!!document.querySelector('.fs-clip__view canvas')", 10000)
+    check('film clip: at 390 px nothing overflows, and no console errors', not page.evaluate("document.documentElement.scrollWidth > innerWidth + 1") and not errors, str(errors[:4]))
+    ctx.close()
+
+    # Without WebCodecs the other two remain.
+    ctx, page = new_page(browser, 1000, 700, [])
+    ctx.add_init_script("delete window.VideoEncoder")
+    open_page(page, 'films.html'); page.evaluate(CLIP_SEED)
+    page.locator('[data-act=clip]').click(); wait_js(page, "!!document.getElementById('fs-clip-kind')", 10000)
+    st = page.evaluate("[document.getElementById('fs-clip-kind').value, document.getElementById('fs-clip-note').textContent]")
+    check('film clip: a browser that cannot encode video offers GIF and says why', st[0] == 'gif' and 'cannot make video' in st[1], str(st))
+    ctx.close()
+
+
+def make_two_part_glb():
+    """Two cubes side by side: a wide red 'Body' and a narrow grey 'Trim'."""
+    glb = make_cube_glb(); n = struct.unpack_from('<I', glb, 12)[0]
+    doc = json.loads(glb[20:20 + n]); rest = glb[20 + n:]
+    prim = doc['meshes'][0]['primitives'][0]
+    doc['materials'] = [{'name': 'Trim', 'pbrMetallicRoughness': {'baseColorFactor': [0.5, 0.5, 0.5, 1], 'metallicFactor': 0, 'roughnessFactor': 0.6}},
+                        {'name': 'Body', 'pbrMetallicRoughness': {'baseColorFactor': [0.8, 0.02, 0.02, 1], 'metallicFactor': 0, 'roughnessFactor': 0.6}}]
+    doc['meshes'] = [{'primitives': [{**prim, 'material': 0}]}, {'primitives': [{**prim, 'material': 1}]}]
+    doc['nodes'] = [{'mesh': 0, 'translation': [0, 0.75, 0], 'scale': [0.4, 0.3, 0.4]}, {'mesh': 1, 'scale': [1.2, 1.2, 1.2]}]
+    doc['scenes'] = [{'nodes': [0, 1]}]
+    js = json.dumps(doc).encode(); js += b' ' * ((4 - len(js) % 4) % 4)
+    return struct.pack('<III', 0x46546C67, 2, 20 + len(js) + len(rest)) + struct.pack('<II', len(js), 0x4E4F534A) + js + rest
+
+
+def test_live_model(browser):
+    """v0.28: a 3D model of one's own in the live opening and the configurator (D-076)."""
+    import io, zipfile, tempfile, shutil
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (!['header', 'hero3d'].includes(s.type)) studioComposer.remove(s.uid); studioComposer.site.sections[1].params.turntable = false; studioComposer.select('s2'); })()")
+    shown = lambda sel: f"!!document.querySelector('{sel} [data-fe=studio3d][data-model]')"
+    HERO, CFG = '.cx-sec--hero3d', '.cx-sec--configurator'
+    glb = make_two_part_glb()
+    up = lambda name, data: page.locator('[data-model-input]').set_input_files(files=[{'name': name, 'mimeType': 'model/gltf-binary', 'buffer': data}])
+    # The share of strongly red and strongly blue pixels in a view.
+    HUES = """async (b64) => { const i = new Image(); i.src = 'data:image/png;base64,' + b64; await i.decode(); const c = new OffscreenCanvas(i.width, i.height), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(i, 0, 0);
+      const d = g.getImageData(0, 0, i.width, i.height).data; let r = 0, b = 0; for (let k = 0; k < d.length; k += 16) { if (d[k] > d[k + 2] + 70 && d[k] > d[k + 1] + 70) r++; if (d[k + 2] > d[k] + 70) b++; } return [r, b]; }"""
+    def hues(pg, sel):
+        pg.locator(f'{sel} [data-fe=studio3d]').scroll_into_view_if_needed(); pg.wait_for_timeout(900)
+        return pg.evaluate(HUES, png_b64(pg.locator(f'{sel} [data-fe=studio3d]')))
+
+    up('broken.glb', b'not a model at all, sorry')
+    refused = wait_js(page, "document.querySelector('[data-model-note]').textContent.includes('could not be read')", 10000)
+    up('Chair.glb', glb)
+    ok = wait_js(page, shown(HERO), 60000)
+    st = page.evaluate("[studioComposer.site.sections[1].params.model, document.querySelector('[data-model-key=which]').selectedOptions[0].textContent, document.querySelector('[data-model-note]').textContent, [...document.querySelectorAll('#cx-editor [data-param]')].map((n) => n.dataset.param).filter((k) => ['shape', 'material', 'modelSrc', 'still', 'modelUse'].includes(k))]")
+    mid = st[0]; red = hues(page, HERO)
+    check('live model: a broken file is refused; a GLB chosen for the opening is shown in its own colours', refused and ok and mid.startswith('model-') and st[1] == 'Chair' and '24 triangles' in st[2] and st[3] == [] and red[0] > 200, f'{refused} {ok} {st} {red}')
+    page.locator('[data-model-key=look]').select_option('dress')
+    page.locator('#cx-editor [data-param=material]').select_option('satin')
+    page.locator('#cx-editor [data-param=color]').fill('#1030ff')
+    wait_js(page, f"document.querySelector('{HERO} [data-fe]').dataset.color === '#1030ff'", 10000); wait_js(page, shown(HERO), 30000)
+    blue = hues(page, HERO)
+    page.locator('[data-model-key=look]').select_option('own'); wait_js(page, shown(HERO), 30000)
+    check('live model: the opening\'s model can take the chosen material and colour', blue[1] > 200 and blue[0] < 20, str(blue))
+
+    page.evaluate("studioComposer.add('configurator')")
+    cuid = page.evaluate("(() => { const s = studioComposer.site.sections.find((x) => x.type === 'configurator'); s.params.turntable = false; s.copy.en.options = [{ label: 'Blue', color: '#1030ff' }, { label: 'Navy', color: '#1030ff', material: 'satin' }]; s.copy.he = {}; return s.uid; })()")
+    page.locator('[data-model-key=which]').select_option(mid)
+    wait_js(page, shown(CFG), 30000)
+    cfg = page.evaluate("[[...document.querySelectorAll('[data-model-key=part] option')].map((o) => o.textContent), [...document.querySelectorAll('.cx-config__opt label')].map((l) => l.textContent), document.querySelector('.cx-config [data-fe]').dataset.material]")
+    c0 = hues(page, CFG)
+    page.locator('.cx-config__opt label').nth(1).click(); c1 = hues(page, CFG)
+    page.locator('.cx-config__opt label').nth(0).click(); c2 = hues(page, CFG)
+    check('live model: the configurator reuses the model, offers its parts largest first and its original look, and recolours one part', cfg == [['Body', 'Trim', 'The whole model'], ['Original', 'Blue', 'Navy'], 'own'] and c0[0] > 200 and c1[1] > 200 and c1[0] < 20 and c2[0] > 200, f'{cfg} {c0} {c1} {c2}')
+    page.locator('[data-model-key=part]').select_option('1'); wait_js(page, shown(CFG), 30000)
+    page.locator('.cx-config__opt label').nth(2).click(); c3 = hues(page, CFG)
+    check('live model: with another part chosen, the rest of the model keeps its look', c3[0] > 200 and 0 < c3[1] < c1[1] / 2, str(c3))
+    page.locator('[data-model-key=part]').select_option('0')
+
+    with page.expect_download(timeout=90000) as dl:
+        page.locator('#cx-export').click()
+    zbytes = Path(dl.value.path()).read_bytes(); z = zipfile.ZipFile(io.BytesIO(zbytes)); names = z.namelist()
+    root = 'studio-site/'
+    check('live model export: the GLB ships once with its still and the opening\'s poster, without the composer\'s store', z.read(f'{root}assets/models/{mid}.glb') == glb and f'{root}assets/models/{mid}.png' in names and any('assets/poster-s2' in n for n in names)
+          and not any(n.endswith(f'{mid}.json') or 'composer/models.js' in n for n in names) and 'visitors can download' in z.read(root + 'README.txt').decode().lower() and not zip_relative_imports_ok(z, root), str([n for n in names if 'assets' in n]))
+
+    trip = page.evaluate("""(async ([mid, b64]) => { const P = await import('/src/composer/project.js'), M = await import('/src/composer/models.js'), E = await import('/src/composer/export.js'), R = await import('/src/composer/render.js');
+      const site = JSON.parse(JSON.stringify(studioComposer.site)), built = await P.buildProject(site), file = new File([built.data], 'p.zip');
+      const root = document.createElement('main'); document.body.append(root);
+      const cl = R.renderSite(root, site, { client: true, posterFirst: true }); const client = [root.querySelectorAll('.cx-model-standin').length, root.querySelectorAll('[data-fe]').length]; cl.destroy(); root.remove();
+      await M.deleteModel(mid);
+      const gone = await E.collectSite(site, { lang: 'en' }), out = JSON.parse(gone.find((f) => f.name === 'site.json').data);
+      const back = await P.importProject(await P.readProject(file)), r = await M.getModel(mid);
+      await M.deleteModel(mid);
+      const again = await P.importProject(await P.readProject(new File([Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))], 'e.zip'))), r2 = await M.getModel(mid);
+      return { built: built.models, client, gone: ['model' in out.sections[1].params, gone.some((f) => f.name.includes(mid))], back: [back.models, back.modelsLost, r.name, r.parts], again: [again.models, r2.parts, r2.triangles] }; })([%s, %s])""" % (json.dumps(mid), json.dumps(base64.b64encode(zbytes).decode())))
+    check('live model: project files and exported sites bring the model back; a missing one is left out of the export', trip['built'] == 1 and trip['back'] == [1, 0, 'Chair', ['Body', 'Trim']] and trip['again'] == [1, ['Body', 'Trim'], 24] and trip['gone'] == [False, False], str(trip))
+    check('live model: the client page shows a stand-in', trip['client'] == [2, 0], str(trip['client']))
+
+    page.evaluate("(() => { studioComposer.site.sections[1].params.model = 'model-zzzzzzzzzz'; studioComposer.rebuildPreview(); studioComposer.select('s2'); })()")
+    a = page.evaluate(AUDIT_JS)['by']
+    check('live model: a model that is not in this browser is named in the editor and fails the quality check', a.get('model-files', {}).get('status') == 'fail' and 'not in this browser' in page.locator('[data-model-note]').inner_text(), str(a.get('model-files')))
+    page.locator('[data-model-key=which]').select_option(mid)
+    page.locator('[data-model-delete]').click()
+    left = wait_js(page, "!('model' in studioComposer.site.sections[1].params) && !!document.querySelector('.cx-sec--configurator[data-model-missing]')", 10000)
+    check('live model: deleting it clears this section and marks the others that used it', left)
+
+    tmp = tempfile.mkdtemp(prefix='studio-model-'); z.extractall(tmp)
+    class SiteHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(Path(tmp) / 'studio-site'), **k)
+        def log_message(self, *a): pass
+    srv = Server(('127.0.0.1', 0), SiteHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f'http://127.0.0.1:{srv.server_address[1]}/'
+    serrors = []
+    c1, p1 = new_page(browser, 1280, 800, serrors); p1.goto(url)
+    live = wait_js(p1, shown(HERO) + " && document.querySelector('.cx-slot--poster').dataset.poster === 'live'", 60000)
+    p1.locator(CFG).scroll_into_view_if_needed(); wait_js(p1, shown(CFG), 30000)
+    p1.locator('.cx-config__opt label').nth(1).click(); e1 = hues(p1, CFG)
+    check('live model exported: the opening shows the model after its poster, and the configurator recolours it', live and e1[1] > 200, f'{live} {e1}')
+    c1.close()
+    c2, p2 = new_page(browser, 1280, 800, [])
+    p2.route('**/vendor/three/three.module.js', lambda r: r.abort()); p2.goto(url)
+    kept = wait_js(p2, "document.querySelector('.cx-slot--poster').dataset.poster === 'failed'", 30000)
+    p2.locator(CFG).scroll_into_view_if_needed()
+    still = wait_js(p2, "(i => !!i && i.naturalWidth > 0)(document.querySelector('.cx-config .fe-studio3d__still'))", 30000)
+    check('live model exported, no 3D: the opening keeps its poster and the configurator shows a still of the model', kept and still and p2.locator('.cx-config .fe-studio3d__stillnote').count() == 1, f'{kept} {still}')
+    c2.close(); srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+    errs = [e for e in errors + serrors if not (e.startswith('requestfailed:') and e.endswith('(net::ERR_ABORTED)'))]
+    check('live model: no console errors', not errs, str(errs[:4]))
+    ctx.close()
+
+
+def test_my_sites(browser):
+    """v0.28: several sites in one browser, switching between them and duplicating (D-077)."""
+    errors = []
+    ctx, page = new_page(browser, 1440, 900, errors, accept_downloads=True)
+    page.on('dialog', lambda d: d.accept())
+    open_page(page, 'composer.html')
+    page.evaluate("localStorage.clear()"); open_page(page, 'composer.html')
+    # Light sites, so switching is quick.
+    page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (['hero3d', 'story'].includes(s.type)) studioComposer.remove(s.uid); studioComposer.site.business = {}; })()")
+    page.locator('#cx-title').fill('Alpha'); page.evaluate("studioComposer.flushHistory()")
+    LIST = "studioComposer.sites.list().map((s) => s.name)"
+    title = lambda t: f"studioComposer.site.title[studioComposer.site.lang] === {json.dumps(t)}"
+    row = lambda i, act: page.locator(f'.cx-sites__row >> nth={i}').locator(f'[data-site-act={act}]')
+    show = lambda: (page.locator('#cx-sites').click(), page.wait_for_selector('#cx-sitesdlg[open]'))
+    ref = page.evaluate("""(async () => { const I = await import('/src/composer/images.js'), R = await import('/src/composer/review.js');
+      const c = new OffscreenCanvas(64, 48); c.getContext('2d').fillRect(0, 0, 64, 48);
+      const ref = await I.addImage(new File([await c.convertToBlob({ type: 'image/png' })], 'a.png', { type: 'image/png' }));
+      studioComposer.add('image'); const s = studioComposer.site.sections.find((x) => x.type === 'image'); s.copy.en.image = ref; s.copy.en.alt = 'A';
+      R.addNote(s, { by: 'Me', text: 'Check this' }); studioComposer.flushHistory(); return ref; })()""")
+    alpha = page.evaluate("studioComposer.site.id")
+    with page.expect_download(timeout=30000):
+        page.locator('#cx-save-file').click()
+    wait_js(page, "!!studioComposer.fileState", 5000)
+
+    page.locator('#cx-new').click()
+    note = page.locator('#cx-wizard [data-i18n="cx.wzNote"]').inner_text()
+    page.locator('#cx-wizard [name=tpl][value=demo]').check(); page.locator('#cx-wizard [name=lang][value=en]').check(); page.locator('#cx-wizard [name=name]').fill('Beta')
+    page.locator('#cx-wizard button[value=create]').click()
+    made = wait_js(page, "studioComposer.sites.list().length === 2", 10000)
+    page.evaluate("(() => { for (const s of [...studioComposer.site.sections]) if (['hero3d', 'story'].includes(s.type)) studioComposer.remove(s.uid); studioComposer.flushHistory(); })()")
+    st = page.evaluate(f"[{LIST}, document.getElementById('cx-sites').textContent, studioComposer.fileState]")
+    check('my sites: a new site leaves the one being edited in the list', '"Alpha"' in note and made and st == [['Beta', 'Alpha'], 'My sites (2) Beta', None], f'{note} {st}')
+
+    page.locator('#cx-stored > summary').click()
+    stored = wait_js(page, "document.getElementById('cx-stored-body').textContent.length > 0 && !document.querySelector('[data-stored-remove]')", 8000)
+    check('my sites: photos of a site that is not open still count as in use', stored)
+
+    show(); row(1, 'open').click()
+    back = wait_js(page, title('Alpha'), 8000)
+    st = page.evaluate("[document.getElementById('cx-title').value, !!studioComposer.fileState, studioComposer.history.past, document.activeElement.id, !!document.querySelector('#cx-site .cx-sec--image')]")
+    check('my sites: opening another site brings back its content and its project-file state, with a fresh Undo', back and st == ['Alpha', True, 0, 'cx-sites', True], str(st))
+
+    show(); row(0, 'copy').click()
+    copied = wait_js(page, "studioComposer.sites.list()[0].name === 'Alpha (copy)'", 8000)
+    c = page.evaluate("(() => { const s = studioComposer.site.sections.find((x) => x.type === 'image'); return [studioComposer.site.id, 'review' in s, s.copy.en.image.id]; })()")
+    page.locator('#cx-title').fill('Gamma'); page.evaluate("studioComposer.flushHistory()")
+    check('my sites: a duplicate has its own id and the same photos, without notes', copied and c[0] != alpha and c[1] is False and c[2] == ref['id'], str(c))
+
+    show(); row(0, 'rename').click()
+    page.locator('#cx-site-name').fill('Third'); page.keyboard.press('Enter')
+    named = page.evaluate(f"[{LIST}[0], document.activeElement.dataset.siteAct]")
+    row(0, 'rename').click(); page.keyboard.press('Escape')
+    esc = page.evaluate("[document.getElementById('cx-sitesdlg').open, !!document.getElementById('cx-site-name')]")
+    page.keyboard.press('Escape')
+    check('my sites: renaming by keyboard; Escape leaves the field first', named == ['Third', 'rename'] and esc == [True, False], f'{named} {esc}')
+    open_page(page, 'composer.html')
+    check('my sites: the list and the open site survive a reload', page.evaluate(LIST) == ['Third', 'Alpha', 'Beta'] and page.evaluate(title('Gamma')), str(page.evaluate(LIST)))
+
+    # A client's reply for a site in the list opens that site.
+    link = page.evaluate("""(async (id) => { const S = await import('/src/composer/share.js'), R = await import('/src/composer/review.js');
+      return S.encodeData('reply', { site: id, by: 'Dana', on: ['s1'], notes: [{ uid: 's1', id: R.newId(), at: Date.now(), text: 'From the client' }], replies: [] }); })(%s)""" % json.dumps(alpha))
+    page.evaluate("(l) => { location.hash = l; }", link)
+    got = wait_js(page, f"studioComposer.site.id === '{alpha}' && JSON.stringify(studioComposer.site.sections[0].review || {{}}).includes('From the client')", 8000)
+    check('my sites: a client\'s reply opens the site it is for and adds its notes there', got and 'Alpha' in page.locator('#status').text_content(), page.locator('#status').text_content())
+
+    # A project file of another site opens beside; the same site's file replaces its own place.
+    OPENF = """async (how) => { const P = await import('/src/composer/project.js'), R = await import('/src/composer/review.js');
+      if (how === 'new') { window.__f = JSON.parse(JSON.stringify(studioComposer.site)); window.__f.id = R.newSiteId(); window.__f.title = { en: 'Delta' }; }
+      else window.__f.title = { en: 'Delta 2' };
+      const b = await P.buildProject(window.__f); studioComposer.openFile(new File([b.data], 'd.zip')); }"""
+    page.evaluate(OPENF, 'new'); page.wait_for_selector('#cx-opendlg[open]')
+    said = page.evaluate("[document.getElementById('cx-opendlg-replace').textContent, document.getElementById('cx-opendlg-unsaved').hidden]")
+    page.locator('#cx-opendlg-go').click(); wait_js(page, title('Delta'), 10000)
+    page.evaluate("studioComposer.sites.open(studioComposer.sites.list().find((s) => s.name === 'Beta').slot)")
+    page.evaluate(OPENF, 'again'); page.wait_for_selector('#cx-opendlg[open]')
+    twin = page.locator('#cx-opendlg-replace').inner_text()
+    page.locator('#cx-opendlg-go').click(); wait_js(page, title('Delta 2'), 10000)
+    names = page.evaluate(LIST)
+    check('my sites: another site\'s project file opens beside the rest; the same site\'s file takes its own place', 'stays in My sites' in said[0] and said[1] and 'replaces "Delta"' in twin and sorted(names) == ['Alpha', 'Beta', 'Delta 2', 'Third'], f'{said} {twin} {names}')
+
+    # Another tab still on the site this one left saves into that site's place.
+    tab = ctx.new_page(); open_page(tab, 'composer.html')
+    page.evaluate("studioComposer.sites.open(studioComposer.sites.list().find((s) => s.name === 'Beta').slot)")
+    tab.locator('#cx-title').fill('Delta 3'); tab.evaluate("studioComposer.flushSave()")
+    st = page.evaluate(f"[JSON.parse(localStorage.getItem('studio-composer:v1')).id === studioComposer.site.id, {LIST}.includes('Delta 3')]")
+    tab.close()
+    check('my sites: a second tab left on the earlier site saves there and does not overwrite this one', st == [True, True], str(st))
+
+    # No room: nothing changes.
+    page.evaluate("(() => { window.__set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k.startsWith('studio-composer:site:')) throw new DOMException('full', 'QuotaExceededError'); return window.__set.call(this, k, v); }; })()")
+    before = page.evaluate(LIST)
+    show(); row(0, 'copy').click()
+    full = page.evaluate(f"[{LIST}, document.getElementById('cx-sites-said').textContent]")
+    page.evaluate("(() => { Storage.prototype.setItem = window.__set; })()")
+    check('my sites: with no room in storage nothing changes and the composer says why', full[0] == before and 'no room' in full[1], str(full))
+    row(1, 'del').click()
+    check('my sites: a site can be deleted; the open one cannot', len(page.evaluate(LIST)) == 3 and page.locator('.cx-sites__row >> nth=0').locator('[data-site-act=del]').count() == 0)
+    page.keyboard.press('Escape')
+    share = page.evaluate("""(async () => { const S = await import('/src/composer/share.js'), R = await import('/src/composer/review.js');
+      return S.encodeSite({ id: R.newSiteId(), lang: 'en', title: { en: 'Shared' }, sections: [{ type: 'text', uid: 't1', copy: { en: { heading: 'Hi' } }, params: {} }] }); })()""")
+    page.goto('about:blank'); open_page(page, 'composer.html#' + share)
+    names = page.evaluate(LIST)
+    check('my sites: a share link to another site opens beside the saved one', names[:2] == ['Shared', 'Beta'] and len(names) == 4 and 'kept in My sites' in page.locator('#status').text_content(), str(names))
+    page.locator('#dir').click(); page.set_viewport_size({'width': 390, 'height': 844}); show()
+    he = page.evaluate("[document.getElementById('cx-sites-h').textContent, (d => d.scrollWidth > d.clientWidth + 1)(document.getElementById('cx-sitesdlg'))]")
+    check('my sites: in Hebrew at 390 px the list fits; no console errors', he == ['האתרים שלי', False] and not [e for e in errors if 'ERR_ABORTED' not in e], f'{he} {errors[:3]}')
+    ctx.close()
+
+
 def main():
     # Check details can contain Hebrew; a console without UTF-8 (Windows cp1252) must not crash the run.
     if hasattr(sys.stdout, 'reconfigure'):
@@ -6612,7 +6927,7 @@ def main():
             if run('catalog'): test_catalog(browser, w, h, shots)
         steps = [('lifecycle', lambda: test_lifecycle(browser)), ('features', lambda: test_features(browser)), ('editor', lambda: test_editor(browser, shots)),
                  ('studio3d', lambda: test_studio3d(browser)), ('device3d', lambda: test_device3d(browser)), ('fallback', lambda: test_studio3d_fallback(browser)), ('timeline', lambda: test_timeline(browser)),
-                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('laptop', lambda: test_laptop(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('banner', lambda: test_file_banner(browser))]
+                 ('story3d', lambda: test_story3d(browser)), ('composer', lambda: test_composer(browser, shots)), ('history', lambda: test_composer_history(browser)), ('templates', lambda: test_composer_templates(browser)), ('quality', lambda: test_quality(browser)), ('publish', lambda: test_publish(browser)), ('pages', lambda: test_pages(browser)), ('form', lambda: test_form(browser)), ('configurator', lambda: test_configurator(browser)), ('styles', lambda: test_styles(browser)), ('interface', lambda: test_interface(browser)), ('images', lambda: test_images(browser)), ('hero', lambda: test_hero_photo(browser)), ('focus', lambda: test_focus(browser)), ('stored', lambda: test_stored(browser)), ('review', lambda: test_review(browser)), ('client', lambda: test_client(browser)), ('tabs', lambda: test_reply_tabs(browser)), ('workflow', lambda: test_workflow(browser)), ('project', lambda: test_project(browser)), ('motion', lambda: test_motion(browser)), ('graphics', lambda: test_graphics(browser)), ('film', lambda: test_film(browser)), ('lightbox', lambda: test_lightbox(browser)), ('faq', lambda: test_faq(browser)), ('phone', lambda: test_phone_section(browser)), ('laptop', lambda: test_laptop(browser)), ('filmstudio', lambda: test_film_studio(browser)), ('filmedit', lambda: test_film_edit(browser)), ('filmclip', lambda: test_film_clip(browser)), ('livemodel', lambda: test_live_model(browser)), ('mysites', lambda: test_my_sites(browser)), ('banner', lambda: test_file_banner(browser))]
         for name, fn in steps:
             if run(name):
                 fn()

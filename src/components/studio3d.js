@@ -5,6 +5,7 @@
 // renderer when Three.js or WebGL 2 is unavailable. See docs/decisions.md D-018.
 import { createComponent, createRenderLoop, motion, coarsePointer, h } from '../core.js';
 import { mount as mountBasic } from './webgl.js';
+import { checkGlb, heldModel } from '../render/glb.js';
 
 /**
  * @typedef {Object} Studio3dParams
@@ -35,6 +36,9 @@ import { mount as mountBasic } from './webgl.js';
  * @property {string} modelSrc         URL of a .glb to show (same origin); used when shape is 'model'.
  * @property {boolean} allowDrop       Accept a dropped / chosen .glb file.
  * @property {boolean} applyMaterialToModel  Replace a loaded model's materials with the chosen preset.
+ * @property {string} modelUse         '' | 'own' | 'dress' | 'finish': how a site's own model is shown (D-076).
+ * @property {number} modelPart        With 'finish': the part that takes the finish, -1 for all.
+ * @property {string} still            Image of the model, shown while it loads and where 3D is unavailable.
  * @property {boolean} controls        Show the material / lighting / camera selectors.
  * @property {boolean} tools           Show the final-render, PNG and video export buttons (the pause button is always shown).
  * @property {string} engine           'auto' | 'three' | 'basic' — 'basic' skips Three.js; 'three' shows an error instead of falling back.
@@ -54,6 +58,7 @@ export const UI_DEFAULT = {
   fallback: 'Showing the lightweight renderer',
   pause: 'Pause turntable', resume: 'Turntable',
   final: 'Final render', finalOn: 'Final render on', exportPng: 'Export PNG', exportVideo: 'Export video', recording: 'Recording turntable {pct}%', videoDone: 'Video saved: {s} s, {fps} fps', videoUnsupported: 'This browser cannot record video', videoFailed: 'Video export failed', load: 'Load .glb',
+  stillOnly: 'A still picture: the 3D view is unavailable here.',
   drop: 'Drop a .glb file to view it', badFile: 'That file could not be read as a .glb model.', loaded: 'Model loaded',
   progress: 'Final render {n}/{total}', done: 'Final render complete ({total} samples)',
   material: 'Material', lighting: 'Lighting', camera: 'Camera', quality: 'Quality',
@@ -101,6 +106,9 @@ export const meta = {
     { name: 'modelSrc', kind: 'string', type: 'string', default: '', description: "Same-origin URL of a .glb file, shown when shape is 'model'." },
     { name: 'allowDrop', kind: 'boolean', type: 'boolean', default: true, description: 'Accept a dropped or chosen .glb file (read locally, never uploaded).' },
     { name: 'applyMaterialToModel', kind: 'boolean', type: 'boolean', default: false, description: "Replace a loaded model's own materials with the chosen preset." },
+    { name: 'modelUse', kind: 'enum', type: "'' | 'own' | 'dress' | 'finish'", values: ['', 'own', 'dress', 'finish'], default: '', description: "For a site's own model (modelSrc): it is checked before it is read, no other shape shows while it loads, and no file messages appear. 'own' keeps its materials, 'dress' puts the chosen preset on it, 'finish' lets setLook() change one part." },
+    { name: 'modelPart', kind: 'number', type: 'number', default: -1, min: -1, max: 999, step: 1, description: "With modelUse 'finish': which of the model's materials takes the finish, the largest surface first. -1 = the whole model." },
+    { name: 'still', kind: 'string', type: 'string', default: '', description: "With modelUse: URL of a picture of the model, shown while it loads and in place of the lightweight renderer." },
     { name: 'controls', kind: 'boolean', type: 'boolean', default: true, description: 'Show material, lighting and camera selectors.' },
     { name: 'tools', kind: 'boolean', type: 'boolean', default: true, description: 'Show the final-render, PNG and video export buttons. The turntable pause button is always shown (moving content must be pausable).' },
     { name: 'engine', kind: 'enum', type: "'auto' | 'three' | 'basic'", values: ['auto', 'three', 'basic'], default: 'auto', description: "'auto' uses Three.js and falls back to the lightweight renderer; 'basic' skips Three.js; 'three' never falls back (shows a message)." },
@@ -126,6 +134,11 @@ export function mount(el, params) {
     const cur = { material: p.material, lighting: p.lighting, camera: p.camera };
     let curColor = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(p.color || '') ? p.color : ''; // setLook() changes it (the configurator, D-042)
     let basicInner = null, basicArgs = null;
+    // A site's own model (D-076).
+    const siteModel = !!p.modelUse && !!p.modelSrc;
+    let stillSrc = p.still, waiting = siteModel, finish = { material: '', color: '' }, settled = () => {};
+    const modelReady = siteModel ? new Promise((r) => { settled = r; }) : Promise.resolve(true);
+    const held = siteModel ? heldModel(p.modelSrc) : undefined;
     el.dataset.engine = 'loading';
     el.dataset.shape = p.shape; el.dataset.material = p.material; el.dataset.lighting = p.lighting; el.dataset.camera = p.camera; el.dataset.color = curColor;
     el.dataset.zoom = String(p.zoom); el.dataset.enableZoom = String(p.enableZoom);
@@ -174,7 +187,18 @@ export function mount(el, params) {
 
     // ---------- fallback
     function toBasic(reason) {
-      if (basic || scope.disposed) return;
+      if (basic || scope.disposed || el.dataset.engine === 'still') return;
+      if (siteModel) {
+        settled(false);
+        if (stage) { try { stage.dispose(); } catch { /* context already gone */ } stage = null; }
+        const img = h('img', { class: 'fe-studio3d__still', alt: p.label, hidden: true });
+        const note = h('p', { class: 'fe-studio3d__stillnote' }, ui.stillOnly);
+        el.replaceChildren(h('div', { class: 'fe-studio3d__stillbox' }, img, ...(p.modelUse === 'finish' ? [note] : [])));
+        el.dataset.engine = 'still'; el.dataset.fallbackReason = reason; delete el.dataset.turntable;
+        const put = (src) => { if (src && !scope.disposed) { img.src = src; img.hidden = false; } else img.replaceWith(h('p', { class: 'fe-studio3d__stillnote', role: 'img', 'aria-label': p.label }, ui.stillOnly)); };
+        if (held) held.then((m) => put(m && m.still), () => put('')); else put(stillSrc);
+        return;
+      }
       if (p.engine === 'three') { el.dataset.engine = 'error'; el.dataset.fallbackReason = reason; poster.hidden = false; poster.textContent = ui.fallback + ' (' + reason + ')'; return; }
       if (stage) { try { stage.dispose(); } catch { /* context already gone */ } stage = null; }
       el.replaceChildren();
@@ -186,7 +210,7 @@ export function mount(el, params) {
       el.dataset.engine = 'basic'; el.dataset.fallbackReason = reason;
       el.dataset.renderer = inner.dataset.renderer || 'basic';
     }
-    scope.add(() => { if (basic) { basic.destroy(); basic = null; } });
+    scope.add(() => { if (basic) { basic.destroy(); basic = null; } settled(false); });
 
     if (p.engine === 'basic') { toBasic('engine=basic'); return api(); }
 
@@ -217,7 +241,8 @@ export function mount(el, params) {
       stage.setTier(tier);
       stage.setMaterial(cur.material, curColor);
       stage.setLighting(cur.lighting);
-      stage.setShape(p.shape === 'model' ? 'cylinder' : p.shape);
+      // While a site's model loads the stage holds a stand-in that is never drawn.
+      stage.setShape(siteModel ? 'sphere' : p.shape === 'model' ? 'cylinder' : p.shape);
       stage.setCamera(cur.camera, false);
       stage.setFinal(finalOn, p.samples);
       el.dataset.tier = tier;
@@ -227,7 +252,7 @@ export function mount(el, params) {
 
       loop = createRenderLoop(el, {
         draw: (t, dt) => {
-          if (!stage || stage.recording) return;
+          if (!stage || stage.recording || waiting) return;
           const moving = stage.frame(dt);
           poster.hidden = true;
           // adaptive quality: step down one tier after sustained slow frames while animating
@@ -248,14 +273,15 @@ export function mount(el, params) {
           el.dataset.distance = stage.distance.toFixed(3);
           stage._moving = moving;
         },
-        animating: () => !!stage && (stage._moving !== false || (turning() && p.turntableSpeed > 0)),
+        animating: () => !!stage && !waiting && (stage._moving !== false || (turning() && p.turntableSpeed > 0)),
       }, scope);
 
       if (typeof ResizeObserver === 'function') {
         const ro = new ResizeObserver(() => { const b = stageBox.getBoundingClientRect(); if (stage && b.width > 0 && stage.resize(Math.round(b.width), Math.round(b.height))) loop.invalidate(); });
         ro.observe(stageBox); scope.add(() => ro.disconnect());
       }
-      if (p.shape === 'model' && p.modelSrc) loadUrl(p.modelSrc);
+      if (siteModel) loadSiteModel();
+      else if (p.shape === 'model' && p.modelSrc) loadUrl(p.modelSrc);
     }).catch((e) => { if (alive) toBasic('three-unavailable'); });
 
     // ---------- interactions
@@ -343,6 +369,27 @@ export function mount(el, params) {
       try { const r = await fetch(url, { signal: ctrl.signal }); if (!r.ok) throw new Error(String(r.status)); await loadBuffer(await r.arrayBuffer(), url.split('/').pop()); }
       catch (err) { if (!scope.disposed && err.name !== 'AbortError') { el.dataset.modelError = 'true'; say(ui.badFile, true); } }
     }
+    async function loadSiteModel() {
+      const ctrl = new AbortController(); scope.add(() => ctrl.abort());
+      try {
+        let src = p.modelSrc;
+        if (held) { const m = await held; if (!m) throw new Error('missing'); src = m.glb; stillSrc = m.still; }
+        if (scope.disposed || !stage) return;
+        if (stillSrc) poster.replaceChildren(h('img', { class: 'fe-studio3d__still', src: stillSrc, alt: '' }));
+        const r = await fetch(src, { signal: ctrl.signal }); if (!r.ok) throw new Error(String(r.status));
+        const buf = await r.arrayBuffer(); checkGlb(buf);
+        if (scope.disposed || !stage) return;
+        const info = await stage.loadModel(buf, p.modelSrc.split('/').pop());
+        if (scope.disposed || !stage) return;
+        if (p.modelUse === 'dress') stage.dressModel(true);
+        if (p.modelUse === 'finish') stage.finishModel({ part: p.modelPart, ...finish });
+        stage.setCamera(cur.camera, false);
+        waiting = false; el.dataset.shape = 'model'; el.dataset.model = p.modelSrc.split('/').pop();
+        if (loop) loop.invalidate();
+        settled(true);
+        if (p.onModelLoad) p.onModelLoad({ name: el.dataset.model, triangles: info.triangles });
+      } catch (err) { if (!scope.disposed && err.name !== 'AbortError') { el.dataset.modelError = 'true'; toBasic('model-unavailable'); } }
+    }
     async function loadFile(f) {
       if (!f) return;
       if (!/\.glb$/i.test(f.name)) { el.dataset.modelError = 'true'; say(ui.badFile, true); return; }
@@ -361,6 +408,7 @@ export function mount(el, params) {
       return {
         /** @returns {Promise<Blob|null>} PNG of the current view at `scale`× resolution (null while a video records). */
         snapshot: async (o) => {
+          if (siteModel && !(await modelReady)) return null;
           if (!stage || stage.recording) return null;
           try { return await stage.snapshot(o); }
           finally { if (loop) loop.invalidate(); }
@@ -373,6 +421,8 @@ export function mount(el, params) {
         recordVideo: (o) => recordVideo(o),
         /** Load a GLB from an ArrayBuffer (e.g. from your own uploader). */
         loadModel: (buf, name = 'model.glb') => loadBuffer(buf, name),
+        /** With modelUse: resolves true once the model is shown, false when it cannot be. */
+        modelReady: () => modelReady,
         info: () => (stage ? { engine: 'three', ...stage.info() } : { engine: el.dataset.engine }),
         setQuality: (q) => { if (stage && ['low', 'medium', 'high', 'ultra'].includes(q)) { tier = q; stage.setTier(q); el.dataset.tier = q; loop && loop.invalidate(); } },
         /**
@@ -380,6 +430,13 @@ export function mount(el, params) {
          * colour ('' = the preset's own). The lightweight renderer is remounted with the new values.
          */
         setLook: ({ material, color } = {}) => {
+          if (siteModel && p.modelUse === 'finish') {
+            // Here a colour alone recolours the part, and neither brings the model's own look back.
+            finish = { material: MATERIALS.includes(material) ? material : '', color: /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color || '') ? color : '' };
+            el.dataset.material = finish.material || 'own'; el.dataset.color = finish.color;
+            if (stage && !waiting) { stage.finishModel({ part: p.modelPart, ...finish }); if (loop) loop.invalidate(); }
+            return;
+          }
           if (material && MATERIALS.includes(material)) cur.material = material;
           if (typeof color === 'string') curColor = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : '';
           el.dataset.material = cur.material; el.dataset.color = curColor;

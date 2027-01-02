@@ -6,12 +6,14 @@ import { h, motion } from './core.js';
 import { initControls } from './controls.js';
 import { WORDS } from './filmstudio/strings.js';
 import { SHAPES, PARTS, MATERIALS, LIGHTINGS, MIN_CHAPTERS, MAX_CHAPTERS, RANGES, GAIN, QUALITIES, MOVES, cleanShot, cleanRecipe, recipeKey, keepLight, countOf, spread, moveShots, secondsLeft } from './filmstudio/plan.js';
+import { KINDS, SHAPES as CLIP_SHAPES, LENGTHS, LOOPS, GROUNDS, clipSize, loopsItself, composer, videoConfig, videoExt, canWebp, makeClip } from './filmstudio/clip.js';
 import { startDraft, keepFrame, dropDraft, readDraft } from './filmstudio/draft.js';
 import { saveFilm, getFilm, listFilms, deleteFilm, openFilm, filmEntries, onFilmsChange, cleanName, newFilmId } from './composer/films.js';
 import { checkFilm, createFilmPlayer, frameName } from './render/film.js';
 import { zipFiles } from './composer/zip.js';
 import { ownFilmsIn } from './composer/sections.js';
 import { allSections } from './composer/pages.js';
+import { parkedSites } from './composer/sites.js';
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
@@ -35,7 +37,7 @@ const hasParts = () => !S.model && PARTS.includes(S.shape);
 const composerHref = (film) => {
   const q = new URLSearchParams();
   if (page.lang() === 'he') q.set('dir', 'rtl');
-  if (film && forStory) { q.set('film', film); q.set('for', forStory); }
+  if (film && forStory) { q.set('film', film); q.set('for', forStory); if (/^w[a-z0-9]{8,20}$/.test(qs.get('site') || '')) q.set('site', qs.get('site')); }
   const s = q.toString();
   return `composer.html${s ? `?${s}` : ''}`;
 };
@@ -435,7 +437,9 @@ function build(focusId) {
 
 // ------------------------------------------------------------------ the films kept here
 function usedFilms() {
-  try { const s = JSON.parse(localStorage.getItem('studio-composer:v1') || 'null'); return new Set(s && Array.isArray(s.sections) ? ownFilmsIn(allSections(s)) : []); } catch { return new Set(); }
+  const all = parkedSites().map((e) => e.site); // every site in this browser (D-077)
+  try { const s = JSON.parse(localStorage.getItem('studio-composer:v1') || 'null'); if (s && Array.isArray(s.sections)) all.push(s); } catch { /* none open */ }
+  return new Set(all.flatMap((s) => ownFilmsIn(allSections(s))));
 }
 function unwatch() { if (watching) { watching.stop(); watching = null; } }
 function watch(rec, host) {
@@ -458,11 +462,104 @@ function watch(rec, host) {
 async function download(rec) {
   const dir = `assets/films/${rec.id}/`;
   const data = zipFiles((await filmEntries(rec)).map((e) => ({ name: e.name.slice(dir.length), data: e.data })));
-  const url = URL.createObjectURL(new Blob([data], { type: 'application/zip' }));
-  const a = h('a', { href: url, download: `${rec.id}.zip`, hidden: true });
+  save(new Blob([data], { type: 'application/zip' }), `${rec.id}.zip`);
+}
+function save(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: name, hidden: true });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+// ---------- a film as a clip to send (D-075)
+const clipName = (rec, ext) => `${cleanName(rec.name).replace(/[\\/:*?"<>|.]+/g, ' ').trim() || rec.id}.${ext}`;
+async function clipPanel(rec, host) {
+  unwatch();
+  const film = checkFilm(rec.manifest), seamless = loopsItself(rec.recipe);
+  const o = { kind: 'video', shape: 'square', seconds: 6, loop: seamless ? 'once' : 'bounce', ground: 'dark', color: '#3d5a4c' };
+  const me = { id: rec.id, kind: 'clip', dead: false, ac: null, url: '', view: null, viewKey: '', turn: 0 };
+  me.stop = () => { me.dead = true; if (me.ac) me.ac.abort(); if (me.view) me.view.close(); if (me.url) URL.revokeObjectURL(me.url); host.replaceChildren(); host.dispatchEvent(new Event('fs-closed')); };
+  watching = me;
+  const [cfg, webp] = await Promise.all([videoConfig(...clipSize('video', 'square')), canWebp()]);
+  if (me.dead) return;
+  const ext = videoExt(cfg), kinds = KINDS.filter((k) => (k === 'video' ? !!ext : k === 'webp' ? webp : true));
+  o.kind = kinds[0];
+  const ground = () => (o.ground === 'own' ? o.color : GROUNDS[o.ground]);
+  const stage = h('div', { class: 'fs-clip__view' }), facts = h('p', { class: 'fs-muted', id: 'fs-clip-facts' });
+  const result = h('div', { class: 'fs-clip__result', id: 'fs-clip-result' });
+  const bar = h('progress', { id: 'fs-clip-bar', 'aria-label': W('clipMaking'), hidden: true });
+  const clear = () => { if (me.url) { URL.revokeObjectURL(me.url); me.url = ''; } result.replaceChildren(); const b = $('fs-clip-make'); if (b) b.classList.add('fs-btn--main'); };
+  async function preview() {
+    const turn = ++me.turn, [w, hh] = clipSize(o.kind, o.shape);
+    facts.textContent = W('clipFacts', { w, h: hh, s: o.seconds });
+    stage.dataset.clear = String(!ground());
+    if (me.viewKey !== o.shape) {
+      const [pw, ph] = clipSize('gif', o.shape), v = await composer(rec, pw, ph, o.shape);
+      if (me.dead || turn !== me.turn) { v.close(); return; }
+      if (me.view) me.view.close();
+      me.view = v; me.viewKey = o.shape;
+    }
+    await me.view.draw(film.chapters[Math.min(1, film.chapters.length - 1)], ground());
+    if (me.dead || turn !== me.turn) return;
+    me.view.canvas.setAttribute('role', 'img'); me.view.canvas.setAttribute('aria-label', W('clipView'));
+    if (stage.firstChild !== me.view.canvas) stage.replaceChildren(me.view.canvas);
+  }
+  const change = (k, v) => { o[k] = v; clear(); sync(); preview().catch(() => {}); };
+  const pick = (k, id, opts) => select(id, opts, o[k], (v) => change(k, k === 'seconds' ? Number(v) : v));
+  const kind = pick('kind', 'fs-clip-kind', kinds.map((k) => [k, k === 'video' ? W('k_video', { ext: ext.toUpperCase() }) : W(`k_${k}`)]));
+  const bg = pick('ground', 'fs-clip-ground', [['dark', W('g_dark')], ['light', W('g_light')], ['own', W('g_own')], ['clear', W('g_clear')]]);
+  const color = h('input', { id: 'fs-clip-color', type: 'color', value: o.color, 'aria-label': W('g_own') });
+  color.addEventListener('input', () => change('color', color.value));
+  const note = h('small', { id: 'fs-clip-note' });
+  kind.setAttribute('aria-describedby', 'fs-clip-note');
+  function sync() {
+    const none = bg.querySelector('[value=clear]');
+    none.disabled = o.kind === 'video';
+    if (none.disabled && o.ground === 'clear') { o.ground = 'dark'; bg.value = 'dark'; }
+    color.hidden = o.ground !== 'own';
+    note.textContent = [W(o.kind === 'video' ? `n_${ext}` : `n_${o.kind}`), o.kind === 'gif' && o.ground === 'clear' ? W('n_gifClear') : '', !ext ? W('noVideo') : ''].filter(Boolean).join(' ');
+  }
+  const form = h('fieldset', { class: 'fs-clip__form' }, h('legend', { class: 'fs-sr' }, W('clip')),
+    field(W('clipKind'), kind), note,
+    field(W('clipShape'), pick('shape', 'fs-clip-shape', Object.keys(CLIP_SHAPES).map((k) => [k, W(`c_${k}`)]))),
+    field(W('clipLength'), pick('seconds', 'fs-clip-length', LENGTHS.map((s) => [s, W('sec', { n: s })]))),
+    field(W('clipLoop'), pick('loop', 'fs-clip-loop', LOOPS.map((k) => [k, W(`p_${k}`)]))),
+    h('div', { class: 'fs-field' }, h('label', { for: 'fs-clip-ground' }, W('clipGround')), h('div', { class: 'fs-row fs-clip__ground' }, bg, color)));
+  const go = button(W('clipMake'), run, { id: 'fs-clip-make', class: 'fs-btn fs-btn--main' });
+  const halt = button(W('stop'), () => me.ac && me.ac.abort(), { id: 'fs-clip-stop', hidden: true });
+  async function run() {
+    if (me.ac) return;
+    clear(); me.ac = new AbortController();
+    form.disabled = true; go.hidden = true; halt.hidden = false; bar.hidden = false; bar.value = 0; halt.focus();
+    say('clipMaking');
+    let focus = go;
+    try {
+      const test = window.filmStudio.clip || {};
+      const r = await makeClip(rec, { kind: o.kind, shape: o.shape, seconds: o.seconds, loop: o.loop, ground: ground(), ...test }, { signal: me.ac.signal, onFrame: (d, t) => { bar.max = t; bar.value = d; } });
+      if (me.dead) return;
+      me.url = URL.createObjectURL(r.blob);
+      const shown = r.ext === 'mp4' || r.ext === 'webm' ? h('video', { src: me.url, controls: true, loop: true, muted: true, playsinline: true, 'aria-label': W('clipReady') }) : h('img', { src: me.url, alt: W('clipReady') });
+      if (shown.tagName === 'VIDEO') { shown.muted = true; if (!motion.reduced) shown.autoplay = true; }
+      me.turn++; stage.replaceChildren(shown);
+      const get = button(W('clipGet', { ext: r.ext === 'webp' ? 'WebP' : r.ext === 'webm' ? 'WebM' : r.ext.toUpperCase(), mb: mb(r.blob.size) }), () => save(r.blob, clipName(rec, r.ext)), { id: 'fs-clip-get', class: 'fs-btn fs-btn--main' });
+      result.append(get); focus = get; go.classList.remove('fs-btn--main');
+      say('clipDone', { mb: mb(r.blob.size) });
+    } catch (e) {
+      if (me.dead) return;
+      if (e && e.code === 'stopped') say('clipStopped');
+      else { console.warn('clip:', e && e.message); say(''); result.append(h('p', { class: 'fs-error', role: 'alert' }, W('clipFailed'))); }
+    } finally {
+      me.ac = null;
+      if (!me.dead) { form.disabled = false; go.hidden = false; halt.hidden = true; bar.hidden = true; focus.focus(); }
+    }
+  }
+  sync();
+  host.append(h('div', { class: 'fs-clip', role: 'group', 'aria-label': `${W('clip')}: ${rec.name || W('untitled')}` },
+    h('div', { class: 'fs-clip__side' }, form, h('div', { class: 'fs-row' }, go, halt, result), bar),
+    h('div', { class: 'fs-clip__out' }, stage, facts)));
+  kind.focus();
+  preview().catch(() => {});
+}
+
 let libTurn = 0;
 async function library() {
   const turn = ++libTurn, films = await listFilms();
@@ -476,11 +573,15 @@ async function library() {
     const host = h('div', { class: 'fs-host' });
     const named = (k) => ({ 'aria-label': `${W(k)}: ${name}`, 'data-act': k });
     const see = button(W('watch'), () => {
-      if (watching && watching.id === rec.id) { unwatch(); return; }
+      if (watching && watching.id === rec.id && !watching.kind) { unwatch(); return; }
       watch(rec, host); see.textContent = W('close'); see.setAttribute('aria-expanded', 'true');
     }, { ...named('watch'), 'aria-expanded': 'false' });
     see.removeAttribute('aria-label'); see.setAttribute('aria-describedby', `n-${rec.id}`);
-    host.addEventListener('fs-closed', () => { see.textContent = W('watch'); see.setAttribute('aria-expanded', 'false'); });
+    const clip = button(W('clip'), () => {
+      if (watching && watching.id === rec.id && watching.kind === 'clip') { unwatch(); return; }
+      clipPanel(rec, host); clip.setAttribute('aria-expanded', 'true');
+    }, { ...named('clip'), 'aria-expanded': 'false' });
+    host.addEventListener('fs-closed', () => { see.textContent = W('watch'); see.setAttribute('aria-expanded', 'false'); clip.setAttribute('aria-expanded', 'false'); });
     const del = button(W('del'), async () => {
       if (!confirm(W(used.has(rec.id) ? 'sureUsed' : 'sure', { name }))) return;
       if (S.made && S.made.id === rec.id) { S.made = null; const m = $('fs-made'); if (m) m.remove(); }
@@ -497,7 +598,7 @@ async function library() {
       h('div', { class: 'fs-row' }, see,
         rec.recipe && stage ? button(W('edit'), () => openForEdit(rec.id), { ...named('edit'), disabled: !!S.job }) : '',
         forStory ? h('a', { class: 'fs-btn', href: composerHref(rec.id), 'data-act': 'use', 'aria-label': `${W('use')}: ${name}` }, W('use')) : '',
-        button(W('download'), () => download(rec), named('download')), del),
+        clip, button(W('download'), () => download(rec), named('download')), del),
       host);
   }));
 }
@@ -505,7 +606,7 @@ onFilmsChange(() => library());
 
 // ------------------------------------------------------------------ start
 // `quality` lets the tests render a handful of small frames.
-window.filmStudio = { state: S, quality: null };
+window.filmStudio = { state: S, quality: null, clip: null };
 build();
 if (typeof ResizeObserver === 'function') new ResizeObserver(() => fit()).observe(box);
 import('./filmstudio/bake.js').then(async (m) => {

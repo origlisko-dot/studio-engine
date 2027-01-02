@@ -605,12 +605,58 @@ export function createStage(container, opts) {
   /** How far the laptop's lid is open, 0..1. */
   function setLid(open) { if (lid) { lid(Number(open) || 0); state.contactDirty = true; invalidateScene(); } }
   const ownLooks = new Map(); // a model's own materials, kept while another is put on it (D-070)
-  function undress() { ownLooks.forEach((m, o) => { o.material = m; }); ownLooks.clear(); state.dress = false; }
+  let modelParts = [], tints = []; // the model's materials, largest surface first; copies made to recolour them (D-076)
+  function undress() { ownLooks.forEach((m, o) => { o.material = m; }); ownLooks.clear(); state.dress = false; tints.forEach((m) => m.dispose()); tints = []; }
   /** Give a loaded model the chosen material (on), or its own materials back. */
   function dressModel(on) {
     if (!model) return;
     if (on && !state.dress) { model.traverse((o) => { if (o.isMesh) ownLooks.set(o, o.material); }); state.dress = true; applyMaterials(); }
     else if (!on && state.dress) undress();
+    invalidateScene();
+  }
+  /** The materials of a loaded model, the one covering most of it first: [{name, share}]. */
+  function findParts() {
+    const area = new Map(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    model.updateMatrixWorld(true);
+    model.traverse((o) => {
+      if (!o.isMesh || !o.material || Array.isArray(o.material) || !o.geometry.attributes.position) return;
+      const P = o.geometry.attributes.position, I = o.geometry.index, n = Math.floor((I ? I.count : P.count) / 3), step = Math.max(1, Math.floor(n / 4000));
+      let s = 0;
+      for (let t = 0; t < n; t += step) {
+        const at = (k) => (I ? I.getX(t * 3 + k) : t * 3 + k);
+        a.fromBufferAttribute(P, at(0)).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(P, at(1)).applyMatrix4(o.matrixWorld); c.fromBufferAttribute(P, at(2)).applyMatrix4(o.matrixWorld);
+        s += b.sub(a).cross(c.sub(a)).length() * step;
+      }
+      const e = area.get(o.material) || { mat: o.material, s: 0, name: o.material.name || o.name || '' };
+      e.s += s; area.set(o.material, e);
+    });
+    modelParts = [...area.values()].sort((x, y) => y.s - x.s);
+    const total = modelParts.reduce((s, e) => s + e.s, 0) || 1;
+    return modelParts.map((e) => ({ name: String(e.name), share: e.s / total }));
+  }
+  /**
+   * Give one part of a loaded model (an index into its parts; -1 for all of it) a finish (D-076): a preset
+   * `material` replaces the part's own, a `color` alone recolours it, and neither brings its own back.
+   */
+  function finishModel({ part = -1, material = '', color = '' } = {}) {
+    if (!model) return;
+    undress();
+    const only = part >= 0 && modelParts[part] ? modelParts[part].mat : null;
+    if (material || color) {
+      let body = null; const copies = new Map();
+      if (material) { body = makeMaterial(material, color, tex); tints.push(body); }
+      model.traverse((o) => {
+        if (!o.isMesh || Array.isArray(o.material) || (only && o.material !== only)) return;
+        const own = o.material; ownLooks.set(o, own);
+        if (body) {
+          if (body.anisotropy > 0 && !o.geometry.attributes.uv && !o.geometry.attributes.tangent) body.anisotropy = 0;
+          body.side = own.side; o.material = body;
+        } else if (own.color) {
+          if (!copies.has(own)) { const m = own.clone(); m.color.set(color); copies.set(own, m); tints.push(m); }
+          o.material = copies.get(own);
+        }
+      });
+    }
     invalidateScene();
   }
   function setModel(gltfScene, name) {
@@ -626,9 +672,10 @@ export function createStage(container, opts) {
     let tris = 0;
     model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material && o.material.anisotropy > 0 && !o.geometry.attributes.uv && !o.geometry.attributes.tangent) o.material.anisotropy = 0; /* anisotropy without UVs/tangents has no valid tangent frame: NaN highlights */ tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } });
     product.add(model);
+    const found = findParts();
     if (opts.applyMaterialToModel) applyMaterials();
     frameObject(); state.contactDirty = true; invalidateScene();
-    return { triangles: Math.round(tris) };
+    return { triangles: Math.round(tris), parts: found };
   }
   async function loadModel(buffer, name) {
     const gltf = await new GLTFLoader().parseAsync(buffer, '');
@@ -979,7 +1026,7 @@ export function createStage(container, opts) {
   }
   return {
     canvas, renderer, scene, camera, controls,
-    setBackground, setShape, setScreenImage, setScreenFade, setDeviceAngle, setLid, setModel, loadModel, setLighting, mixLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, capture, dressModel, dispose, setExplode, setOrbit,
+    setBackground, setShape, setScreenImage, setScreenFade, setDeviceAngle, setLid, setModel, loadModel, setLighting, mixLighting, setCamera, setTier, setTone, resize, frame, renderOnce, snapshot, capture, dressModel, finishModel, dispose, setExplode, setOrbit,
     setMaterial(name, color) { state.material = name; state.color = color; applyMaterials(); invalidateScene(); },
     setEffects({ ao, bloom, dof, vignette, contact: c }) { Object.assign(state, { aoOn: ao, bloomOn: bloom, dofOn: dof, vignetteOn: vignette, contactOn: c }); buildComposer(); state.dirty = true; },
     recordTurntable, get recording() { return !!state.recording; },

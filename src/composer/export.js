@@ -1,8 +1,9 @@
 // "Export site": turns a composed site into a standalone static folder (as a ZIP) that runs
 // from any static file server. Files are fetched from the running Studio Engine origin and
 // the module graph is crawled so only what the chosen sections need is included.
-import { SECTION_TYPES, filmOf, isDeviceType, isHero, isOwnFilm, ownFilmsIn, phoneScreens } from './sections.js';
+import { SECTION_TYPES, filmOf, isDeviceType, isHero, isOwnFilm, ownFilmsIn, phoneScreens, modelOf, modelsIn, MODEL_KEYS } from './sections.js';
 import { getFilm, filmEntries } from './films.js';
+import { getModel, modelEntries } from './models.js';
 import { zipFiles } from './zip.js';
 import { checkFilm, filmFiles } from '../render/film.js';
 import { copyOf, renderStatic, telDigits, EMAIL_RE, businessValue, siteVars } from './render.js';
@@ -170,7 +171,7 @@ then open http://localhost:8000/
 
 Opening index.html directly (file://) does not work: browsers block ES modules there.
 There is no build step and no network dependency; ${files.some((f) => f.startsWith('vendor/three/')) ? 'Three.js (MIT, see vendor/three/LICENSE) is included for the 3D sections.' : 'no third-party code is included.'}
-${files.some((f) => f.startsWith('vendor/fonts/')) ? 'The fonts in vendor/fonts/ are under the SIL Open Font License 1.1; each licence is the -OFL.txt file next to its font.\n' : ''}${files.some((f) => f.startsWith('assets/films/film-')) ? 'assets/films/film-… holds a film rendered in the FORM film studio. Whoever made it answers for the rights to the model it shows.\n' : ''}${files.some((f) => f.startsWith('assets/films/') && !f.startsWith('assets/films/film-')) ? 'assets/films/ holds a film rendered in Blender by Studio Engine (tools/blender/build_film.py): original work, with no third-party models, textures or HDRIs.\n' : ''}
+${files.some((f) => f.startsWith('vendor/fonts/')) ? 'The fonts in vendor/fonts/ are under the SIL Open Font License 1.1; each licence is the -OFL.txt file next to its font.\n' : ''}${files.some((f) => f.startsWith('assets/models/model-')) ? 'assets/models/model-… holds a 3D model chosen in the composer. Visitors can download it; whoever published it answers for the rights to it.\n' : ''}${files.some((f) => f.startsWith('assets/films/film-')) ? 'assets/films/film-… holds a film rendered in the FORM film studio. Whoever made it answers for the rights to the model it shows.\n' : ''}${files.some((f) => f.startsWith('assets/films/') && !f.startsWith('assets/films/film-')) ? 'assets/films/ holds a film rendered in Blender by Studio Engine (tools/blender/build_film.py): original work, with no third-party models, textures or HDRIs.\n' : ''}
 ${files.includes('accessibility-report.html') ? `
 accessibility-report.html is the quality check of this page at export time (automated checks
 against SI 5568 level AA, plus the checks a person still has to do). It is evidence for a review,
@@ -234,6 +235,14 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
     for (const e of await filmEntries(rec)) files.set(e.name, e.data);
     ownFilms.add(id);
   }
+  // A model chosen for a live 3D view (D-076) ships with its still picture. One that is not here is left out.
+  const models = new Set();
+  for (const id of modelsIn(every)) {
+    const rec = await getModel(id);
+    if (!rec) continue;
+    for (const e of await modelEntries(rec)) files.set(e.name, e.data);
+    models.add(id);
+  }
   for (const id of new Set(every.filter((s) => s.type === 'story' && s.params && filmOf(s.params.film) && !isOwnFilm(s.params.film)).map((s) => s.params.film))) {
     const dir = filmOf(id).src, manifest = await get(`${dir}film.json`);
     files.set(`${dir}film.json`, manifest);
@@ -267,6 +276,7 @@ export async function collectSite(site, { lang, base = new URL('../../', import.
   const withPosters = (list) => list.map((s0) => {
     const s = { ...withoutReview(s0), copy: fix(s0.copy || {}) };
     if (s.type === 'story' && s.params && isOwnFilm(s.params.film) && !ownFilms.has(s.params.film)) { s.params = { ...s.params }; delete s.params.film; }
+    if (s.params && MODEL_KEYS.some((k) => k in s.params) && !models.has(modelOf(s))) { s.params = { ...s.params }; for (const k of MODEL_KEYS) delete s.params[k]; }
     return ok(posters[s.uid]) ? { ...s, poster: { src: posters[s.uid].name, w: posters[s.uid].w, h: posters[s.uid].h } } : s;
   });
   const outSite = { ...site, sections: withPosters(site.sections), pages: (Array.isArray(site.pages) ? site.pages : []).map((p) => ({ ...p, sections: withPosters(p.sections) })) };

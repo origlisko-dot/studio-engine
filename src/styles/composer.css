@@ -251,3 +251,21 @@
 /* Group headings are set for Latin capitals; Hebrew reads better without the spacing, a little larger. */
 [dir=rtl] .cx-grouphead h3{font:700 12.5px/1.3 Arial,Helvetica,sans-serif;letter-spacing:0}[data-phone]>[data-phone-steel]{justify-self:start}[data-phone]>[data-phone-steel][hidden]{display:none}[data-phone] input[type=checkbox]{justify-self:start;width:18px;height:18px;margin:0;accent-color:var(--accent)}
 .cx-film>[data-film-make],.cx-film>[data-film-edit]{justify-self:start;text-decoration:none;line-height:1.2}
+.cx-modelpick .cx-imgfield__thumb{object-fit:contain;background:#8883}.cx-modelpick.is-drop{outline:2px dashed var(--accent);outline-offset:4px}.cx-modelpick input[type=checkbox]{justify-self:start;width:18px;height:18px;margin:0;accent-color:var(--accent)}
+/* v0.28 (D-077): My sites */
+.cx-sitesbtn{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;border-radius:12px;padding:11px 13px;text-align:start}
+.cx-sitesbtn span{flex:none;color:var(--muted,#9a9a90)}
+.cx-sitesbtn b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.cx-sites{display:grid;gap:14px;padding:20px}
+.cx-sites p{margin:0}
+.cx-sites p:empty{display:none}
+.cx-sites__list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.cx-sites__row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.cx-sites__row[aria-current=true]{border-color:var(--accent)}
+.cx-sites__dot{width:12px;height:12px;border-radius:50%;flex:none;background:var(--line)}
+.cx-sites__text{flex:1 1 180px;min-width:0;display:grid;gap:4px}
+.cx-sites__text b{font-size:14px;overflow-wrap:anywhere;justify-self:start}
+.cx-sites__text small{color:var(--muted,#9a9a90);font-size:12px}
+.cx-sites__acts{display:flex;flex-wrap:wrap;gap:6px}
+.cx-wizard form.cx-sites__edit{flex:1;display:flex;flex-wrap:wrap;gap:6px;padding:0;align-items:center}
+.cx-sites__edit input{flex:1 1 160px;min-width:0;min-height:34px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}

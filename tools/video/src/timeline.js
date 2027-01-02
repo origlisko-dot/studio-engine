@@ -17,9 +17,24 @@ export const wordsOf = (text) => String(text || '').split(/\s+/).filter(Boolean)
 /** The opening line's scene: long enough to read every word, and its card. */
 export const hookFrames = (text) => Math.min(132, Math.max(90, 46 + wordsOf(text).length * 8));
 
+// A portfolio reel of several sites (D-078).
+export const REEL_STYLES = ['combined', 'phone', 'camera', 'device', 'laptop'];
+export const WIPE = 14; // frames one site takes to wipe in over the one before
+export const TURN = 14; // frames a page takes to slide in over the page before
+export const REEL_END = 120; // the reel's closing card, with every site on it
+
 /** The scenes of a video, in order, each with its first frame and length; and the whole length. */
 export function scenes(props) {
   const list = [];
+  if (props.reel) {
+    // Each site's stretch holds WIPE frames more at its end, under the next one wiping in.
+    if (props.hook) list.push({ kind: 'hook', frames: hookFrames(props.hook.text) });
+    props.reel.parts.forEach((p, part) => list.push({ kind: 'part', part, frames: Math.max(1, p.tour.frames.length - (part < props.reel.parts.length - 1 ? WIPE : 0)) }));
+    list.push({ kind: 'end', frames: REEL_END });
+    let at = 0;
+    for (const s of list) { s.from = at; at += s.frames; }
+    return { scenes: list, total: at };
+  }
   if (props.hook) list.push({ kind: 'hook', frames: hookFrames(props.hook.text) });
   if (props.product) list.push({ kind: 'product', frames: Math.max(1, props.product.map.length) });
   if (props.tour) list.push({ kind: 'tour', frames: Math.max(1, props.tour.frames.length) });

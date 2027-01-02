@@ -575,3 +575,7 @@ a.cx-contact__btn:hover{border-color:var(--fe-accent)}
   .cx-phone[data-device=laptop][data-side=below]:where(:not([data-narrow] *)){grid-template-columns:minmax(0,1fr);gap:20px}
   .cx-phone[data-device=laptop][data-side=below][data-mode=scroll] .cx-phone__text:where(:not([data-narrow] *)){position:static;min-height:0;display:block}
 }
+
+/* v0.28 (D-076): a site's own 3D model */
+.cx-config__swatch[data-original]{background:conic-gradient(var(--cx-ink) 0 25%,var(--cx-bg) 0 50%,var(--cx-ink) 0 75%,var(--cx-bg) 0)}
+.cx-model-standin{min-height:320px;height:100%}

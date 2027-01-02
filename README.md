@@ -1,4 +1,4 @@
-# FORM / Studio Engine v0.27
+# FORM / Studio Engine v0.28
 
 A local-first starter for a premium interactive website studio, with no build step. FORM is a temporary working name, not a trademark clearance. The fourteen components are original procedural demonstrations, not production client websites. Eleven of them have no dependencies. The flagship `form/studio3d`, the scroll story `form/story3d` and the phone `form/device3d` use Three.js r187, vendored in `vendor/three/` (MIT), with no CDN (D-018).
 
@@ -42,6 +42,9 @@ git push -u origin main
 - `src/core/timeline.js`: keyframes, easing library (including spring), time- and scroll-linked playback.
 - `src/components/story3d.js`: scroll-driven 3D chapters (camera path, lighting, material, exploded parts, text) on the studio3d renderer.
 - `films.html`, `src/filmstudio.js`, `src/filmstudio/` and `src/composer/films.js`: the film studio, and the films it keeps in this browser (D-070).
+- `src/filmstudio/clip.js` and `encode.js`: a film as video, GIF or animated WebP (D-075).
+- `src/composer/models.js` and `src/render/glb.js`: 3D models chosen for a site's live views (D-076).
+- `src/composer/sites.js`: several sites in one browser (D-077).
 - `src/composer/phone.js`: the composer's 3D phone and laptop sections, their screen buttons and their scroll (D-069, D-074).
 - `src/components/device3d.js` + `src/render/phone.js`: the phone on the same stage, with an image on the screen and a flat CSS phone when WebGL 2 is unavailable. `src/render/laptop.js` is its laptop (D-074).
 - `tools/perf/measure.py`: synthetic performance measurements (see `docs/performance.md`).
@@ -57,6 +60,7 @@ git push -u origin main
 - `tools/video/`: promo videos of an exported site, made on this computer with Remotion (D-066). A Node project of its own; the site and the composer do not depend on it.
 - `tools/video/lib/device.mjs` and `tools/video/src/Device.jsx`: the phone's angle and screen on each frame, and the composition that puts its photographs over the video's backdrop (`device`, D-068; `laptop`, D-074).
 - `tools/video/lib/product.mjs` and `tools/video/src/Product.jsx`: the product film scene (D-071). `tools/video/lib/anim.mjs`: GIF and animated WebP (D-072).
+- `tools/video/lib/pages.mjs`, `lib/reel.mjs` and `src/Reel.jsx`: tours through inner pages and portfolio reels (D-078).
 - `src/components/*.js`: the eleven no-dependency ES modules (`webgl`, `magnet`, `morph`, `material`, `type`, `scroll`, `field`, `spotlight`, `compare`, `marquee`, `counter`), each exporting `meta` (documented params) and `mount(el, params) -> { destroy() }`.
 - `src/registry.js`: the component list used by the lab, the catalog and the tests.
 - `src/i18n.js`, `src/controls.js`, `src/lab.js`, `src/catalog.js`: page code (English/Hebrew strings, palette/speed/reduced-motion/direction controls).
@@ -104,10 +108,20 @@ node make.mjs path/to/studio-site.zip               # the videos, in all five fo
 node make.mjs path/to/studio-site.zip --style device # the opening, the site in the 3D phone, and the closing card
 node make.mjs path/to/studio-site.zip --style laptop # the same on a 3D laptop
 node make.mjs path/to/studio-site.zip --style product --output webp # the site's product film, as an animated WebP
+node make.mjs path/to/studio-site.zip --pages all   # a tour through the inner pages too
+node make.mjs --reel a.zip b.zip c.zip --brand "My studio" --contact studio.com # one reel of several sites
 ```
 `--style` takes `combined`, `phone`, `camera`, `kinetic`, `device`, `laptop`, `product` or `all`. The command defaults to `combined`; the Studio shows every style the site allows. `tools/video/README.md` explains the formats and options, the Studio (with a how-to in Hebrew), and the licences (Remotion's Free License covers companies of up to 3 people; no licence key is set, so its renderer sends nothing).
 
 ## Status / limitations
+v0.28 brings four additions:
+- **Clips from the film studio** (D-075): "Video or GIF" downloads a kept film as MP4 (or WebM), GIF or animated WebP, made in the browser.
+- **Your client's 3D model, live** (D-076): a GLB in the 3D opening and in the configurator, which can recolour one part of it.
+- **My sites** (D-077): several sites in the composer at once, with switching, duplicating and renaming.
+- **Reels and inner pages** (D-078): `--reel` makes one portfolio video of several sites, and `--pages` takes a tour through inner pages.
+
+v0.28 מוסיפה ארבעה דברים: הורדת סרט מסטודיו הסרטים כסרטון, GIF או WebP מונפש ("סרטון או GIF"); מודל תלת-ממד של הלקוח (GLB) בפתיח החי ובמגדיר המוצר; "האתרים שלי" בבונה העמודים, עם כמה אתרים במקביל, מעבר ביניהם ושכפול; וריל תיק עבודות מכמה אתרים (`--reel`) וסיור שעובר גם בעמודים הפנימיים (`--pages all`).
+
 v0.27 brings four additions:
 - **The product film in promo videos** (D-071): the `product` style shows a site's scroll film large, with its chapter titles. `--with-product` adds it before the tour in other styles.
 - **GIF and animated WebP** (D-072): `--output gif` or `--output webp` makes smaller looping pictures for messages.
